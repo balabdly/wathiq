@@ -56,7 +56,7 @@ create or replace function public.wathiq_current_employee_id(p_tenant uuid)
 returns bigint language plpgsql stable security definer
 set search_path = public, pg_temp as $$
 declare v_id bigint;
-declare v_claim_tenant text;
+  v_claim_tenant text;
 begin
   if auth.uid() is null then return null; end if;
   v_claim_tenant := auth.jwt()->'app_metadata'->>'tenant_id';
@@ -79,8 +79,8 @@ create or replace function public.wathiq_is_finance_approver(
 returns boolean language plpgsql stable security definer
 set search_path = public, pg_temp as $$
 declare v_actor bigint;
-declare v_role text;
-declare v_owner boolean;
+  v_role text;
+  v_owner boolean;
 begin
   v_actor := public.wathiq_current_employee_id(p_tenant);
   if v_actor is null or p_amount is null or p_amount < 0 then return false; end if;
@@ -111,10 +111,10 @@ create or replace function public.wathiq_grant_finance_delegation(
 returns bigint language plpgsql security definer
 set search_path = public,pg_temp as $$
 declare v_tenant uuid;
-declare v_actor bigint;
-declare v_owner boolean;
-declare v_role text;
-declare v_id bigint;
+  v_actor bigint;
+  v_owner boolean;
+  v_role text;
+  v_id bigint;
 begin
   v_tenant := (auth.jwt()->'app_metadata'->>'tenant_id')::uuid;
   v_actor := public.wathiq_current_employee_id(v_tenant);
@@ -157,9 +157,9 @@ create or replace function public.wathiq_revoke_finance_delegation(p_id bigint)
 returns boolean language plpgsql security definer
 set search_path = public,pg_temp as $$
 declare v_tenant uuid;
-declare v_actor bigint;
-declare v_owner boolean;
-declare v_role text;
+  v_actor bigint;
+  v_owner boolean;
+  v_role text;
 begin
   v_tenant := (auth.jwt()->'app_metadata'->>'tenant_id')::uuid;
   v_actor := public.wathiq_current_employee_id(v_tenant);
@@ -187,16 +187,16 @@ create or replace function public.wathiq_approve_financial(
 returns boolean language plpgsql security definer
 set search_path = public,pg_temp as $$
 declare v_table text;
-declare v_amount_col text;
-declare v_approved_status text;
-declare v_scope text;
-declare v_tenant_text text;
-declare v_status text;
-declare v_amount numeric;
-declare v_actor bigint;
-declare v_rows int;
-declare v_count int;
-declare v_expected int;
+  v_amount_col text;
+  v_approved_status text;
+  v_scope text;
+  v_tenant_text text;
+  v_status text;
+  v_amount numeric;
+  v_actor bigint;
+  v_rows int;
+  v_count int;
+  v_expected int;
 begin
   case p_entity
     when 'payroll_run' then v_table:='hr_payroll_runs';v_amount_col:='total_net';v_approved_status:='معتمد';
@@ -259,10 +259,10 @@ create or replace function public.wathiq_finalize_termination(p_termination_id b
 returns boolean language plpgsql security definer
 set search_path = public,pg_temp as $$
 declare v_tenant uuid;
-declare v_actor bigint;
-declare v_owner boolean;
-declare v_role text;
-declare v_record public.hr_terminations%rowtype;
+  v_actor bigint;
+  v_owner boolean;
+  v_role text;
+  v_record public.hr_terminations%rowtype;
 begin
   v_tenant:=(auth.jwt()->'app_metadata'->>'tenant_id')::uuid;
   v_actor:=public.wathiq_current_employee_id(v_tenant);
