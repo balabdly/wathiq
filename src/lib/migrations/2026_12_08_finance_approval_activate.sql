@@ -55,6 +55,10 @@ begin
   v_old_data:=to_jsonb(old);
   v_old_status:=v_old_data->>'status';
   if public.wathiq_sensitive_final_status(v_old_status) then
+    if v_new_status is distinct from v_old_status then
+      raise exception 'Approved financial status cannot be downgraded or rewritten directly'
+        using errcode='42501';
+    end if;
     if (v_new_data - 'status') is distinct from (v_old_data - 'status') then
       raise exception 'Approved financial data is immutable; use a documented reversal'
         using errcode='42501';
