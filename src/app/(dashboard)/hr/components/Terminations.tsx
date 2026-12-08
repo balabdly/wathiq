@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useStore } from '@/hooks/useStore'
 import { formatDate } from '@/lib/utils'
 import { FileText, Save, X, AlertTriangle, Plus, LogOut, Pencil, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -11,6 +12,9 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
   const [terminations, setTerminations] = useState<Termination[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [finalizingId, setFinalizingId] = useState<number | null>(null)
+  const currentUser = useStore(state => state.currentUser)
+  const canFinalize = currentUser?.role === 'مدير عام'
   const [showForm, setShowForm] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
 
@@ -20,7 +24,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
     termination_date: '',
     last_working_day: '',
     notes: '',
-    status: 'نهائي',
+    status: 'مؤقت',
   })
   const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
 
@@ -43,7 +47,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
   }
 
   function resetForm() {
-    setForm({ hr_employee_id: '', termination_type: 'استقالة', termination_date: '', last_working_day: '', notes: '', status: 'نهائي' })
+    setForm({ hr_employee_id: '', termination_type: 'استقالة', termination_date: '', last_working_day: '', notes: '', status: 'مؤقت' })
     setEditId(null)
     setShowForm(false)
   }
@@ -67,7 +71,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
       years_of_service: gratuity ? gratuity.years + (gratuity.months / 12) : 0,
       gratuity_amount: gratuity?.finalAmount || 0,
       notes: form.notes || null,
-      status: form.status,
+      status: 'مؤقت',
     }
 
     try {
@@ -78,15 +82,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
       } else {
         const { error } = await supabase.from('hr_terminations').insert(payload)
         if (error) throw error
-        // Only deactivate after the termination record is stored successfully.
-        const { error: hrError } = await supabase.from('hr_employees')
-          .update({ is_active: false }).eq('id', selectedHR.id).eq('tenant_id', tenantId)
-        if (hrError) throw new Error('تم حفظ إنهاء الخدمة، لكن تعذر تعطيل ملف الموارد البشرية: ' + hrError.message)
-        if (selectedHR.employee_id) {
-          const { error: loginError } = await supabase.from('employees')
-            .update({ is_active: false }).eq('id', selectedHR.employee_id).eq('tenant_id', tenantId)
-          if (loginError) throw new Error('تم حفظ الإنهاء، لكن تعذر تعطيل صلاحية الدخول: ' + loginError.message)
-        }
+        // Draft only: never deactivate the employee or their login on save.
       }
 
       await loadData()
@@ -100,10 +96,32 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
   }
 
   async function handleDelete(id: number) {
-    if (!confirm('حذف هذا السجل؟')) return
+    if (terminations.find(t => t.id === id)?.status !== 'مؤقت') {
+      toast.error('لا يمكن حذف إنهاء خدمة نهائي؛ استخدم إجراء تصحيح معتمد')
+      return
+    }
+    if (!confirm('حذف هذا السجل المؤقت؟')) return
     await supabase.from('hr_terminations').delete().eq('id', id)
     setTerminations(t => t.filter(x => x.id !== id))
     toast.success('تم الحذف')
+  }
+
+  async function handleFinalize(t: Termination) {
+    if (!canFinalize || t.status !== 'مؤقت' || finalizingId) return
+    if (!confirm('اعتماد إنهاء خدمة نهائي؟ سيُغلق ملف الموظف ويلغى دخوله للنظام بعد التأكيد. تأكد من اكتمال المراجعة النظامية.')) return
+    setFinalizingId(t.id)
+    try {
+      const { error } = await supabase.rpc('wathiq_finalize_termination', {
+        p_termination_id: t.id,
+      })
+      if (error) throw error
+      await loadData()
+      toast.success('تم اعتماد إنهاء الخدمة وتعطيل الحساب بمعاملة واحدة')
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'تعذر اعتماد إنهاء الخدمة')
+    } finally {
+      setFinalizingId(null)
+    }
   }
 
   const TYPES = [
@@ -297,10 +315,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
             {/* الحالة */}
             <div>
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الحالة</label>
-              <select value={form.status} onChange={e => set('status', e.target.value)} className="select">
-                <option value="مؤقت">مؤقت (قيد المعالجة)</option>
-                <option value="نهائي">نهائي</option>
-              </select>
+              <p className="input" aria-label="حالة الطلب">مؤقت — يتطلب اعتماد المدير العام لإنهاء الخدمة</p>
             </div>
           </div>
 
@@ -310,7 +325,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
             <button type="button" onClick={handleSave} disabled={saving} className="btn btn-primary"
               style={{ background: '#c81e1e' }}>
               {saving ? <span style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.8s linear infinite', display: 'inline-block' }} /> : <LogOut style={{ width: '15px', height: '15px' }} />}
-              تأكيد إنهاء الخدمة
+              حفظ مسودة إنهاء الخدمة
             </button>
           </div>
         </div>
@@ -364,7 +379,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
                     </td>
                     <td style={{ padding: '12px 14px', textAlign: 'center' }}>
                       <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end' }}>
-                        <button onClick={() => {
+                        {t.status === 'مؤقت' && <button onClick={() => {
                           setForm({
                             hr_employee_id: String(t.hr_employee_id),
                             termination_type: t.termination_type,
@@ -377,10 +392,15 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
                           setShowForm(true)
                         }} className="btn btn-ghost btn-xs">
                           <Pencil style={{ width: '13px', height: '13px' }} />
-                        </button>
-                        <button onClick={() => handleDelete(t.id)} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
+                        </button>}
+                        {t.status === 'مؤقت' && <button onClick={() => handleDelete(t.id)} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
                           <Trash2 style={{ width: '13px', height: '13px' }} />
-                        </button>
+                        </button>}
+                        {canFinalize && t.status === 'مؤقت' && (
+                          <button type="button" onClick={() => handleFinalize(t)} disabled={finalizingId !== null} className="btn btn-primary btn-xs">
+                            {finalizingId === t.id ? 'جارٍ الاعتماد…' : 'اعتماد الإنهاء'}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

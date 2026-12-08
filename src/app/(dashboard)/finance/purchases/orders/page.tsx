@@ -400,15 +400,19 @@ export default function PurchaseOrdersPage() {
   }
 
   async function approvePO(po: PurchaseOrder) {
-    if (po.status !== 'مسودة') { toast.error('الطلب معتمد مسبقاً'); return }
-    await supabase.from('finance_purchase_orders').update({ status: 'مرسل' }).eq('id', po.id)
-    toast.success(`تم اعتماد ${po.po_number}`)
+    if (po.status !== 'مسودة') { toast.error('الطلب أُرسل للمراجعة مسبقًا'); return }
+    const { data,error } = await supabase.from('finance_purchase_orders')
+      .update({ status: 'بانتظار اعتماد المالية' })
+      .eq('id', po.id).eq('tenant_id', tenantId).eq('status','مسودة')
+      .select('id').maybeSingle()
+    if (error || !data) { toast.error('تعذر إرسال الطلب للمالية؛ راجع حالته الحالية'); return }
+    toast.success(`تم إرسال أمر الشراء ${po.po_number} إلى المدير المالي للاعتماد`)
     loadPurchaseOrders(poPagination.page)
     reloadKpis()
   }
 
   async function handleConvertToInvoice(po: PurchaseOrder) {
-    if (po.status === 'مسودة') { toast.error('يجب اعتماد أمر الشراء أولاً'); return }
+    if (po.status !== 'مرسل') { toast.error('يتطلب التحويل إلى فاتورة أمر شراء معتمدًا ماليًا'); return }
     if (po.fleet_work_order_id) {
       const wo = await getFleetWorkOrderForPo(po.id)
       if (wo && !wo.service_confirmed_at) {

@@ -10,7 +10,6 @@ import {
   fetchAttendanceByEmployee, calcAttendanceStats,
   getWorkingDaysInMonth,
 } from '@/lib/payrollAttendance'
-import { journalSettlement, journalLeaveCompensation } from '@/lib/journal'
 
 type HREmployee = {
   id: number; employee_id: number; name?: string; basic_salary: number; housing_allow: number
@@ -23,7 +22,7 @@ type PendingDeduct = {
 }
 
 type Payroll = {
-  id: number; employee_id: number; month: number; year: number
+  id: number; employee_id: number; month: number; year: number; run_id?: number
   basic_salary: number; housing_allow: number; transport_allow: number; other_allow: number
   overtime_pay: number; bonuses: number; gosi_deduction: number; gosi_employer_amount: number; absence_deduct: number
   other_deduct: number; gross_salary: number; net_salary: number
@@ -39,7 +38,7 @@ type PayrollRow = {
 type Termination = {
   id: number; employee_id: number; hr_employee_id: number
   termination_type: string; termination_date: string; last_working_day: string
-  years_of_service: number; gratuity_amount: number; notes?: string; emp_name?: string
+  years_of_service: number; gratuity_amount: number; status: string; notes?: string; emp_name?: string
 }
 type Settlement = {
   id: number; tenant_id: string; employee_id: number; termination_id: number
@@ -58,7 +57,7 @@ type LeaveCompensation = {
 }
 
 const ARABIC_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']
-const STATUS_COLOR: Record<string, string> = { 'مسودة': 'badge-gray', 'معتمد': 'badge-blue', 'مدفوع': 'badge-green', 'مرحّل للمالية': 'badge-blue' }
+const STATUS_COLOR: Record<string, string> = { 'مسودة': 'badge-gray', 'بانتظار اعتماد المالية': 'badge-amber', 'معتمد': 'badge-blue', 'مدفوع': 'badge-green', 'مرحّل للمالية': 'badge-blue' }
 
 function calcRow(r: PayrollRow): PayrollRow {
   const gross = r.basic_salary + r.housing_allow + r.transport_allow + r.other_allow + r.overtime_pay + r.bonuses
@@ -125,7 +124,7 @@ function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onCl
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
               <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>أيام الحضور</label><input type="number" value={form.present_days} onChange={e => set('present_days', Number(e.target.value))} className="input" min="0" max="31" /></div>
-              <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الحالة</label><select value={form.status} onChange={e => set('status', e.target.value)} className="select">{['مسودة','معتمد','مدفوع'].map(s => <option key={s}>{s}</option>)}</select></div>
+              <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الحالة</label><p className="input">مسودة — تحتاج موافقة مالية</p></div>
             </div>
             <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>ملاحظات</label><input value={form.notes} onChange={e => set('notes', e.target.value)} className="input" /></div>
           </div>
@@ -145,7 +144,6 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
   const [settlements, setSettlements] = useState<Settlement[]>([])
   const [terminations, setTerminations] = useState<Termination[]>([])
   const [loading, setLoading] = useState(false)
-  const [posting, setPosting] = useState<number | null>(null)
   const empNameMap = buildEmpNameMap(hrEmployees)
   useEffect(() => { loadData() }, [tenant?.id])
   async function loadData() {
@@ -186,32 +184,18 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
     await loadData(); toast.success('✅ تم إنشاء التسوية تلقائياً')
   }
 
-  async function handlePostSettlement(s: Settlement) {
-    if (!tenant) return
-    if (!confirm(`ترحيل تسوية ${s.emp_name} للدفاتر؟\nالصافي: ${s.net_settlement.toLocaleString()} ر.س`)) return
-    setPosting(s.id)
-    const result = await journalSettlement({
-      tenantId:       tenant.id,
-      date:           s.last_working_day || new Date().toISOString().split('T')[0],
-      settlementId:   s.id,
-      employeeName:   s.emp_name || '',
-      gratuityAmount: s.gratuity_amount,
-      salaryAmount:   s.month_salary_amount,
-      leaveAmount:    s.leave_compensation,
-      netAmount:      s.net_settlement,
-    })
-    if (!result) { setPosting(null); return }
-    await supabase.from('hr_settlements').update({ status: 'مرحّل للمالية' }).eq('id', s.id)
+  async function handleSubmitSettlementToFinance(s: Settlement) {
+    if (s.status !== 'مسودة') return
+    if (!confirm('إرسال التسوية إلى المالية للمراجعة والاعتماد؟ لن يتم الصرف أو القيد من الموارد البشرية.')) return
+    const { data,error } = await supabase.from('hr_settlements')
+      .update({ status: 'بانتظار اعتماد المالية' })
+      .eq('id',s.id).eq('tenant_id',tenant.id).eq('status','مسودة')
+      .select('id').maybeSingle()
+    if (error || !data) { toast.error('تعذر إحالة التسوية للمالية'); return }
     await loadData()
-    toast.success(`✅ تم ترحيل التسوية — القيد ${result.entryNumber}`)
-    setPosting(null)
+    toast.success('أُحيلت التسوية لاعتماد المدير المالي')
   }
-
-  async function handleApproveSettlement(s: Settlement) {
-    await supabase.from('hr_settlements').update({ status: 'معتمد' }).eq('id', s.id)
-    await loadData(); toast.success('✅ تم اعتماد التسوية')
-  }
-  const pendingTerminations = terminations.filter(t => !settlements.find(s => s.termination_id === t.id))
+  const pendingTerminations = terminations.filter(t => t.status === 'نهائي' && !settlements.find(s => s.termination_id === t.id))
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {pendingTerminations.length > 0 && (
@@ -252,13 +236,9 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
                     <td style={{ padding: '12px' }}><span className={'badge ' + (STATUS_COLOR[s.status] || 'badge-gray')}>{s.status}</span></td>
                     <td style={{ padding: '12px' }}>
                       {s.status === 'مسودة' && (
-                        <button onClick={() => handleApproveSettlement(s)} className="btn btn-primary btn-sm">اعتماد</button>
+                        <button onClick={() => handleSubmitSettlementToFinance(s)} className="btn btn-primary btn-sm">إرسال للمالية</button>
                       )}
-                      {s.status === 'معتمد' && (
-                        <button onClick={() => handlePostSettlement(s)} disabled={posting === s.id} className="btn btn-primary btn-sm" style={{ background: '#1a56db' }}>
-                          {posting === s.id ? '...' : 'ترحيل للمالية'}
-                        </button>
-                      )}
+                      {s.status === 'معتمد' && <span className="badge badge-blue">معتمد ماليًا — بانتظار الصرف والترحيل</span>}
                     </td>
                   </tr>
                 ))}
@@ -275,7 +255,6 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
   const [records, setRecords] = useState<LeaveCompensation[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [posting, setPosting] = useState<number | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ employee_id: '', compensation_date: new Date().toISOString().split('T')[0], leave_days: '', reason: 'صرف رصيد نقدي', notes: '', status: 'مسودة' })
   const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
@@ -297,7 +276,7 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
     // Labor Law art. 109 prohibits replacing annual leave with cash during service.
     // Cash-out of unused days is normally due when employment ends (art. 111).
     const { data: termRows, error: terminationError } = await supabase.from('hr_terminations')
-      .select('id').eq('tenant_id', tenant.id).eq('hr_employee_id', Number(form.employee_id)).limit(1)
+      .select('id').eq('tenant_id', tenant.id).eq('hr_employee_id', Number(form.employee_id)).eq('status', 'نهائي').limit(1)
     if (terminationError) { toast.error('تعذر التحقق من انتهاء الخدمة: ' + terminationError.message); return }
     if (!termRows?.length) { toast.error('لا يجوز صرف بدل نقدي عن الإجازة السنوية أثناء الخدمة؛ سجّل إنهاء الخدمة والتسوية أولاً'); return }
     setSaving(true)
@@ -305,7 +284,7 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
       tenant_id: tenant.id, employee_id: Number(form.employee_id),
       compensation_date: form.compensation_date, leave_days: Number(form.leave_days),
       daily_salary: Math.round(daily), total_amount: totalAmt,
-      reason: form.reason, status: form.status, notes: form.notes || null,
+      reason: form.reason, status: 'مسودة', notes: form.notes || null,
     })
     if (error) { toast.error('خطأ: ' + error.message); setSaving(false); return }
     await loadData()
@@ -313,22 +292,15 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
     setShowForm(false); setSaving(false); toast.success('✅ تم حفظ تعويض الإجازة')
   }
 
-  async function handlePostCompensation(r: LeaveCompensation) {
-    if (!tenant) return
-    if (!confirm(`ترحيل تعويض ${r.emp_name} للدفاتر؟\nالمبلغ: ${r.total_amount.toLocaleString()} ر.س`)) return
-    setPosting(r.id)
-    const result = await journalLeaveCompensation({
-      tenantId:       tenant.id,
-      date:           r.compensation_date,
-      compensationId: r.id,
-      employeeName:   r.emp_name || '',
-      amount:         r.total_amount,
-    })
-    if (!result) { setPosting(null); return }
-    await supabase.from('hr_leave_compensations').update({ status: 'مرحّل للمالية' }).eq('id', r.id)
+  async function handleSubmitCompensationToFinance(record: LeaveCompensation) {
+    if (record.status !== 'مسودة') return
+    const { data,error } = await supabase.from('hr_leave_compensations')
+      .update({ status: 'بانتظار اعتماد المالية' })
+      .eq('id',record.id).eq('tenant_id',tenant.id).eq('status','مسودة')
+      .select('id').maybeSingle()
+    if (error || !data) { toast.error('تعذر إحالة تعويض الإجازة للمالية'); return }
     await loadData()
-    toast.success(`✅ تم ترحيل التعويض — القيد ${result.entryNumber}`)
-    setPosting(null)
+    toast.success('أُحيل تعويض الإجازة للاعتماد المالي')
   }
   return (
     <div className="space-y-4">
@@ -397,11 +369,10 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
                     <td style={{ padding: '12px 14px', color: 'var(--text3)' }}>{r.reason}</td>
                     <td style={{ padding: '12px 14px' }}><span className={'badge ' + (STATUS_COLOR[r.status] || 'badge-gray')}>{r.status}</span></td>
                     <td style={{ padding: '12px 14px' }}>
-                      {r.status === 'معتمد' && (
-                        <button onClick={() => handlePostCompensation(r)} disabled={posting === r.id} className="btn btn-primary btn-sm" style={{ background: '#1a56db' }}>
-                          {posting === r.id ? '...' : 'ترحيل'}
-                        </button>
+                      {r.status === 'مسودة' && (
+                        <button onClick={() => handleSubmitCompensationToFinance(r)} className="btn btn-primary btn-sm">إرسال للمالية</button>
                       )}
+                      {r.status === 'معتمد' && <span className="badge badge-blue">معتمد ماليًا — بانتظار الصرف والترحيل</span>}
                     </td>
                   </tr>
                 ))}
@@ -521,6 +492,7 @@ export default function PayrollPage() {
   })()
   const [activeTab, setActiveTab] = useState<'payroll' | 'archive' | 'settlements' | 'leave_comp'>(defaultTab as any)
   const [payrolls, setPayrolls] = useState<Payroll[]>([])
+  const [financePendingRunIds, setFinancePendingRunIds] = useState<Set<number>>(new Set())
   const [hrEmployees, setHREmployees] = useState<HREmployee[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -556,7 +528,7 @@ export default function PayrollPage() {
   async function load() {
     if (!tenant) return
     setLoading(true)
-    const [p, e, d] = await Promise.all([
+    const [p, e, d, runs] = await Promise.all([
       supabase.from('hr_payroll').select('*').eq('tenant_id', tenant.id).order('year', { ascending: false }).order('month', { ascending: false }),
       supabase.from('hr_employees').select('id, employee_id, name, basic_salary, housing_allow, transport_allow, other_allow, gosi_enrolled, gosi_pct, nationality, hire_date, department, job_title, is_active').eq('tenant_id', tenant.id).order('name'),
       supabase.from('hr_disciplinary')
@@ -565,10 +537,12 @@ export default function PayrollPage() {
         .eq('status', 'نافذ')
         .eq('deduct_applied', false)
         .gt('salary_deduct_days', 0),
+      supabase.from('hr_payroll_runs').select('id,status').eq('tenant_id', tenant.id),
     ])
     const empNameMap = buildEmpNameMap((e.data || []) as HREmployee[])
     setPayrolls((p.data || []).map((pay: any) => ({ ...pay, emp_name: empNameMap[pay.employee_id] || `موظف #${pay.employee_id}` })))
     setHREmployees((e.data || []) as HREmployee[])
+    setFinancePendingRunIds(new Set((runs.data || []).filter((run: any) => run.status === 'بانتظار اعتماد المالية').map((run: any) => Number(run.id))))
     setPendingDeducts((d.data || []) as PendingDeduct[])
     setApprovedDeducts(new Set())
     setLoading(false)
@@ -618,6 +592,10 @@ export default function PayrollPage() {
     const check = canCreatePayroll(filterMonth, filterYear)
     if (!check.allowed) { toast.error(check.reason || 'غير مسموح بإنشاء مسير لهذا الشهر'); return }
     const existing = payrolls.filter(p => p.month === filterMonth && p.year === filterYear)
+    if (existing.some(p => p.run_id && financePendingRunIds.has(p.run_id))) {
+      toast.error('المسير تحت اعتماد المالية؛ لا يمكن تعديله قبل إعادته رسميًا')
+      return
+    }
     if (existing.length > 0) {
       if (existing.some(p => ['معتمد', 'مدفوع', 'مرحّل للمالية'].includes(p.status))) {
         toast.error('لا يمكن تعديل مسير معتمد أو مدفوع؛ يلزم إجراء تصحيح موثّق')
@@ -766,22 +744,34 @@ export default function PayrollPage() {
     await load(); setEditPayroll(null); toast.success('تم التعديل ✅')
   }
 
-  // اعتماد المسير — رئيس الموارد البشرية فقط (أو المدير العام كتجاوز إشرافي)
-  async function handleApprove(month: number, year: number) {
-    if (!isHRHead) { toast.error('⛔ اعتماد مسير الرواتب صلاحية حصرية لرئيس الموارد البشرية'); return }
-    if (!confirm(`اعتماد مسير ${ARABIC_MONTHS[month-1]} ${year}؟\nبعد الاعتماد لا يمكن تعديله.`)) return
-    const recs = payrolls.filter(p => p.month === month && p.year === year)
-    for (const payroll of recs) {
-      const { error } = await supabase.from('hr_payroll')
-        .update({ status: 'معتمد' }).eq('id', payroll.id).eq('tenant_id', tenant!.id)
-      if (error) { toast.error('فشل اعتماد أحد الموظفين؛ تحقق من حالة المسير قبل المحاولة مجددًا: ' + error.message); return }
+  // رئيس الموارد البشرية يراجع ويرسل المسير، ولا يصدر اعتمادًا ماليًا.
+  async function handleSubmitPayrollToFinance(month: number, year: number) {
+    if (!tenant || !isHRHead) {
+      toast.error('رفع المسير للمالية يتطلب مدير الموارد البشرية')
+      return
     }
-    const { error: runError } = await supabase.from('hr_payroll_runs').update({
-      status: 'معتمد', approved_by: currentUser?.id || null, approved_at: new Date().toISOString(),
-    }).eq('tenant_id', tenant!.id).eq('month', month).eq('year', year)
-    if (runError) { toast.error('تعذر اعتماد رأس المسير رغم اعتماد الأسطر؛ راجع الحالة: ' + runError.message); return }
+    const recs = payrolls.filter(p => p.month === month && p.year === year)
+    if (recs.length === 0 || !recs.every(p => p.status === 'مسودة' && p.run_id)) {
+      toast.error('لا يمكن رفع مسير غير مكتمل أو معتمد')
+      return
+    }
+    const runIds = Array.from(new Set(recs.map(p => p.run_id!)))
+    if (runIds.length !== 1) {
+      toast.error('تعدد رؤوس المسير؛ يلزم مراجعتها قبل الرفع للمالية')
+      return
+    }
+    if (!confirm(`مراجعة الموارد البشرية مكتملة لمسير ${ARABIC_MONTHS[month-1]} ${year}؟\nسيُرسل للاعتماد المالي ولن يُعتمد أو يُصرف من هذه الشاشة.`)) return
+    const { data, error } = await supabase.from('hr_payroll_runs')
+      .update({ status: 'بانتظار اعتماد المالية' })
+      .eq('id', runIds[0]).eq('tenant_id', tenant.id).eq('status', 'مسودة')
+      .select('id').maybeSingle()
+    if (error || !data) {
+      toast.error('لم يُرسل المسير؛ حالته تغيرت أو فشل التحديث')
+      return
+    }
+    setFinancePendingRunIds(prev => new Set([...prev,runIds[0]]))
     await load()
-    toast.success(`✅ تم اعتماد مسير ${ARABIC_MONTHS[month-1]} بواسطة ${currentUser?.name || 'رئيس الموارد البشرية'}`)
+    toast.success('تمت مراجعة الموارد البشرية وإحالة المسير للمدير المالي للاعتماد')
   }
 
   function exportCSV(data: Payroll[], month: number, year: number) {
@@ -861,7 +851,7 @@ export default function PayrollPage() {
                 return (
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     {/* زر الإنشاء/التعديل — فقط إذا لم يكن معتمداً أو مدفوعاً */}
-                    {!isPaid && !isApproved && (
+                    {!isPaid && !isApproved && !filteredPayrolls.some(p => p.run_id && financePendingRunIds.has(p.run_id)) && (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
                         <button onClick={enterCreateMode} disabled={!check.allowed} className="btn btn-primary" style={{ opacity: check.allowed ? 1 : 0.5 }}>
                           <Banknote style={{ width: '16px', height: '16px' }} /> {filteredPayrolls.length > 0 ? 'تعديل المسير' : 'إنشاء مسير'}
@@ -870,16 +860,19 @@ export default function PayrollPage() {
                       </div>
                     )}
                     {/* زر الاعتماد — يظهر عندما المسير مسودة */}
-                    {isDraft && !isApproved && isHRHead && (
-                      <button onClick={() => handleApprove(filterMonth, filterYear)}
+                    {isDraft && !isApproved && isHRHead && !filteredPayrolls.some(p => p.run_id && financePendingRunIds.has(p.run_id)) && (
+                      <button onClick={() => handleSubmitPayrollToFinance(filterMonth, filterYear)}
                         style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 18px', borderRadius: '8px', border: 'none', cursor: 'pointer', background: '#0ea77b', color: 'white', fontWeight: 600, fontSize: '0.875rem', fontFamily: 'inherit' }}>
-                        <ShieldCheck style={{ width: '16px', height: '16px' }} /> اعتماد المسير (رئيس الموارد البشرية)
+                        <ShieldCheck style={{ width: '16px', height: '16px' }} /> مراجعة HR وإرسال للمالية
                       </button>
                     )}
                     {isDraft && !isApproved && !isHRHead && (
                       <span style={{ fontSize: '0.78rem', color: '#e6820a', padding: '6px 12px', background: '#fffbeb', borderRadius: '8px' }}>
-                        ⏳ بانتظار اعتماد رئيس الموارد البشرية
+                        ⏳ بانتظار مراجعة الموارد البشرية
                       </span>
+                    )}
+                    {filteredPayrolls.some(p => p.run_id && financePendingRunIds.has(p.run_id)) && (
+                      <span className="badge badge-amber">⏳ بانتظار اعتماد المدير المالي أو المفوض</span>
                     )}
                     {/* ══ الترحيل للمالية لم يعد يُنفَّذ من هنا — فصل حقيقي بين اعتماد HR وترحيل المحاسبة ══ */}
                     {isApproved && !isPaid && (

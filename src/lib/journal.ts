@@ -12,7 +12,6 @@
  */
 
 import { supabase } from '@/lib/supabase'
-import { logAudit } from '@/lib/audit'
 import { ACC } from '@/lib/account-codes'
 
 // ════════════════════════════════════
@@ -137,158 +136,60 @@ export async function isPeriodOpen(tenantId: string, date: string): Promise<bool
 // الدالة الرئيسية
 // ════════════════════════════════════
 export async function createJournalEntry(
-  params: CreateJournalParams
+  params: CreateJournalParams,
 ): Promise<JournalResult> {
-
   const { tenantId, date, description, referenceType, referenceId, lines, source = 'آلي' } = params
 
-  // ══ 1. جلب كل account_ids بـ query واحد (بدل N queries) ══
-  if (!tenantId || !Array.isArray(lines) || lines.length < 2 || lines.some(l => !Number.isFinite(l.debit) || !Number.isFinite(l.credit) || l.debit < 0 || l.credit < 0 || (l.debit > 0 && l.credit > 0) || !l.accountCode)) return null
+  // UI validation is informational; the database repeats ALL checks against
+  // the signed actor, active employee, finance delegation and fiscal period.
+  if (!tenantId || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    || !description.trim() || !referenceType.trim()
+    || !Array.isArray(lines) || lines.length < 2 || lines.length > 100) return null
 
-  const uniqueCodes = Array.from(new Set(lines.map(l => l.accountCode)))
+  const normalizedLines = lines.map(line => ({
+    accountCode: line.accountCode?.trim() || '',
+    debit: Math.round((Number(line.debit) + Number.EPSILON) * 100) / 100,
+    credit: Math.round((Number(line.credit) + Number.EPSILON) * 100) / 100,
+    description: line.description || '',
+    costCenterId: line.costCenterId ?? null,
+  }))
+  if (normalizedLines.some(line =>
+    !line.accountCode || !Number.isFinite(line.debit) || !Number.isFinite(line.credit)
+    || line.debit < 0 || line.credit < 0
+    || (line.debit > 0 && line.credit > 0)
+    || (line.debit === 0 && line.credit === 0)
+  )) return null
 
-  const { data: accountRows, error: accError } = await supabase
-    .rpc('get_account_ids_by_codes', {
-      p_tenant_id: tenantId,
-      p_codes:     uniqueCodes,
-    })
-
-  if (accError) {
-    console.error('[journal] خطأ في جلب الحسابات:', accError.message)
-    return null
-  }
-
-  // بناء Map: code → account_id
-  const codeMap = new Map<string, number>(
-    (accountRows || []).map((r: { code: string; account_id: number }) => [r.code, r.account_id])
-  )
-
-  // تحديد الأكواد غير الموجودة — رفض القيد بدل التجاهل الصامت
-  const skippedCodes = uniqueCodes.filter(c => !codeMap.has(c))
-  if (skippedCodes.length > 0) {
-    console.error('[journal] أكواد حسابات غير موجودة:', skippedCodes)
+  const totalDebit = normalizedLines.reduce((sum,line)=>sum+Math.round(line.debit*100),0)
+  const totalCredit = normalizedLines.reduce((sum,line)=>sum+Math.round(line.credit*100),0)
+  if (totalDebit !== totalCredit || totalDebit <= 0) {
     const { default: toast } = await import('react-hot-toast')
-    toast.error(`⛔ لا يمكن إنشاء القيد — الحسابات التالية غير موجودة في شجرة الحسابات: ${skippedCodes.join('، ')}`, { duration: 7000 })
+    toast.error('القيد المحاسبي غير متوازن بدقة الهللة؛ راجع المبالغ قبل الترحيل')
     return null
   }
 
-  // رفض الترحيل على حسابات تجميعية (is_parent)
-  const { data: parentAccounts, error: parentError } = await supabase
-    .from('finance_accounts')
-    .select('code, name')
-    .eq('tenant_id', tenantId)
-    .in('code', uniqueCodes)
-    .eq('is_parent', true)
-
-  if (parentError) return null
-  if (parentAccounts && parentAccounts.length > 0) {
-    const { default: toast } = await import('react-hot-toast')
-    const labels = parentAccounts.map(a => `${a.code} (${a.name})`).join('، ')
-    toast.error(`⛔ لا يمكن الترحيل على حسابات تجميعية: ${labels}`, { duration: 7000 })
-    return null
-  }
-
-  // فلترة الأسطر ذات المبالغ فقط
-  const validLines = lines.filter(l => l.debit > 0 || l.credit > 0)
-
-  if (validLines.length < 2) {
-    console.error('[journal] أسطر غير كافية للقيد')
-    const { default: toast } = await import('react-hot-toast')
-    toast.error('⛔ القيد يحتاج سطرين على الأقل بمبالغ موجبة', { duration: 5000 })
-    return null
-  }
-
-  const totalDebit  = validLines.reduce((s, l) => s + l.debit,  0)
-  const totalCredit = validLines.reduce((s, l) => s + l.credit, 0)
-
-  // تحقق التوازن (تسامح 0.01 للكسور)
-  if (Math.abs(totalDebit - totalCredit) > 0.01) {
-    console.error('[journal] قيد غير متوازن:', { totalDebit, totalCredit })
-    return null
-  }
-
-  // ══ 1.5 فحص الفترة المحاسبية — رسالة واضحة قبل الوصول لحارس قاعدة البيانات ══
-  if (!(await isPeriodOpen(tenantId, date))) {
-    const d = new Date(date)
-    const { default: toast } = await import('react-hot-toast')
-    toast.error(`🔒 الفترة المحاسبية ${d.getMonth() + 1}/${d.getFullYear()} مقفلة — لا يمكن الترحيل فيها. افتحها من المحاسبة ← الفترات المحاسبية`, { duration: 7000 })
-    return null
-  }
-
-  // ══ 2. توليد رقم القيد — ذرّي عبر sequence في قاعدة البيانات ══
-  // لا race conditions ولا تكرار: UPSERT ذرّي على finance_doc_sequences
-  const entryNumber = await nextDocNumber(tenantId, 'JE', 'JE')
-  if (!entryNumber) {
-    console.error('[journal] فشل توليد رقم القيد')
-    return null
-  }
-
-  // ══ 3. إدراج رأس القيد ══
-  const { data: entry, error: entryError } = await supabase
-    .from('finance_journal_entries')
-    .insert({
-      tenant_id:      tenantId,
-      entry_number:   entryNumber,
-      entry_date:     date,
-      description,
-      reference_type: referenceType,
-      reference_id:   referenceId ?? null,
-      total_debit:    totalDebit,
-      total_credit:   totalCredit,
-      status:         'معتمد',
-      entry_source:   source,
-    })
-    .select('id')
-    .single()
-
-  if (entryError || !entry) {
-    console.error('[journal] خطأ في إنشاء القيد:', entryError?.message)
-    return null
-  }
-
-  // ══ 4. إدراج أسطر القيد (batch insert واحد) ══
-  const { error: linesError } = await supabase
-    .from('finance_journal_lines')
-    .insert(
-      validLines.map(l => ({
-        entry_id:       entry.id,
-        account_id:     codeMap.get(l.accountCode)!,
-        debit:          l.debit,
-        credit:         l.credit,
-        description:    l.description || null,
-        cost_center_id: l.costCenterId ?? null,
-      }))
-    )
-
-  if (linesError) {
-    console.error('[journal] خطأ في إدراج الأسطر:', linesError.message)
-    // The header and lines are currently separate writes. Explicitly verify
-    // compensation so a failed rollback is never reported as safely resolved.
-    const { error: rollbackError } = await supabase.from('finance_journal_entries')
-      .delete().eq('id', entry.id).eq('tenant_id', tenantId)
-    if (rollbackError) {
-      console.error('[journal] URGENT: orphaned journal header', {
-        entryId: entry.id, entryNumber, rollbackError: rollbackError.message,
-      })
-      const { default: toast } = await import('react-hot-toast')
-      toast.error(`تعذر إكمال القيد ${entryNumber} والتراجع عنه. راجع رقم القيد لدى المحاسب قبل إعادة المحاولة.`, { duration: 12000 })
-    }
-    return null
-  }
-
-  await logAudit({
-    tenantId: tenantId,
-    tableName: 'finance_journal_entries',
-    recordId: entry.id,
-    action: 'INSERT',
-    newData: { entry_number: entryNumber, description, total_debit: totalDebit, total_credit: totalCredit },
+  // Single atomic RPC instead of separate browser writes for header and lines.
+  // No fallback to privileged direct inserts if the RPC is unavailable.
+  const { data,error } = await supabase.rpc('wathiq_post_journal', {
+    p_date:date,
+    p_description:description.trim(),
+    p_reference_type:referenceType,
+    p_reference_id:referenceId ?? null,
+    p_source:source,
+    p_lines:normalizedLines,
   })
-
-  return {
-    entryId:      entry.id,
-    entryNumber,
-    skippedCodes,
+  if (error || !data) {
+    console.error('[journal] trusted atomic posting failed:',error?.message)
+    const { default: toast } = await import('react-hot-toast')
+    toast.error('تعذر ترحيل القيد. تحقق من اعتماد المالية، توازن القيد والفترة المفتوحة. لم تُنشأ معاملة جزئية.',{duration:7000})
+    return null
   }
+  const posted = data as {entryId:number;entryNumber:string}
+  if (!posted.entryId || !posted.entryNumber) {
+    console.error('[journal] unexpected atomic RPC response')
+    return null
+  }
+  return {entryId:posted.entryId,entryNumber:posted.entryNumber,skippedCodes:[]}
 }
 
 // ════════════════════════════════════

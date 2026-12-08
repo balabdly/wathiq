@@ -1,0 +1,97 @@
+name: Wathiq HR/Finance hardening release readiness
+
+on:
+  push:
+    branches:
+      - security/hr-finance-approval-hardening-20261208
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wathiq-hardening-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scoped-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify all TypeScript
+        run: npx tsc --noEmit
+      - name: ESLint new security and design files
+        run: |
+          npx eslint \
+            src/lib/hrSickLeave.ts \
+            "src/app/(dashboard)/finance/approvals/page.tsx" \
+            src/lib/app-navigation.ts \
+            src/components/layout/AppShellNavigation.tsx
+      - name: Saudi sick leave regression tests
+        run: node --test scripts/test-hr-sick-leave.mjs
+      - name: Existing Saudi HR tests
+        run: npm run test:hr
+      - name: VAT reconciliation
+        run: npm run test:vat
+      - name: Financial statement calculation tests
+        run: npm run test:financial
+      - name: Navigation regression tests
+        run: |
+          node scripts/check-module-navigation.mjs
+          node scripts/check-project-navigation.mjs
+          node scripts/check-fullwidth-shell.mjs
+      - name: Existing source auditor (diagnostic; legacy routes still to harden)
+        run: node scripts/audit-hr-finance-controls.mjs
+      - name: Production build (no production environment keys)
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co'
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: 'ci-placeholder'
+
+  postgres-authorization:
+    name: Disposable Postgres security and accounting transaction UAT
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-test-only
+          POSTGRES_DB: wathiq_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d wathiq_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm psql client
+        run: command -v psql || (sudo apt-get update -qq && sudo apt-get install -y postgresql-client)
+      - name: Execute DDL in an isolated database and run auth/ledger tests
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGDATABASE: wathiq_ci
+          PGUSER: postgres
+          PGPASSWORD: ci-test-only
+        run: |
+          set -eu
+          psql -v ON_ERROR_STOP=1 -f scripts/sql-tests/hr-finance-staging-fixture.sql
+          psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_finance_approval_core.sql
+          psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_hr_session_leave_guards.sql
+          psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_internal_transfer_approvals.sql
+          psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_financial_ledger_integrity.sql
+          psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_atomic_journal_posting.sql
+          psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_finance_approval_activate.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/sql-tests/hr-finance-auth-regression.sql

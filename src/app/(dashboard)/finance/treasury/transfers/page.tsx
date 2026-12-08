@@ -1,10 +1,10 @@
 // src/app/(dashboard)/finance/treasury/transfers/page.tsx
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { X, ArrowLeftRight } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { nextDocNumber, journalInternalTransfer, confirmCashSpend } from '@/lib/journal'
+import { confirmCashSpend } from '@/lib/journal'
 import { useTreasury } from '../TreasuryContext'
 import type { CashAccount } from '@/lib/treasury-types'
 
@@ -34,48 +34,24 @@ function TransferModal({ cashAccounts, tenantId, onClose, onSave }: {
     // ══ ضابط الرصيد على الحساب المصدر ══
     if (fromAcc && !(await confirmCashSpend(tenantId, fromAcc, Number(form.amount)))) return
     setSaving(true)
-    const amount = Number(form.amount)
-    const transferNo = (await nextDocNumber(tenantId, 'TRF', 'TRF'))!
-
-    await Promise.all([
-      supabase.from('finance_treasury').insert({
-        tenant_id: tenantId, transaction_no: `${transferNo}-OUT`, transaction_date: form.transfer_date,
-        type: 'صرف', amount, description: `تحويل إلى ${toAcc?.name} — ${form.description}`,
-        cash_account_id: Number(form.from_account_id), payment_method: 'تحويل داخلي',
-        reference_type: 'تحويل', reference_no: transferNo, party_name: toAcc?.name || '', status: 'معتمد', notes: form.notes || null,
-      }),
-      supabase.from('finance_treasury').insert({
-        tenant_id: tenantId, transaction_no: `${transferNo}-IN`, transaction_date: form.transfer_date,
-        type: 'قبض', amount, description: `تحويل من ${fromAcc?.name} — ${form.description}`,
-        cash_account_id: Number(form.to_account_id), payment_method: 'تحويل داخلي',
-        reference_type: 'تحويل', reference_no: transferNo, party_name: fromAcc?.name || '', status: 'معتمد', notes: form.notes || null,
-      }),
-    ])
-
-    // القيد المحاسبي
-    if (fromAcc?.account_id && toAcc?.account_id) {
-      const [{ data: fromCode }, { data: toCode }] = await Promise.all([
-        supabase.from('finance_accounts').select('code').eq('id', fromAcc.account_id).single(),
-        supabase.from('finance_accounts').select('code').eq('id', toAcc.account_id).single(),
-      ])
-      if (fromCode?.code && toCode?.code) {
-        const jr = await journalInternalTransfer({
-          tenantId,
-          date: form.transfer_date,
-          description: `تحويل داخلي ${transferNo} — ${form.description}`,
-          amount,
-          toAccountCode: toCode.code,
-          fromAccountCode: fromCode.code,
-        })
-        if (!jr) {
-          toast.error('تحويل حفظ بالخزينة لكن القيد المحاسبي فشل - راجع شجرة الحسابات', { duration: 8000 })
-          onSave(); setSaving(false); return
-        }
-      }
+    try {
+      const amount = Number(form.amount)
+      const { data,error } = await supabase.rpc('wathiq_request_internal_transfer',{
+        p_from_cash_id: Number(form.from_account_id),
+        p_to_cash_id: Number(form.to_account_id),
+        p_date: form.transfer_date,
+        p_amount: amount,
+        p_description: form.description.trim(),
+        p_notes: form.notes.trim() || null,
+      })
+      if (error) throw error
+      toast.success(`تم رفع طلب التحويل رقم #${data} لاعتماد المدير المالي. لم يتم صرف المبلغ أو تسجيل قيد.`)
+      onSave()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'فشل إنشاء طلب التحويل')
+    } finally {
+      setSaving(false)
     }
-
-    toast.success(`✅ تم تحويل ${amount.toLocaleString()} ر.س من ${fromAcc?.name} إلى ${toAcc?.name}`)
-    onSave(); setSaving(false)
   }
 
   return (
@@ -166,7 +142,37 @@ function TransferModal({ cashAccounts, tenantId, onClose, onSave }: {
 export default function TransfersPage() {
   const { tenantId, cashAccounts, reloadAll } = useTreasury()
   const [showTransferModal, setShowTransferModal] = useState(false)
+  const [transferRequests, setTransferRequests] = useState<Array<{ id:number; from_cash_account_id:number; to_cash_account_id:number; amount:number; transfer_date:string; description:string; status:string; reference_no:string|null }>>([])
+  const [loadingRequests, setLoadingRequests] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const activeCash = cashAccounts.filter(a => a.is_active)
+
+  useEffect(() => {
+    if (!tenantId) return
+    let cancelled = false
+    setLoadingRequests(true)
+    supabase.from('wathiq_internal_transfer_requests')
+      .select('id,from_cash_account_id,to_cash_account_id,amount,transfer_date,description,status,reference_no')
+      .eq('tenant_id',tenantId).order('created_at',{ascending:false}).limit(100)
+      .then(({data,error}) => {
+        if (cancelled) return
+        if (error) setLoadError('سجل التحويلات الجديد غير متاح قبل تفعيل ترحيل قاعدة البيانات')
+        else { setTransferRequests((data || []) as typeof transferRequests); setLoadError('') }
+        setLoadingRequests(false)
+      })
+    return () => { cancelled = true }
+  },[tenantId, showTransferModal])
+
+  function refreshRequests() {
+    if (!tenantId) return
+    void supabase.from('wathiq_internal_transfer_requests')
+      .select('id,from_cash_account_id,to_cash_account_id,amount,transfer_date,description,status,reference_no')
+      .eq('tenant_id',tenantId).order('created_at',{ascending:false}).limit(100)
+      .then(({data,error}) => {
+        if (error) { toast.error('تعذر تحديث طلبات التحويل'); return }
+        setTransferRequests((data || []) as typeof transferRequests)
+      })
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -176,18 +182,29 @@ export default function TransfersPage() {
         </button>
       </div>
 
-      <div className="card" style={{ padding: '60px', textAlign: 'center' }}>
-        <ArrowLeftRight style={{ width: '48px', height: '48px', color: 'var(--border)', margin: '0 auto 12px' }} />
-        <p style={{ color: '#9ca3af', marginBottom: '16px' }}>سجل التحويلات الداخلية بين الحسابات</p>
-        <button onClick={() => setShowTransferModal(true)} className="btn btn-primary" style={{ background: '#7c3aed' }}>
-          <ArrowLeftRight style={{ width: '16px', height: '16px' }} /> تحويل جديد
-        </button>
+      <div className="card" style={{ padding: '20px' }}>
+        <h2 style={{ marginBottom: '6px' }}>طلبات التحويل الداخلي</h2>
+        <p style={{ fontSize: '0.83rem', marginBottom: '16px' }}>إنشاء الطلب لا يحرك النقد أو القيود. التنفيذ يتم في معاملة واحدة بعد اعتماد المالية.</p>
+        {loadError && <p role="alert" style={{ color: '#b45309' }}>{loadError}</p>}
+        {loadingRequests ? <p>جارٍ تحميل طلبات التحويل...</p> :
+          transferRequests.length === 0 ? <p>لا توجد طلبات تحويل بعد</p> :
+          <div className="wq-responsive-table"><table>
+            <thead><tr><th>الطلب</th><th>من حساب</th><th>إلى حساب</th><th>المبلغ</th><th>التاريخ</th><th>الحالة</th></tr></thead>
+            <tbody>{transferRequests.map(request => <tr key={request.id}>
+              <td>{request.reference_no || `#${request.id}`}</td>
+              <td>{cashAccounts.find(acc => acc.id === request.from_cash_account_id)?.name || request.from_cash_account_id}</td>
+              <td>{cashAccounts.find(acc => acc.id === request.to_cash_account_id)?.name || request.to_cash_account_id}</td>
+              <td>{Number(request.amount).toLocaleString('ar-SA')} ر.س</td>
+              <td>{request.transfer_date}</td>
+              <td><span className="badge badge-blue">{request.status}</span></td>
+            </tr>)}</tbody>
+          </table></div>}
       </div>
 
       {showTransferModal && (
         <TransferModal cashAccounts={activeCash} tenantId={tenantId!}
           onClose={() => setShowTransferModal(false)}
-          onSave={() => { setShowTransferModal(false); reloadAll() }} />
+          onSave={() => { setShowTransferModal(false); refreshRequests(); reloadAll() }} />
       )}
     </div>
   )
