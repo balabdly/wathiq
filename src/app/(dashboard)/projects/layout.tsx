@@ -1,17 +1,8 @@
-'use client'
-import { usePathname } from 'next/navigation'
-import ProjectsLifecycleShell, { showProjectsLifecycleShell } from './ProjectsLifecycleShell'
-
+/**
+ * Keep stage-specific layouts and detail workspaces, but render only one
+ * primary lifecycle navigation bar in the global app shell.
+ * ProjectsLifecycleShell previously duplicated the same four stage tabs.
+ */
 export default function ProjectsLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname() || ''
-
-  if (!showProjectsLifecycleShell(pathname)) {
-    return <>{children}</>
-  }
-
-  return (
-    <ProjectsLifecycleShell>
-      {children}
-    </ProjectsLifecycleShell>
-  )
+  return <>{children}</>
 }
