@@ -25,14 +25,14 @@ assert.match(launcher, /getAllowedWathiqApps/, 'Keep app-level permissions')
 console.log('Shell verified: full-width launcher, no sidebar/drawer, top-left account and secure logout, branches deferred.')
 
 const moduleShell = readFileSync('src/components/layout/AppShellNavigation.tsx', 'utf8')
-assert.equal((topbar.match(/href="\\/dashboard"/g) || []).length, 1,
+assert.equal((topbar.match(/href="\/dashboard"/g) || []).length, 1,
   'The visible topbar must have exactly one link to the home launcher')
 assert.match(topbar, /className="wq-topbar-home"/, 'The home icon remains at the upper right')
 assert.doesNotMatch(topbar, /className="wq-apps-trigger"/, 'Remove the redundant Apps button from the topbar')
 const moduleSection = moduleShell.split('export function ModuleTabs()')[1]
 assert.ok(moduleSection, 'Contextual module tabs must still exist')
-assert.doesNotMatch(moduleSection, /wq-back-to-apps|href="\\/dashboard"/,
+assert.doesNotMatch(moduleSection, /wq-back-to-apps|href="\/dashboard"/,
   'Section headers must not duplicate the home launcher link')
-assert.match(moduleSection, /<TabRow tabs=\\{active.tabs\\}/,
+assert.match(moduleSection, /<TabRow tabs=\{active\.tabs\}/,
   'Preserve all app tabs and drop-down navigation')
 console.log('Only one visible home affordance remains (upper-right home icon).')
