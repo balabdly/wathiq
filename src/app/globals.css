@@ -1521,16 +1521,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 }
 
 
-/* Projects: one unified, Odoo-style segmented lifecycle navigation.
+/* All modules: one unified, Odoo-style segmented tab navigation.
    The old page-level lifecycle tabs are intentionally removed. */
-.wq-projects-navigation {
+.wq-unified-navigation {
   background: rgba(255,255,255,.97);
   padding-bottom: 1px;
 }
-.wq-projects-navigation .wq-module-heading {
+.wq-unified-navigation .wq-module-heading {
   padding-bottom: 10px;
 }
-.wq-projects-tab-zone .wq-tab-scroll {
+.wq-unified-tab-zone .wq-tab-scroll {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1545,7 +1545,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   background: #edf1f6;
   scrollbar-width: thin;
 }
-.wq-projects-tab-zone .wq-module-tab {
+.wq-unified-tab-zone .wq-module-tab {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1559,25 +1559,25 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   font-weight: 700;
   transition: background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.wq-projects-tab-zone .wq-module-tab:hover {
+.wq-unified-tab-zone .wq-module-tab:hover {
   background: rgba(255,255,255,.75);
   color: #1b58a7;
 }
-.wq-projects-tab-zone .wq-module-tab.is-active {
+.wq-unified-tab-zone .wq-module-tab.is-active {
   background: linear-gradient(140deg,#2a70d8,#195bc4);
   color: #fff;
   box-shadow: 0 3px 10px rgba(34,94,197,.23);
 }
-.wq-projects-tab-zone .wq-tab-entry {
+.wq-unified-tab-zone .wq-tab-entry {
   gap: 0;
   border: 0;
   border-radius: 10px;
 }
-.wq-projects-tab-zone .wq-tab-entry > .wq-module-tab {
+.wq-unified-tab-zone .wq-tab-entry > .wq-module-tab {
   padding-inline-end: 4px;
   border-radius: 10px;
 }
-.wq-projects-tab-zone .wq-tab-entry .wq-tab-chevron {
+.wq-unified-tab-zone .wq-tab-entry .wq-tab-chevron {
   display: grid;
   min-width: 32px;
   margin-inline-start: 0;
@@ -1585,37 +1585,37 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   border-radius: 9px;
   color: #65788d;
 }
-.wq-projects-tab-zone .wq-tab-entry:hover {
+.wq-unified-tab-zone .wq-tab-entry:hover {
   background: rgba(255,255,255,.75);
 }
-.wq-projects-tab-zone .wq-tab-entry.is-active {
+.wq-unified-tab-zone .wq-tab-entry.is-active {
   background: linear-gradient(140deg,#2a70d8,#195bc4);
   box-shadow: 0 3px 10px rgba(34,94,197,.23);
 }
-.wq-projects-tab-zone .wq-tab-entry.is-active > .wq-module-tab,
-.wq-projects-tab-zone .wq-tab-entry.is-active > .wq-tab-chevron {
+.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-module-tab,
+.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-tab-chevron {
   color: #fff;
 }
-.wq-projects-tab-zone .wq-tab-entry.is-active:hover {
+.wq-unified-tab-zone .wq-tab-entry.is-active:hover {
   background: linear-gradient(140deg,#2a70d8,#195bc4);
 }
-.wq-projects-tab-zone .wq-tab-entry.is-active > .wq-module-tab:hover {
+.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-module-tab:hover {
   background: transparent;
   color: #fff;
 }
-.wq-projects-tab-zone .wq-tab-entry:not(.is-active) > .wq-module-tab:hover {
+.wq-unified-tab-zone .wq-tab-entry:not(.is-active) > .wq-module-tab:hover {
   background: transparent;
 }
-.wq-projects-tab-zone .wq-tab-entry.is-active > .wq-tab-chevron:hover {
+.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-tab-chevron:hover {
   color: #fff;
 }
-.wq-projects-tab-zone .wq-tab-dropdown {
+.wq-unified-tab-zone .wq-tab-dropdown {
   top: calc(100% - 9px);
   border-radius: 13px;
 }
 @media (max-width: 768px) {
-  .wq-projects-navigation .wq-module-heading { padding-bottom: 7px; }
-  .wq-projects-tab-zone .wq-tab-scroll {
+  .wq-unified-navigation .wq-module-heading { padding-bottom: 7px; }
+  .wq-unified-tab-zone .wq-tab-scroll {
     max-width: calc(100% - 20px);
     margin-inline-start: 10px;
     margin-block-end: 8px;
@@ -1623,16 +1623,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
     gap: 2px;
     border-radius: 13px;
   }
-  .wq-projects-tab-zone .wq-module-tab {
+  .wq-unified-tab-zone .wq-module-tab {
     min-height: 38px;
     padding: 8px 10px;
     gap: 5px;
     font-size: .76rem;
   }
-  .wq-projects-tab-zone .wq-tab-entry > .wq-module-tab {
+  .wq-unified-tab-zone .wq-tab-entry > .wq-module-tab {
     padding-inline-end: 2px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wq-projects-tab-zone .wq-module-tab { transition: none; }
+  .wq-unified-tab-zone .wq-module-tab { transition: none; }
 }

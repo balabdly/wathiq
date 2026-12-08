@@ -18,3 +18,15 @@ for (const path of ['src/components/layout/AppShellNavigation.tsx', 'src/compone
   assert(existsSync(join(root, path)), `Missing navigation component: ${path}`)
 }
 console.log(`Validated ${modules.length} ERP apps and ${new Set(hrefs).size} real routes`)
+
+
+const tabShell = readFileSync(join(root, 'src/components/layout/AppShellNavigation.tsx'), 'utf8')
+const globalTheme = readFileSync(join(root, 'src/app/globals.css'), 'utf8')
+assert.match(tabShell, /className="wq-tab-zone wq-unified-tab-zone"/, 'Every app must use the shared pill-tab component')
+assert.match(tabShell, /className="wq-module-navigation wq-unified-navigation"/, 'Every app must use the same tab navigation wrapper')
+assert.match(tabShell, /appId=\{active.id\} appIcon=\{active.icon\}/, 'All apps must receive semantic tab icons')
+assert.doesNotMatch(tabShell, /projectPills/, 'The styling must not be restricted to projects')
+assert.match(globalTheme, /\.wq-unified-tab-zone \.wq-tab-scroll/, 'Shared pill tab styling must exist')
+assert.match(globalTheme, /\.wq-unified-tab-zone \.wq-tab-entry\.is-active/, 'Active dropdown pill must use the common active style')
+assert.match(globalTheme, /@media \(max-width: 768px\)/, 'Mobile tab navigation must remain supported')
+console.log('All app tabs use one semantic-icon pill design.')
