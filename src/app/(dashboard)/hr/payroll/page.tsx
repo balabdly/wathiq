@@ -23,7 +23,7 @@ type PendingDeduct = {
 }
 
 type Payroll = {
-  id: number; employee_id: number; month: number; year: number
+  id: number; employee_id: number; month: number; year: number; run_id?: number
   basic_salary: number; housing_allow: number; transport_allow: number; other_allow: number
   overtime_pay: number; bonuses: number; gosi_deduction: number; gosi_employer_amount: number; absence_deduct: number
   other_deduct: number; gross_salary: number; net_salary: number
@@ -58,7 +58,7 @@ type LeaveCompensation = {
 }
 
 const ARABIC_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']
-const STATUS_COLOR: Record<string, string> = { 'مسودة': 'badge-gray', 'معتمد': 'badge-blue', 'مدفوع': 'badge-green', 'مرحّل للمالية': 'badge-blue' }
+const STATUS_COLOR: Record<string, string> = { 'مسودة': 'badge-gray', 'بانتظار اعتماد المالية': 'badge-amber', 'معتمد': 'badge-blue', 'مدفوع': 'badge-green', 'مرحّل للمالية': 'badge-blue' }
 
 function calcRow(r: PayrollRow): PayrollRow {
   const gross = r.basic_salary + r.housing_allow + r.transport_allow + r.other_allow + r.overtime_pay + r.bonuses
@@ -521,6 +521,7 @@ export default function PayrollPage() {
   })()
   const [activeTab, setActiveTab] = useState<'payroll' | 'archive' | 'settlements' | 'leave_comp'>(defaultTab as any)
   const [payrolls, setPayrolls] = useState<Payroll[]>([])
+  const [financePendingRunIds, setFinancePendingRunIds] = useState<Set<number>>(new Set())
   const [hrEmployees, setHREmployees] = useState<HREmployee[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -556,7 +557,7 @@ export default function PayrollPage() {
   async function load() {
     if (!tenant) return
     setLoading(true)
-    const [p, e, d] = await Promise.all([
+    const [p, e, d, runs] = await Promise.all([
       supabase.from('hr_payroll').select('*').eq('tenant_id', tenant.id).order('year', { ascending: false }).order('month', { ascending: false }),
       supabase.from('hr_employees').select('id, employee_id, name, basic_salary, housing_allow, transport_allow, other_allow, gosi_enrolled, gosi_pct, nationality, hire_date, department, job_title, is_active').eq('tenant_id', tenant.id).order('name'),
       supabase.from('hr_disciplinary')
@@ -565,10 +566,12 @@ export default function PayrollPage() {
         .eq('status', 'نافذ')
         .eq('deduct_applied', false)
         .gt('salary_deduct_days', 0),
+      supabase.from('hr_payroll_runs').select('id,status').eq('tenant_id', tenant.id),
     ])
     const empNameMap = buildEmpNameMap((e.data || []) as HREmployee[])
     setPayrolls((p.data || []).map((pay: any) => ({ ...pay, emp_name: empNameMap[pay.employee_id] || `موظف #${pay.employee_id}` })))
     setHREmployees((e.data || []) as HREmployee[])
+    setFinancePendingRunIds(new Set((runs.data || []).filter((run: any) => run.status === 'بانتظار اعتماد المالية').map((run: any) => Number(run.id))))
     setPendingDeducts((d.data || []) as PendingDeduct[])
     setApprovedDeducts(new Set())
     setLoading(false)
@@ -618,6 +621,10 @@ export default function PayrollPage() {
     const check = canCreatePayroll(filterMonth, filterYear)
     if (!check.allowed) { toast.error(check.reason || 'غير مسموح بإنشاء مسير لهذا الشهر'); return }
     const existing = payrolls.filter(p => p.month === filterMonth && p.year === filterYear)
+    if (existing.some(p => p.run_id && financePendingRunIds.has(p.run_id))) {
+      toast.error('المسير تحت اعتماد المالية؛ لا يمكن تعديله قبل إعادته رسميًا')
+      return
+    }
     if (existing.length > 0) {
       if (existing.some(p => ['معتمد', 'مدفوع', 'مرحّل للمالية'].includes(p.status))) {
         toast.error('لا يمكن تعديل مسير معتمد أو مدفوع؛ يلزم إجراء تصحيح موثّق')
@@ -766,22 +773,34 @@ export default function PayrollPage() {
     await load(); setEditPayroll(null); toast.success('تم التعديل ✅')
   }
 
-  // اعتماد المسير — رئيس الموارد البشرية فقط (أو المدير العام كتجاوز إشرافي)
-  async function handleApprove(month: number, year: number) {
-    if (!isHRHead) { toast.error('⛔ اعتماد مسير الرواتب صلاحية حصرية لرئيس الموارد البشرية'); return }
-    if (!confirm(`اعتماد مسير ${ARABIC_MONTHS[month-1]} ${year}؟\nبعد الاعتماد لا يمكن تعديله.`)) return
-    const recs = payrolls.filter(p => p.month === month && p.year === year)
-    for (const payroll of recs) {
-      const { error } = await supabase.from('hr_payroll')
-        .update({ status: 'معتمد' }).eq('id', payroll.id).eq('tenant_id', tenant!.id)
-      if (error) { toast.error('فشل اعتماد أحد الموظفين؛ تحقق من حالة المسير قبل المحاولة مجددًا: ' + error.message); return }
+  // رئيس الموارد البشرية يراجع ويرسل المسير، ولا يصدر اعتمادًا ماليًا.
+  async function handleSubmitPayrollToFinance(month: number, year: number) {
+    if (!tenant || !isHRHead) {
+      toast.error('رفع المسير للمالية يتطلب مدير الموارد البشرية')
+      return
     }
-    const { error: runError } = await supabase.from('hr_payroll_runs').update({
-      status: 'معتمد', approved_by: currentUser?.id || null, approved_at: new Date().toISOString(),
-    }).eq('tenant_id', tenant!.id).eq('month', month).eq('year', year)
-    if (runError) { toast.error('تعذر اعتماد رأس المسير رغم اعتماد الأسطر؛ راجع الحالة: ' + runError.message); return }
+    const recs = payrolls.filter(p => p.month === month && p.year === year)
+    if (recs.length === 0 || !recs.every(p => p.status === 'مسودة' && p.run_id)) {
+      toast.error('لا يمكن رفع مسير غير مكتمل أو معتمد')
+      return
+    }
+    const runIds = Array.from(new Set(recs.map(p => p.run_id!)))
+    if (runIds.length !== 1) {
+      toast.error('تعدد رؤوس المسير؛ يلزم مراجعتها قبل الرفع للمالية')
+      return
+    }
+    if (!confirm(`مراجعة الموارد البشرية مكتملة لمسير ${ARABIC_MONTHS[month-1]} ${year}؟\nسيُرسل للاعتماد المالي ولن يُعتمد أو يُصرف من هذه الشاشة.`)) return
+    const { data, error } = await supabase.from('hr_payroll_runs')
+      .update({ status: 'بانتظار اعتماد المالية' })
+      .eq('id', runIds[0]).eq('tenant_id', tenant.id).eq('status', 'مسودة')
+      .select('id').maybeSingle()
+    if (error || !data) {
+      toast.error('لم يُرسل المسير؛ حالته تغيرت أو فشل التحديث')
+      return
+    }
+    setFinancePendingRunIds(prev => new Set([...prev,runIds[0]]))
     await load()
-    toast.success(`✅ تم اعتماد مسير ${ARABIC_MONTHS[month-1]} بواسطة ${currentUser?.name || 'رئيس الموارد البشرية'}`)
+    toast.success('تمت مراجعة الموارد البشرية وإحالة المسير للمدير المالي للاعتماد')
   }
 
   function exportCSV(data: Payroll[], month: number, year: number) {
@@ -861,7 +880,7 @@ export default function PayrollPage() {
                 return (
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     {/* زر الإنشاء/التعديل — فقط إذا لم يكن معتمداً أو مدفوعاً */}
-                    {!isPaid && !isApproved && (
+                    {!isPaid && !isApproved && !filteredPayrolls.some(p => p.run_id && financePendingRunIds.has(p.run_id)) && (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
                         <button onClick={enterCreateMode} disabled={!check.allowed} className="btn btn-primary" style={{ opacity: check.allowed ? 1 : 0.5 }}>
                           <Banknote style={{ width: '16px', height: '16px' }} /> {filteredPayrolls.length > 0 ? 'تعديل المسير' : 'إنشاء مسير'}
@@ -870,16 +889,19 @@ export default function PayrollPage() {
                       </div>
                     )}
                     {/* زر الاعتماد — يظهر عندما المسير مسودة */}
-                    {isDraft && !isApproved && isHRHead && (
-                      <button onClick={() => handleApprove(filterMonth, filterYear)}
+                    {isDraft && !isApproved && isHRHead && !filteredPayrolls.some(p => p.run_id && financePendingRunIds.has(p.run_id)) && (
+                      <button onClick={() => handleSubmitPayrollToFinance(filterMonth, filterYear)}
                         style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 18px', borderRadius: '8px', border: 'none', cursor: 'pointer', background: '#0ea77b', color: 'white', fontWeight: 600, fontSize: '0.875rem', fontFamily: 'inherit' }}>
-                        <ShieldCheck style={{ width: '16px', height: '16px' }} /> اعتماد المسير (رئيس الموارد البشرية)
+                        <ShieldCheck style={{ width: '16px', height: '16px' }} /> مراجعة HR وإرسال للمالية
                       </button>
                     )}
                     {isDraft && !isApproved && !isHRHead && (
                       <span style={{ fontSize: '0.78rem', color: '#e6820a', padding: '6px 12px', background: '#fffbeb', borderRadius: '8px' }}>
-                        ⏳ بانتظار اعتماد رئيس الموارد البشرية
+                        ⏳ بانتظار مراجعة الموارد البشرية
                       </span>
+                    )}
+                    {filteredPayrolls.some(p => p.run_id && financePendingRunIds.has(p.run_id)) && (
+                      <span className="badge badge-amber">⏳ بانتظار اعتماد المدير المالي أو المفوض</span>
                     )}
                     {/* ══ الترحيل للمالية لم يعد يُنفَّذ من هنا — فصل حقيقي بين اعتماد HR وترحيل المحاسبة ══ */}
                     {isApproved && !isPaid && (
