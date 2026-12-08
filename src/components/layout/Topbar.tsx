@@ -25,8 +25,10 @@ export default function Topbar() {
   const pathname = usePathname()
   const router = useRouter()
   const { currentUser, tenant } = useStore()
-  const [search, setSearch] = useState('')
-  const [focused, setFocused] = useState(false)
+  const [searchEntry, setSearchEntry] = useState({ pathname: '', value: '' })
+  const [focusedPath, setFocusedPath] = useState<string | null>(null)
+  const search = searchEntry.pathname === pathname ? searchEntry.value : ''
+  const focused = focusedPath === pathname
   const searchRef = useRef<HTMLInputElement>(null)
   const perms = currentUser?.permissions || []
   const modules: Record<string, boolean> = (tenant as { modules?: Record<string, boolean> } | null)?.modules || {}
@@ -59,18 +61,13 @@ export default function Topbar() {
   )
 
   useEffect(() => {
-    setSearch('')
-    setFocused(false)
-  }, [pathname])
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         searchRef.current?.focus()
       }
       if (event.key === 'Escape') {
-        setFocused(false)
+        setFocusedPath(null)
         searchRef.current?.blur()
       }
     }
@@ -94,15 +91,15 @@ export default function Topbar() {
         <form className="wq-global-search" role="search" onSubmit={e => {
           e.preventDefault()
           if (results[0]) router.push(results[0].href)
-          setFocused(false)
+          setFocusedPath(null)
         }}>
           <Search size={18} aria-hidden="true" />
           <input
             ref={searchRef}
             type="search"
             value={search}
-            onChange={e => setSearch(e.target.value)}
-            onFocus={() => setFocused(true)}
+            onChange={e => setSearchEntry({ pathname, value: e.target.value })}
+            onFocus={() => setFocusedPath(pathname)}
             placeholder="ابحث عن قسم أو عملية..."
             aria-label="البحث عن أقسام النظام"
             autoComplete="off"
@@ -112,7 +109,7 @@ export default function Topbar() {
             <div className="wq-search-results">
               <div className="wq-search-caption">انتقل إلى</div>
               {results.length ? results.map(page => (
-                <Link href={page.href} key={page.href} onClick={() => setFocused(false)}>
+                <Link href={page.href} key={page.href} onClick={() => setFocusedPath(null)}>
                   <Search size={14} />
                   <span>{page.name}</span>
                   <ChevronLeft size={14} />
