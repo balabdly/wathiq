@@ -88,7 +88,9 @@ export default function Topbar() {
       </div>
 
       <div className="wq-topbar-actions">
-        <form className="wq-global-search" role="search" onSubmit={e => {
+        <form className="wq-global-search" role="search" onBlur={e => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusedPath(null)
+        }} onSubmit={e => {
           e.preventDefault()
           if (results[0]) router.push(results[0].href)
           setFocusedPath(null)
@@ -103,10 +105,12 @@ export default function Topbar() {
             placeholder="ابحث عن قسم أو عملية..."
             aria-label="البحث عن أقسام النظام"
             autoComplete="off"
+            aria-expanded={focused}
+            aria-controls="wq-navigation-search-results"
           />
           <kbd className="wq-shortcut">Ctrl K</kbd>
           {focused && (
-            <div className="wq-search-results">
+            <div id="wq-navigation-search-results" className="wq-search-results">
               <div className="wq-search-caption">انتقل إلى</div>
               {results.length ? results.map(page => (
                 <Link href={page.href} key={page.href} onClick={() => setFocusedPath(null)}>
