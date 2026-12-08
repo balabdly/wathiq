@@ -300,6 +300,43 @@ begin
 end;
 $$;
 
+-- UI optimization: fetch active authority once for the current signed-in actor.
+-- This is presentation ONLY; the approval RPC always verifies authorization again.
+create or replace function public.wathiq_my_finance_approval_authority()
+returns jsonb language plpgsql stable security definer
+set search_path=public,pg_temp as $
+declare v_tenant uuid;
+  v_actor bigint;
+  v_owner boolean;
+  v_role text;
+  v_delegations jsonb;
+begin
+  if auth.uid() is null or (auth.jwt()->'app_metadata'->>'tenant_id') is null then
+    return jsonb_build_object('director',false,'delegations','[]'::jsonb);
+  end if;
+  v_tenant:=(auth.jwt()->'app_metadata'->>'tenant_id')::uuid;
+  v_actor:=public.wathiq_current_employee_id(v_tenant);
+  if v_actor is null then
+    return jsonb_build_object('director',false,'delegations','[]'::jsonb);
+  end if;
+  select coalesce(is_tenant_owner,false),role into v_owner,v_role
+    from public.employees where tenant_id=v_tenant and id=v_actor and is_active=true;
+  select coalesce(jsonb_agg(jsonb_build_object('scope',d.scope,
+     'maxAmount',d.max_amount,'validUntil',d.valid_until)),'[]'::jsonb)
+    into v_delegations
+    from public.wathiq_finance_delegations d
+    where d.tenant_id=v_tenant and d.delegate_employee_id=v_actor
+      and d.active=true and d.revoked_at is null
+      and now() between d.valid_from and d.valid_until
+      and exists(select 1 from public.employees e
+        where e.id=d.granted_by_employee_id and e.tenant_id=v_tenant and e.is_active=true
+          and (e.is_tenant_owner or e.role='مدير عام'));
+  return jsonb_build_object('director',v_owner or v_role in (
+    'مدير عام','مدير المالية','مدير مالي','المدير المالي'
+  ),'delegations',v_delegations);
+end;
+$;
+
 -- Explicitly remove PUBLIC execute on trusted mutators.
 revoke all on function public.wathiq_grant_finance_delegation(
   bigint,text,numeric,timestamptz,timestamptz,text) from public,anon;
@@ -311,6 +348,8 @@ grant execute on function public.wathiq_grant_finance_delegation(
 grant execute on function public.wathiq_revoke_finance_delegation(bigint) to authenticated;
 grant execute on function public.wathiq_approve_financial(text,bigint) to authenticated;
 grant execute on function public.wathiq_finalize_termination(bigint) to authenticated;
+revoke execute on function public.wathiq_my_finance_approval_authority() from public,anon;
+grant execute on function public.wathiq_my_finance_approval_authority() to authenticated;
 -- Internal predicate functions are not exposed as business mutations.
 revoke execute on function public.wathiq_current_employee_id(uuid) from anon;
 revoke execute on function public.wathiq_is_finance_approver(uuid,text,numeric) from anon;
