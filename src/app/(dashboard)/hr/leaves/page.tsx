@@ -192,7 +192,7 @@ function LeaveModal({ leave, hrEmployees, sickLeavesByEmployee, annualTakenMap, 
               <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border)' }}>
                 <div style={{ padding: '8px 14px', background: '#1a56db', color: 'white', fontSize: '0.8rem', fontWeight: 700 }}>🏥 احتساب أجر الإجازة المرضية</div>
                 <div style={{ padding: '10px 14px', background: '#f9fafb', fontSize: '0.8rem' }}>
-                  <div style={{ marginBottom: '6px', color: 'var(--text3)' }}>مستهلك هذا العام: <strong>{sickDaysThisYear} يوم</strong></div>
+                  <div style={{ marginBottom: '6px', color: 'var(--text3)' }}>السنة المرضية تُحسب من تاريخ أول إجازة مرضية، وليس من بداية السنة الميلادية</div>
                   <div style={{ fontWeight: 600 }}>{sickPayInfo.breakdown}</div>
                 </div>
               </div>
