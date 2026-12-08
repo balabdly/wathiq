@@ -142,7 +142,7 @@ export async function createJournalEntry(
 
   // UI validation is informational; the database repeats ALL checks against
   // the signed actor, active employee, finance delegation and fiscal period.
-  if (!tenantId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)
+  if (!tenantId || !/^\d{4}-\d{2}-\d{2}$/.test(date)
     || !description.trim() || !referenceType.trim()
     || !Array.isArray(lines) || lines.length < 2 || lines.length > 100) return null
 
