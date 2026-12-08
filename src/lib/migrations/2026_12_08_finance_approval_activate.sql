@@ -176,10 +176,40 @@ begin
     raise exception 'Payroll data may be maintained only by authorized HR or Finance'
       using errcode='42501';
   end if;
+  -- An HR editor must not alter a payroll line after the run was sent
+  -- for finance approval (even if the line itself still says 'مسودة').
+  if tg_table_name='hr_payroll' then
+    if tg_op='DELETE' then
+      if old.run_id is not null and exists(
+        select 1 from public.hr_payroll_runs r
+        where r.id=old.run_id and r.tenant_id=old.tenant_id
+          and r.status<>'مسودة'
+      ) then
+        raise exception 'Submitted/approved payroll lines are immutable'
+          using errcode='42501';
+      end if;
+    elsif tg_op='UPDATE' then
+      if old.run_id is not null and exists(
+        select 1 from public.hr_payroll_runs r
+        where r.id=old.run_id and r.tenant_id=old.tenant_id
+          and r.status<>'مسودة'
+      ) then
+        raise exception 'Payroll run is pending Finance decision'
+          using errcode='42501';
+      end if;
+    elsif tg_op='INSERT' and new.run_id is not null and exists(
+      select 1 from public.hr_payroll_runs r
+      where r.id=new.run_id and r.tenant_id=new.tenant_id
+        and r.status<>'مسودة'
+    ) then
+      raise exception 'Cannot add lines to a submitted payroll'
+        using errcode='42501';
+    end if;
+  end if;
   if tg_op='DELETE' then return old; end if;
   return new;
 end;
-$$;
+$;
 
 create or replace function public.wathiq_guard_termination()
 returns trigger language plpgsql security invoker
