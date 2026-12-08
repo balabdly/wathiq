@@ -3,7 +3,6 @@ import { useEffect, useState, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import ProjectModal  from '@/components/projects/ProjectModal'
 import ProjectMonitoringDetail from '@/components/projects/ProjectMonitoringDetail'
-import { cleanupLegacyMonitoringProjects, isLifecycleProject } from '@/lib/project-monitoring-cleanup'
 import { cancelProject } from '@/lib/project-initiation-service'
 import CancelProjectModal from '@/components/projects/CancelProjectModal'
 import { useStore } from '@/hooks/useStore'
@@ -852,16 +851,13 @@ export default function ProjectsPage() {
   async function loadProjects() {
     if (!tenant || !activeBranch) return
     if (projects.length === 0) setLoading(true)
-    try {
-      await cleanupLegacyMonitoringProjects(tenant.id, activeBranch.id)
-    } catch {
-      // تجاهل — قد تفشل بسبب صلاحيات RLS
-    }
     const [{ data }, { data: teamsData }] = await Promise.all([
       projectsApi.getAll(tenant.id, activeBranch.id),
       supabase.from('teams').select('id, name').eq('tenant_id', tenant.id).eq('branch_id', activeBranch.id),
     ])
-    const loaded = ((data || []) as Project[]).filter(isLifecycleProject)
+    // A read-only portfolio dashboard must never delete project records.
+    // Include every returned project in the selected tenant and branch.
+    const loaded = (data || []) as Project[]
     const tMap: Record<number, string> = {}
     ;(teamsData || []).forEach((t: { id: number; name: string }) => { tMap[t.id] = t.name })
     setTeamNames(tMap)
@@ -1026,10 +1022,10 @@ export default function ProjectsPage() {
       <div>
         <h1 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1a1a2e', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <FolderOpen style={{ width: '20px', height: '20px', color: '#7c3aed' }} />
-          📊 لوحة المتابعة
+          📊 لوحة المشاريع
         </h1>
         <p style={{ color: '#9ca3af', fontSize: '0.82rem', marginTop: '2px' }}>
-          متابعة حالة المشاريع — Kanban وجدول — للاطلاع فقط
+          جميع مشاريع الفرع المحدد ومراحلها — عرض ومتابعة دون تعديل تلقائي للسجلات
         </p>
       </div>
 
@@ -1037,7 +1033,7 @@ export default function ProjectsPage() {
       <p style={{ color: '#9ca3af', fontSize: '0.82rem', margin: 0 }}>
         {filtered.length !== projects.length
           ? `${filtered.length} من ${projects.length} مشروع — استخدم الفلاتر لتضييق العرض`
-          : `${projects.length} مشروع lifecycle — للمتابعة والاطلاع فقط`}
+          : `${projects.length} مشروع — للمتابعة والاطلاع فقط`}
       </p>
 
       {/* KPIs */}
