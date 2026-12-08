@@ -6,6 +6,7 @@ import { loadDashboardStats, type DashboardStats } from '@/lib/dashboard-stats'
 import { canShowDashboardSection, DASHBOARD_DEPARTMENT_SECTIONS, type DashboardSectionKey } from '@/lib/dashboard-sections'
 import { dashboardGridStyle, isExpandedDashboardLayout } from '@/lib/dashboard-layout'
 import DashboardCustomizeModal from '@/components/dashboard/DashboardCustomizeModal'
+import ModuleLauncher from '@/components/dashboard/ModuleLauncher'
 import { LIFECYCLE_PHASES } from '@/lib/project-lifecycle'
 import {
   FolderOpen, AlertTriangle, Package, Users, TrendingUp,
@@ -212,31 +213,23 @@ export default function DashboardPage() {
   ]
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div className="wq-dashboard">
 
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#1a1a2e' }}>
-            {greeting}، {currentUser?.name.split(' ')[0]} 👋
-          </h1>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '3px' }}>{dateStr}</p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            onClick={() => setCustomizeOpen(true)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px',
-              background: 'white', color: 'var(--text)', borderRadius: '8px',
-              border: '1px solid var(--border)', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
-            }}>
-            <LayoutGrid style={{ width: '15px', height: '15px' }} />
+      {/* Welcome area: presentational only; all existing actions remain */}
+      <div className="wq-home-hero">
+        <div className="wq-home-brand" aria-hidden="true">و</div>
+        <div className="wq-home-company">{tenant?.name || 'نظام وثيق'}</div>
+        <h1>{greeting}، <strong>{currentUser?.name?.split(' ')[0] || 'مرحباً بك'}</strong></h1>
+        <p>{dateStr}</p>
+        <div className="wq-home-actions">
+          <button type="button" onClick={() => setCustomizeOpen(true)} className="wq-hero-button">
+            <LayoutGrid size={16} />
             تخصيص اللوحة
           </button>
           {access.reports && (
-            <Link href="/reports" style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', background: 'var(--primary)', color: 'white', borderRadius: '8px', textDecoration: 'none', fontSize: '0.82rem', fontWeight: 600 }}>
-              <BarChart2 style={{ width: '15px', height: '15px' }} />
-              التقارير
+            <Link href="/reports" className="wq-hero-button wq-hero-button-primary">
+              <BarChart2 size={16} />
+              مركز التقارير
             </Link>
           )}
         </div>
@@ -249,6 +242,8 @@ export default function DashboardPage() {
         access={access}
         onChange={setDashboardSections}
       />
+
+      <ModuleLauncher />
 
       {/* ملخص مالي */}
       {show('financialSummary') && access.finance && stats && (
