@@ -66,7 +66,7 @@ create table public.finance_treasury(
 create table public.finance_journal_entries(
  id integer generated always as identity primary key,tenant_id text,status text,
  total_debit numeric,total_credit numeric,entry_number text,entry_date date,description text,
- reference_type text,reference_id integer,entry_source text
+ reference_type text,reference_id integer,entry_source text,created_by text
 );
 create table public.finance_journal_lines(
  id integer generated always as identity primary key,entry_id integer,account_id integer,
