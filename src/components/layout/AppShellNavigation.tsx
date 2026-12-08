@@ -2,7 +2,13 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag, type LucideIcon } from 'lucide-react'
+import {
+  ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag,
+  UsersRound, UserRound, CalendarDays, Wallet, FileText, BarChart3, Settings2,
+  ShoppingCart, Package, Warehouse, Truck, ShieldCheck, CheckCircle2, ClipboardCheck,
+  Landmark, Receipt, BriefcaseBusiness, TrendingUp, BookOpen, ClipboardList as ListChecks,
+  type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import {
@@ -61,6 +67,77 @@ const PROJECT_STAGE_ICONS: Record<string, LucideIcon> = {
   '/projects/close': Flag,
 }
 
+/**
+ * Semantic icons for the shared application navigation. Unknown/tenant-specific
+ * routes fall back to the application's own icon, so all tabs stay consistent.
+ */
+const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
+  '/projects/teams': UsersRound,
+  '/finance': LayoutDashboard,
+  '/finance/invoices': Receipt,
+  '/finance/expenses': Wallet,
+  '/finance/treasury': Landmark,
+  '/finance/accounting': BookOpen,
+  '/finance/statements': BarChart3,
+  '/finance/purchases': ShoppingCart,
+  '/inventory': LayoutDashboard,
+  '/inventory/materials': Package,
+  '/inventory/warehouses': Warehouse,
+  '/inventory/projects': BriefcaseBusiness,
+  '/inventory/movements': ClipboardList,
+  '/inventory/pmc': ClipboardCheck,
+  '/hr/dashboard': LayoutDashboard,
+  '/hr': UsersRound,
+  '/hr/org': UsersRound,
+  '/hr/attendance': CalendarDays,
+  '/hr/leaves': CalendarDays,
+  '/hr/payroll': Wallet,
+  '/hr/documents': FileText,
+  '/hr/jobs': BriefcaseBusiness,
+  '/hr/disciplinary': ShieldCheck,
+  '/my-hr': UserRound,
+  '/my-hr/attendance': CalendarDays,
+  '/my-hr/leaves': CalendarDays,
+  '/my-hr/payroll': Wallet,
+  '/my-hr/disciplinary': ShieldCheck,
+  '/qhse': LayoutDashboard,
+  '/qhse/safety': ShieldCheck,
+  '/qhse/quality': CheckCircle2,
+  '/qhse/environment': ClipboardCheck,
+  '/visits': ClipboardCheck,
+  '/fleet': LayoutDashboard,
+  '/fleet/units': Truck,
+  '/fleet/assignments': UsersRound,
+  '/fleet/operator': ClipboardList,
+  '/fleet/maintenance': Hammer,
+  '/fleet/fuel': TrendingUp,
+  '/fleet/compliance': ShieldCheck,
+  '/assets': Package,
+  '/assets/depreciation': TrendingUp,
+  '/assets/maintenance': Hammer,
+  '/assets/disposal': Receipt,
+  '/reports': BarChart3,
+  '/reports/executive': LayoutDashboard,
+  '/reports/project-profitability': TrendingUp,
+  '/reports/finance': Wallet,
+  '/reports/projects': BriefcaseBusiness,
+  '/reports/inventory': Warehouse,
+  '/reports/hr': UsersRound,
+  '/reports/visits': ClipboardCheck,
+  '/reports/qhse': ShieldCheck,
+  '/reports/team-workload': UsersRound,
+  '/settings': Settings2,
+  '/settings/employees': UsersRound,
+  '/settings/permissions': ShieldCheck,
+  '/settings/user': UserRound,
+  '/settings/print': FileText,
+}
+
+export function iconForAppTab(href: string, appId: string, fallback: LucideIcon): LucideIcon {
+  if (appId === 'projects') return PROJECT_STAGE_ICONS[href] || fallback
+  return COMMON_TAB_ICONS[href] || fallback
+}
+
 type OpenTabMenu = {
   href: string
   pathname: string
@@ -75,13 +152,14 @@ type OpenTabMenu = {
  * clipped by overflow-x: auto, even on narrow mobile screens.
  */
 function TabRow({
-  tabs, pathname, label, subGroups, projectPills = false,
+  tabs, pathname, label, subGroups, appId, appIcon,
 }: {
   tabs: AppTab[]
   pathname: string
   label: string
   subGroups?: WathiqApp['subGroups']
-  projectPills?: boolean
+  appId: string
+  appIcon: LucideIcon
 }) {
   const selected = getActiveTab(tabs, pathname, subGroups)
   const [opened, setOpened] = useState<OpenTabMenu | null>(null)
@@ -125,10 +203,10 @@ function TabRow({
   }
 
   return (
-    <div className={`wq-tab-zone ${projectPills ? 'wq-projects-tab-zone' : ''}`} ref={zoneRef}>
+    <div className="wq-tab-zone wq-unified-tab-zone" ref={zoneRef}>
       <nav aria-label={label} className="wq-tab-scroll">
         {tabs.map(tab => {
-          const TabIcon = projectPills ? PROJECT_STAGE_ICONS[tab.href] : undefined
+          const TabIcon = iconForAppTab(tab.href, appId, appIcon)
           const active = selected?.href === tab.href
           const group = subGroups?.find(item => item.prefix === tab.href)
           const expanded = currentMenu?.href === tab.href
@@ -142,7 +220,7 @@ function TabRow({
                 aria-current={active ? 'page' : undefined}
                 title={tab.label}
               >
-                {TabIcon && <TabIcon size={17} strokeWidth={2} aria-hidden="true" />}
+                <TabIcon size={17} strokeWidth={2} aria-hidden="true" />
                 {tab.label}
               </Link>
             )
@@ -214,7 +292,7 @@ export function ModuleTabs() {
 
   const Icon = active.icon
   return (
-    <div className={`wq-module-navigation ${active.id === 'projects' ? 'wq-projects-navigation' : ''}`}>
+    <div className="wq-module-navigation wq-unified-navigation">
       <div className="wq-module-heading">
         <div className={`wq-module-heading-icon wq-tone-${active.tone}`} aria-hidden="true">
           <Icon size={21} strokeWidth={1.9} />
@@ -228,7 +306,7 @@ export function ModuleTabs() {
           <span>جميع التطبيقات</span>
         </Link>
       </div>
-      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} projectPills={active.id === 'projects'} />
+      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} appId={active.id} appIcon={active.icon} />
     </div>
   )
 }
