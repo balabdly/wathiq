@@ -21,8 +21,8 @@ values(2,'11111111-1111-1111-1111-111111111111','معتمد',250);
 insert into public.hr_payroll_runs(id,tenant_id,created_by,employee_count,status,total_net)
 values(1,'11111111-1111-1111-1111-111111111111',2,2,'بانتظار اعتماد المالية',9000);
 insert into public.hr_payroll(id,tenant_id,run_id,status)
-values(1,'11111111-1111-1111-1111-111111111111',1,1,'مسودة'),
-      (2,'11111111-1111-1111-1111-111111111111',1,1,'مسودة');
+values(1,'11111111-1111-1111-1111-111111111111',1,'مسودة'),
+      (2,'11111111-1111-1111-1111-111111111111',1,'مسودة');
 insert into public.hr_terminations(id,tenant_id,employee_id,hr_employee_id,last_working_day,status)
 values(1,'11111111-1111-1111-1111-111111111111',3,20,current_date,'مؤقت');
 insert into public.finance_accounts(id,tenant_id,code,name,is_active,is_parent)
