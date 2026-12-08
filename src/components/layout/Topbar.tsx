@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { ChevronLeft, Home, LayoutGrid, LogOut, Search, UserRound } from 'lucide-react'
+import { ChevronLeft, Home, LogOut, Search, UserRound } from 'lucide-react'
 import { useStore } from '@/hooks/useStore'
 import { signOut } from '@/lib/supabase'
 import { getActiveWathiqApp, getAllowedWathiqApps } from '@/lib/app-navigation'
@@ -100,10 +100,6 @@ export default function Topbar() {
         <span>{active?.label || 'الرئيسية'}</span>
       </div>
       <div className="wq-topbar-actions">
-        <Link href="/dashboard" prefetch={false} className="wq-apps-trigger" aria-label="جميع التطبيقات">
-          <LayoutGrid size={18} aria-hidden="true" />
-          <span>التطبيقات</span>
-        </Link>
         <form className="wq-global-search" role="search" onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedPath(null)
         }} onSubmit={event => {
