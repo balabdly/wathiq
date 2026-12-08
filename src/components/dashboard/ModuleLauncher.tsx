@@ -8,6 +8,7 @@ import {
   Settings2, ShieldCheck, ShoppingBag, Truck, UsersRound, Wallet,
 } from 'lucide-react'
 import type { ComponentType } from 'react'
+import type { DashboardSections, DashboardSectionKey } from '@/lib/dashboard-sections'
 
 type Tile = {
   key: string
@@ -19,12 +20,13 @@ type Tile = {
   visible: boolean
 }
 
-export default function ModuleLauncher() {
+export default function ModuleLauncher({ sections }: { sections: DashboardSections | Partial<DashboardSections> }) {
   const { currentUser, tenant } = useStore()
   const perms: string[] = currentUser?.permissions || []
   const modules: Record<string, boolean> = (tenant as { modules?: Record<string, boolean> } | null)?.modules || {}
 
   const has = (permission: string) => perms.includes(permission)
+  const show = (key: DashboardSectionKey) => sections[key] !== false
   const enabled = (module: string) => modules[module] !== false
   const projects = (has('projects_view') || has('projects_edit')) && enabled('projects')
   const finance = has('finance') && enabled('finance')
@@ -38,24 +40,24 @@ export default function ModuleLauncher() {
   // These are navigation links only; each destination retains its existing
   // authorization, data, forms and workflows.
   const tiles: Tile[] = [
-    { key: 'projects', label: 'إدارة المشاريع', detail: 'متابعة المشاريع', href: '/projects/monitoring', icon: FolderKanban, tone: 'blue', visible: projects },
-    { key: 'projectTeams', label: 'الفرق والمهام', detail: 'فرق العمل', href: '/projects/teams', icon: BriefcaseBusiness, tone: 'cyan', visible: projects },
-    { key: 'visits', label: 'الزيارات الميدانية', detail: 'الفحص والمتابعة', href: '/visits', icon: ClipboardCheck, tone: 'teal', visible: visits },
-    { key: 'qhse', label: 'الجودة والسلامة', detail: 'الامتثال والتحسين', href: '/qhse', icon: ShieldCheck, tone: 'emerald', visible: has('qhse') && enabled('qhse') },
-    { key: 'hr', label: 'الموارد البشرية', detail: 'شؤون الموظفين', href: '/hr/dashboard', icon: UsersRound, tone: 'indigo', visible: hr },
-    { key: 'myhr', label: 'الخدمة الذاتية', detail: 'حضوري وإجازاتي', href: '/my-hr', icon: FileClock, tone: 'violet', visible: selfHr },
-    { key: 'inventory', label: 'المستودعات', detail: 'الأصناف والأرصدة', href: '/inventory', icon: Boxes, tone: 'amber', visible: has('inventory') && enabled('inventory') },
-    { key: 'purchases', label: 'المشتريات', detail: 'الأوامر والموردون', href: '/finance/purchases', icon: ShoppingBag, tone: 'orange', visible: purchases },
-    { key: 'finance', label: 'الإدارة المالية', detail: 'لوحة المالية', href: '/finance', icon: Landmark, tone: 'navy', visible: finance },
-    { key: 'invoices', label: 'الفواتير', detail: 'المبيعات والتحصيل', href: '/finance/invoices', icon: ReceiptText, tone: 'sky', visible: finance },
-    { key: 'expenses', label: 'المصروفات', detail: 'المصروفات والمدفوعات', href: '/finance/expenses', icon: Wallet, tone: 'rose', visible: finance },
-    { key: 'accounting', label: 'الحسابات العامة', detail: 'القيود وشجرة الحسابات', href: '/finance/accounting', icon: FileText, tone: 'slate', visible: finance },
-    { key: 'fleet', label: 'الأسطول', detail: 'المركبات والصيانة', href: '/fleet', icon: Truck, tone: 'lime', visible: fleet },
-    { key: 'assets', label: 'الأصول الثابتة', detail: 'سجل الأصول', href: '/assets', icon: Package, tone: 'copper', visible: has('assets') && enabled('assets') },
-    { key: 'reports', label: 'مركز التقارير', detail: 'المؤشرات والتحليلات', href: '/reports', icon: BarChart3, tone: 'purple', visible: has('reports') },
+    { key: 'projects', label: 'إدارة المشاريع', detail: 'متابعة المشاريع', href: '/projects/monitoring', icon: FolderKanban, tone: 'blue', visible: projects && show('projects') },
+    { key: 'projectTeams', label: 'الفرق والمهام', detail: 'فرق العمل', href: '/projects/teams', icon: BriefcaseBusiness, tone: 'cyan', visible: projects && show('projects') },
+    { key: 'visits', label: 'الزيارات الميدانية', detail: 'الفحص والمتابعة', href: '/visits', icon: ClipboardCheck, tone: 'teal', visible: visits && show('visits') },
+    { key: 'qhse', label: 'الجودة والسلامة', detail: 'الامتثال والتحسين', href: '/qhse', icon: ShieldCheck, tone: 'emerald', visible: has('qhse') && enabled('qhse') && show('qhse') },
+    { key: 'hr', label: 'الموارد البشرية', detail: 'شؤون الموظفين', href: '/hr/dashboard', icon: UsersRound, tone: 'indigo', visible: hr && show('hr') },
+    { key: 'myhr', label: 'الخدمة الذاتية', detail: 'حضوري وإجازاتي', href: '/my-hr', icon: FileClock, tone: 'violet', visible: selfHr && show('hr') },
+    { key: 'inventory', label: 'المستودعات', detail: 'الأصناف والأرصدة', href: '/inventory', icon: Boxes, tone: 'amber', visible: has('inventory') && enabled('inventory') && show('inventory') },
+    { key: 'purchases', label: 'المشتريات', detail: 'الأوامر والموردون', href: '/finance/purchases', icon: ShoppingBag, tone: 'orange', visible: purchases && show('purchases') },
+    { key: 'finance', label: 'الإدارة المالية', detail: 'لوحة المالية', href: '/finance', icon: Landmark, tone: 'navy', visible: finance && show('finance') },
+    { key: 'invoices', label: 'الفواتير', detail: 'المبيعات والتحصيل', href: '/finance/invoices', icon: ReceiptText, tone: 'sky', visible: finance && show('finance') },
+    { key: 'expenses', label: 'المصروفات', detail: 'المصروفات والمدفوعات', href: '/finance/expenses', icon: Wallet, tone: 'rose', visible: finance && show('finance') },
+    { key: 'accounting', label: 'الحسابات العامة', detail: 'القيود وشجرة الحسابات', href: '/finance/accounting', icon: FileText, tone: 'slate', visible: finance && show('finance') },
+    { key: 'fleet', label: 'الأسطول', detail: 'المركبات والصيانة', href: '/fleet', icon: Truck, tone: 'lime', visible: fleet && show('fleet') },
+    { key: 'assets', label: 'الأصول الثابتة', detail: 'سجل الأصول', href: '/assets', icon: Package, tone: 'copper', visible: has('assets') && enabled('assets') && show('assets') },
+    { key: 'reports', label: 'مركز التقارير', detail: 'المؤشرات والتحليلات', href: '/reports', icon: BarChart3, tone: 'purple', visible: has('reports') && show('reports') },
     { key: 'settings', label: 'الإعدادات', detail: 'المستخدمون والصلاحيات', href: '/settings', icon: Settings2, tone: 'steel', visible: isAdmin },
-    { key: 'projectLifecycle', label: 'دورة حياة المشروع', detail: 'من البداية إلى الإغلاق', href: '/projects/initiation/projects', icon: Activity, tone: 'mint', visible: projects },
-    { key: 'monitoring', label: 'تقارير المشاريع', detail: 'الأداء والإنجاز', href: '/reports/projects', icon: HardHat, tone: 'sand', visible: has('reports') && projects },
+    { key: 'projectLifecycle', label: 'دورة حياة المشروع', detail: 'من البداية إلى الإغلاق', href: '/projects/initiation/projects', icon: Activity, tone: 'mint', visible: projects && show('projects') },
+    { key: 'monitoring', label: 'تقارير المشاريع', detail: 'الأداء والإنجاز', href: '/reports/projects', icon: HardHat, tone: 'sand', visible: has('reports') && projects && show('reports') && show('projects') },
   ]
   const visibleTiles = tiles.filter(tile => tile.visible)
   if (!visibleTiles.length) return null
