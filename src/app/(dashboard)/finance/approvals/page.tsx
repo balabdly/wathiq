@@ -8,7 +8,7 @@ import toast from 'react-hot-toast'
 
 type ApprovalEntity =
   | 'payroll_run' | 'settlement' | 'leave_compensation'
-  | 'purchase_order' | 'vendor_invoice' | 'expense' | 'treasury' | 'journal' | 'invoice'
+  | 'purchase_order' | 'vendor_invoice' | 'expense' | 'treasury' | 'treasury_transfer' | 'journal' | 'invoice'
 
 type ApprovalRecord = {
   key: string
@@ -41,6 +41,7 @@ const FINANCIAL_SCOPES: ScopeDefinition[] = [
   { entity: 'vendor_invoice', title: 'فواتير الموردين', table: 'finance_vendor_invoices', amountKey: 'total_amount', numberKey: 'invoice_number' },
   { entity: 'expense', title: 'المصروفات', table: 'finance_expenses', amountKey: 'total_amount', numberKey: 'expense_number' },
   { entity: 'treasury', title: 'عمليات الخزينة', table: 'finance_treasury', amountKey: 'amount', numberKey: 'transaction_no' },
+  { entity: 'treasury_transfer', title: 'طلبات التحويل الداخلي', table: 'wathiq_internal_transfer_requests', amountKey: 'amount', numberKey: 'description' },
   { entity: 'journal', title: 'القيود اليومية', table: 'finance_journal_entries', amountKey: 'total_debit', numberKey: 'entry_number' },
   { entity: 'invoice', title: 'فواتير المبيعات', table: 'finance_invoices', amountKey: 'total_amount', numberKey: 'invoice_number' },
 ]
@@ -111,9 +112,13 @@ export default function FinanceApprovalsPage() {
     if (action === 'approve' && !window.confirm(`اعتماد ${row.label}: ${row.document} بقيمة ${riyal(row.amount)}؟\nسيُسجل اسم المعتمد ووقت الموافقة.`)) return
     setBusyKey(row.key)
     try {
-      const response = action === 'approve'
-        ? await supabase.rpc('wathiq_approve_financial', { p_entity: row.entity,p_id: row.id })
-        : await supabase.rpc('wathiq_reject_financial',{p_entity:row.entity,p_id:row.id,p_reason:rejectionReason?.trim() || ''})
+      const response = row.entity === 'treasury_transfer'
+        ? action === 'approve'
+          ? await supabase.rpc('wathiq_execute_internal_transfer',{p_id:row.id})
+          : await supabase.rpc('wathiq_reject_internal_transfer',{p_id:row.id,p_reason:rejectionReason?.trim() || ''})
+        : action === 'approve'
+          ? await supabase.rpc('wathiq_approve_financial', { p_entity: row.entity,p_id: row.id })
+          : await supabase.rpc('wathiq_reject_financial',{p_entity:row.entity,p_id:row.id,p_reason:rejectionReason?.trim() || ''})
       if (response.error) throw response.error
       toast.success(action === 'approve' ? 'تم الاعتماد والتوثيق' : 'أعيدت المعاملة إلى المسودة مع تسجيل السبب')
       await load()
