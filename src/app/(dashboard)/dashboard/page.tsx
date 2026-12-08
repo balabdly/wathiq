@@ -162,17 +162,18 @@ export default function DashboardPage() {
   const sectionLayoutExpanded = isExpandedDashboardLayout(visibleSectionCount)
   const kpiLayoutExpanded = isExpandedDashboardLayout(visibleKpiCount)
 
-  async function loadStats() {
-    if (!tenant) return
-    setLoading(true)
-    try {
-      setStats(await loadDashboardStats(tenant.id))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => { if (tenant) loadStats() }, [tenant?.id])
+  useEffect(() => {
+    if (!tenant?.id) return
+    let active = true
+    loadDashboardStats(tenant.id)
+      .then(result => { if (active) setStats(result) })
+      .catch(error => {
+        console.error('[dashboard] Could not load statistics', error)
+        if (active) setStats(null)
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [tenant?.id])
 
   const greeting = new Date().getHours() < 12 ? 'صباح الخير' : new Date().getHours() < 17 ? 'مساء الخير' : 'مساء النور'
   const dateStr  = new Date().toLocaleDateString('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
