@@ -158,20 +158,6 @@ export default function DashboardPage() {
     show('recentInvoices') && access.finance,
   ].filter(Boolean).length, [access, dashboardSections])
 
-  const visibleQuickLinkCount = useMemo(() => [
-    show('projects') && access.projects,
-    show('projects') && access.projects,
-    show('inventory') && access.inventory,
-    show('qhse') && access.qhse,
-    show('hr') && access.hr,
-    show('finance') && access.finance,
-    show('finance') && access.finance,
-    show('purchases') && (access.purchases || access.finance),
-    show('assets') && access.assets,
-    show('fleet') && access.fleet,
-    show('visits') && access.visits,
-    show('reports') && access.reports,
-  ].filter(Boolean).length, [access, dashboardSections])
 
   const sectionLayoutExpanded = isExpandedDashboardLayout(visibleSectionCount)
   const kpiLayoutExpanded = isExpandedDashboardLayout(visibleKpiCount)
@@ -243,7 +229,7 @@ export default function DashboardPage() {
         onChange={setDashboardSections}
       />
 
-      <ModuleLauncher />
+      {show('quickLinks') && <ModuleLauncher sections={dashboardSections} />}
 
       {/* ملخص مالي */}
       {show('financialSummary') && access.finance && stats && (
@@ -547,41 +533,6 @@ export default function DashboardPage() {
       </div>
       )}
 
-      {/* وصول سريع */}
-      {show('quickLinks') && (
-      <div>
-        <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text3)', letterSpacing: '1.5px', marginBottom: '10px' }}>
-          وصول سريع
-        </div>
-        <div style={dashboardGridStyle(visibleQuickLinkCount, 'quick')}>
-          {[
-            show('projects') && access.projects  && { key: 'projects',  label: 'المتابعة',       icon: '📊', href: '/projects/monitoring' },
-            show('projects') && access.projects  && { key: 'projects2', label: 'حياة المشروع',   icon: '🔄', href: '/projects/initiation/projects' },
-            show('inventory') && access.inventory && { key: 'inventory', label: 'المخزون',        icon: '📦', href: '/inventory/materials' },
-            show('qhse') && access.qhse      && { key: 'qhse',      label: 'QHSE',           icon: '🛡️', href: '/qhse' },
-            show('hr') && access.hr        && { key: 'hr',        label: 'الموارد البشرية', icon: '👥', href: '/hr/dashboard' },
-            show('finance') && access.finance   && { key: 'finance',   label: 'فاتورة جديدة',   icon: '🧾', href: '/finance/invoices' },
-            show('finance') && access.finance   && { key: 'finance2',  label: 'مصروف',          icon: '💸', href: '/finance/expenses' },
-            show('purchases') && (access.purchases || access.finance) && { key: 'purchases', label: 'أمر شراء', icon: '🛒', href: '/finance/purchases' },
-            show('assets') && access.assets    && { key: 'assets',    label: 'الأصول',         icon: '🏢', href: '/assets' },
-            show('fleet') && access.fleet     && { key: 'fleet',     label: 'الأسطول',        icon: '🚛', href: '/fleet' },
-            show('visits') && access.visits    && { key: 'visits',    label: 'زيارة ميدانية',  icon: '🔍', href: '/visits' },
-            show('reports') && access.reports   && { key: 'reports',   label: 'التقارير',       icon: '📈', href: '/reports' },
-          ].filter(Boolean).map(item => item && (
-            <Link key={item.key} href={item.href} style={{
-              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px',
-              padding: '16px 10px', background: 'white', borderRadius: '12px',
-              border: '1px solid var(--border)', textDecoration: 'none', transition: 'all 0.2s',
-            }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--primary)'; (e.currentTarget as HTMLElement).style.background = '#eff6ff' }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--border)'; (e.currentTarget as HTMLElement).style.background = 'white' }}>
-              <span style={{ fontSize: '22px' }}>{item.icon}</span>
-              <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text)', textAlign: 'center' }}>{item.label}</span>
-            </Link>
-          ))}
-        </div>
-      </div>
-      )}
     </div>
   )
 }
