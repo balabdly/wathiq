@@ -83,25 +83,62 @@ set search_path=public,pg_temp as $$
 declare v_actor bigint;
   v_role text;
   v_owner boolean;
+  v_tenant uuid;
+  v_sensitive boolean;
 begin
-  if current_user in ('postgres','service_role','supabase_admin') then return new; end if;
-  if current_user <> 'authenticated' then raise exception 'Unauthorized user change' using errcode='42501'; end if;
-  if new.id is distinct from old.id or new.tenant_id is distinct from old.tenant_id
-      or new.role is distinct from old.role
+  if current_user in ('postgres','service_role','supabase_admin') then
+    if tg_op='DELETE' then return old; end if;
+    return new;
+  end if;
+  if current_user <> 'authenticated' then
+    raise exception 'Unauthorized login account change' using errcode='42501';
+  end if;
+  if tg_op='DELETE' then v_tenant:=old.tenant_id;
+  elsif tg_op='INSERT' then v_tenant:=new.tenant_id;
+  else v_tenant:=old.tenant_id; end if;
+  v_actor:=public.wathiq_current_employee_id(v_tenant);
+  if v_actor is null then
+    raise exception 'Unauthenticated actor cannot change company logins'
+      using errcode='42501';
+  end if;
+  select coalesce(is_tenant_owner,false),role into v_owner,v_role
+    from public.employees where id=v_actor and tenant_id=v_tenant and is_active=true;
+
+  if tg_op='INSERT' or tg_op='DELETE' then
+    if not(v_owner or v_role='مدير عام') then
+      raise exception 'Only company director can create or delete logins'
+        using errcode='42501';
+    end if;
+    if tg_op='DELETE' then
+      if old.is_tenant_owner then
+        raise exception 'Tenant owner login cannot be deleted directly'
+          using errcode='42501';
+      end if;
+      return old;
+    end if;
+    if new.is_tenant_owner and not v_owner then
+      raise exception 'Only tenant owner can appoint another tenant owner'
+        using errcode='42501';
+    end if;
+    return new;
+  end if;
+  if new.id is distinct from old.id or new.tenant_id is distinct from old.tenant_id then
+    raise exception 'Login identity and tenant are immutable' using errcode='42501';
+  end if;
+  v_sensitive := new.role is distinct from old.role
       or new.permissions is distinct from old.permissions
       or new.is_tenant_owner is distinct from old.is_tenant_owner
       or new.is_active is distinct from old.is_active
       or new.password is distinct from old.password
       or new.username is distinct from old.username
-      or new.hr_employee_id is distinct from old.hr_employee_id then
-    v_actor:=public.wathiq_current_employee_id(old.tenant_id);
-    if v_actor is null then raise exception 'Unauthorized privileged user change' using errcode='42501'; end if;
-    select coalesce(is_tenant_owner,false),role into v_owner,v_role
-      from public.employees where id=v_actor and tenant_id=old.tenant_id and is_active=true;
-    if not(v_owner or v_role='مدير عام') then
-      raise exception 'Only an authorized company director may change login privileges'
-        using errcode='42501';
-    end if;
+      or new.hr_employee_id is distinct from old.hr_employee_id;
+  if v_sensitive and not(v_owner or v_role='مدير عام') then
+    raise exception 'Only company director may change login privileges or credentials'
+      using errcode='42501';
+  end if;
+  if new.is_tenant_owner and not old.is_tenant_owner and not v_owner then
+    raise exception 'Tenant ownership cannot be granted by a delegated director'
+      using errcode='42501';
   end if;
   return new;
 end;
@@ -185,7 +222,7 @@ begin
 end $$;
 drop trigger if exists wathiq_employee_privilege_guard on public.employees;
 create trigger wathiq_employee_privilege_guard
-before update on public.employees for each row
+before insert or update or delete on public.employees for each row
 execute function public.wathiq_guard_employee_security();
 
 drop trigger if exists wathiq_payroll_editor_guard on public.hr_payroll;
