@@ -123,6 +123,39 @@ begin
  if not blocked then raise exception 'FAIL: transfer executed twice'; end if;
 end;
 $$;
+-- Balanced journal posting uses one trusted atomic RPC and cannot replay.
+select public.wathiq_post_journal(
+  current_date,'Fixture supplier journal','فاتورة مورد',99,'يدوي',
+  '[{"accountCode":"1110","debit":45,"credit":0},
+    {"accountCode":"1120","debit":0,"credit":45}]'::jsonb
+);
+do $
+declare blocked boolean:=false;
+begin
+ if (select count(*) from public.finance_journal_entries
+      where reference_type='فاتورة مورد' and reference_id=99 and status='معتمد')<>1 then
+   raise exception 'FAIL: atomic vendor journal missing';
+ end if;
+ begin
+   perform public.wathiq_post_journal(current_date,
+    'Duplicate attempt','فاتورة مورد',99,'يدوي',
+    '[{"accountCode":"1110","debit":45,"credit":0},
+      {"accountCode":"1120","debit":0,"credit":45}]'::jsonb);
+ exception when others then blocked:=position('already exists' in sqlerrm)>0;
+ end;
+ if not blocked then raise exception 'FAIL: duplicate supplier journal accepted'; end if;
+ blocked:=false;
+ begin
+   perform public.wathiq_post_journal(current_date,
+    'Bad journal','Test',100,'يدوي',
+    '[{"accountCode":"1110","debit":10,"credit":0},
+      {"accountCode":"1120","debit":0,"credit":9.99}]'::jsonb);
+ exception when others then blocked:=position('Unbalanced journal' in sqlerrm)>0;
+ end;
+ if not blocked then raise exception 'FAIL: unbalanced journal accepted'; end if;
+end;
+$;
+
 -- Direct-manager and department-manager stages may only be accepted in order.
 select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":3}}',false);
 insert into public.hr_leaves(id,tenant_id,employee_id,leave_type,start_date,end_date,days,
