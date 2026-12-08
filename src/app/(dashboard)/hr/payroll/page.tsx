@@ -10,7 +10,6 @@ import {
   fetchAttendanceByEmployee, calcAttendanceStats,
   getWorkingDaysInMonth,
 } from '@/lib/payrollAttendance'
-import { journalSettlement, journalLeaveCompensation } from '@/lib/journal'
 
 type HREmployee = {
   id: number; employee_id: number; name?: string; basic_salary: number; housing_allow: number
@@ -125,7 +124,7 @@ function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onCl
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
               <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>أيام الحضور</label><input type="number" value={form.present_days} onChange={e => set('present_days', Number(e.target.value))} className="input" min="0" max="31" /></div>
-              <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الحالة</label><select value={form.status} onChange={e => set('status', e.target.value)} className="select">{['مسودة','معتمد','مدفوع'].map(s => <option key={s}>{s}</option>)}</select></div>
+              <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الحالة</label><p className="input">مسودة — تحتاج موافقة مالية</p></div>
             </div>
             <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>ملاحظات</label><input value={form.notes} onChange={e => set('notes', e.target.value)} className="input" /></div>
           </div>
@@ -145,7 +144,6 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
   const [settlements, setSettlements] = useState<Settlement[]>([])
   const [terminations, setTerminations] = useState<Termination[]>([])
   const [loading, setLoading] = useState(false)
-  const [posting, setPosting] = useState<number | null>(null)
   const empNameMap = buildEmpNameMap(hrEmployees)
   useEffect(() => { loadData() }, [tenant?.id])
   async function loadData() {
@@ -186,32 +184,18 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
     await loadData(); toast.success('✅ تم إنشاء التسوية تلقائياً')
   }
 
-  async function handlePostSettlement(s: Settlement) {
-    if (!tenant) return
-    if (!confirm(`ترحيل تسوية ${s.emp_name} للدفاتر؟\nالصافي: ${s.net_settlement.toLocaleString()} ر.س`)) return
-    setPosting(s.id)
-    const result = await journalSettlement({
-      tenantId:       tenant.id,
-      date:           s.last_working_day || new Date().toISOString().split('T')[0],
-      settlementId:   s.id,
-      employeeName:   s.emp_name || '',
-      gratuityAmount: s.gratuity_amount,
-      salaryAmount:   s.month_salary_amount,
-      leaveAmount:    s.leave_compensation,
-      netAmount:      s.net_settlement,
-    })
-    if (!result) { setPosting(null); return }
-    await supabase.from('hr_settlements').update({ status: 'مرحّل للمالية' }).eq('id', s.id)
+  async function handleSubmitSettlementToFinance(s: Settlement) {
+    if (s.status !== 'مسودة') return
+    if (!confirm('إرسال التسوية إلى المالية للمراجعة والاعتماد؟ لن يتم الصرف أو القيد من الموارد البشرية.')) return
+    const { data,error } = await supabase.from('hr_settlements')
+      .update({ status: 'بانتظار اعتماد المالية' })
+      .eq('id',s.id).eq('tenant_id',tenant.id).eq('status','مسودة')
+      .select('id').maybeSingle()
+    if (error || !data) { toast.error('تعذر إحالة التسوية للمالية'); return }
     await loadData()
-    toast.success(`✅ تم ترحيل التسوية — القيد ${result.entryNumber}`)
-    setPosting(null)
+    toast.success('أُحيلت التسوية لاعتماد المدير المالي')
   }
-
-  async function handleApproveSettlement(s: Settlement) {
-    await supabase.from('hr_settlements').update({ status: 'معتمد' }).eq('id', s.id)
-    await loadData(); toast.success('✅ تم اعتماد التسوية')
-  }
-  const pendingTerminations = terminations.filter(t => !settlements.find(s => s.termination_id === t.id))
+  const pendingTerminations = terminations.filter(t => t.status === 'نهائي' && !settlements.find(s => s.termination_id === t.id))
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {pendingTerminations.length > 0 && (
@@ -252,13 +236,9 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
                     <td style={{ padding: '12px' }}><span className={'badge ' + (STATUS_COLOR[s.status] || 'badge-gray')}>{s.status}</span></td>
                     <td style={{ padding: '12px' }}>
                       {s.status === 'مسودة' && (
-                        <button onClick={() => handleApproveSettlement(s)} className="btn btn-primary btn-sm">اعتماد</button>
+                        <button onClick={() => handleSubmitSettlementToFinance(s)} className="btn btn-primary btn-sm">إرسال للمالية</button>
                       )}
-                      {s.status === 'معتمد' && (
-                        <button onClick={() => handlePostSettlement(s)} disabled={posting === s.id} className="btn btn-primary btn-sm" style={{ background: '#1a56db' }}>
-                          {posting === s.id ? '...' : 'ترحيل للمالية'}
-                        </button>
-                      )}
+                      {s.status === 'معتمد' && <span className="badge badge-blue">معتمد ماليًا — بانتظار الصرف والترحيل</span>}
                     </td>
                   </tr>
                 ))}
@@ -275,7 +255,6 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
   const [records, setRecords] = useState<LeaveCompensation[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [posting, setPosting] = useState<number | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ employee_id: '', compensation_date: new Date().toISOString().split('T')[0], leave_days: '', reason: 'صرف رصيد نقدي', notes: '', status: 'مسودة' })
   const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
@@ -297,7 +276,7 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
     // Labor Law art. 109 prohibits replacing annual leave with cash during service.
     // Cash-out of unused days is normally due when employment ends (art. 111).
     const { data: termRows, error: terminationError } = await supabase.from('hr_terminations')
-      .select('id').eq('tenant_id', tenant.id).eq('hr_employee_id', Number(form.employee_id)).limit(1)
+      .select('id').eq('tenant_id', tenant.id).eq('hr_employee_id', Number(form.employee_id)).eq('status', 'نهائي').limit(1)
     if (terminationError) { toast.error('تعذر التحقق من انتهاء الخدمة: ' + terminationError.message); return }
     if (!termRows?.length) { toast.error('لا يجوز صرف بدل نقدي عن الإجازة السنوية أثناء الخدمة؛ سجّل إنهاء الخدمة والتسوية أولاً'); return }
     setSaving(true)
@@ -305,7 +284,7 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
       tenant_id: tenant.id, employee_id: Number(form.employee_id),
       compensation_date: form.compensation_date, leave_days: Number(form.leave_days),
       daily_salary: Math.round(daily), total_amount: totalAmt,
-      reason: form.reason, status: form.status, notes: form.notes || null,
+      reason: form.reason, status: 'مسودة', notes: form.notes || null,
     })
     if (error) { toast.error('خطأ: ' + error.message); setSaving(false); return }
     await loadData()
@@ -313,22 +292,15 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
     setShowForm(false); setSaving(false); toast.success('✅ تم حفظ تعويض الإجازة')
   }
 
-  async function handlePostCompensation(r: LeaveCompensation) {
-    if (!tenant) return
-    if (!confirm(`ترحيل تعويض ${r.emp_name} للدفاتر؟\nالمبلغ: ${r.total_amount.toLocaleString()} ر.س`)) return
-    setPosting(r.id)
-    const result = await journalLeaveCompensation({
-      tenantId:       tenant.id,
-      date:           r.compensation_date,
-      compensationId: r.id,
-      employeeName:   r.emp_name || '',
-      amount:         r.total_amount,
-    })
-    if (!result) { setPosting(null); return }
-    await supabase.from('hr_leave_compensations').update({ status: 'مرحّل للمالية' }).eq('id', r.id)
+  async function handleSubmitCompensationToFinance(record: LeaveCompensation) {
+    if (record.status !== 'مسودة') return
+    const { data,error } = await supabase.from('hr_leave_compensations')
+      .update({ status: 'بانتظار اعتماد المالية' })
+      .eq('id',record.id).eq('tenant_id',tenant.id).eq('status','مسودة')
+      .select('id').maybeSingle()
+    if (error || !data) { toast.error('تعذر إحالة تعويض الإجازة للمالية'); return }
     await loadData()
-    toast.success(`✅ تم ترحيل التعويض — القيد ${result.entryNumber}`)
-    setPosting(null)
+    toast.success('أُحيل تعويض الإجازة للاعتماد المالي')
   }
   return (
     <div className="space-y-4">
@@ -397,11 +369,10 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
                     <td style={{ padding: '12px 14px', color: 'var(--text3)' }}>{r.reason}</td>
                     <td style={{ padding: '12px 14px' }}><span className={'badge ' + (STATUS_COLOR[r.status] || 'badge-gray')}>{r.status}</span></td>
                     <td style={{ padding: '12px 14px' }}>
-                      {r.status === 'معتمد' && (
-                        <button onClick={() => handlePostCompensation(r)} disabled={posting === r.id} className="btn btn-primary btn-sm" style={{ background: '#1a56db' }}>
-                          {posting === r.id ? '...' : 'ترحيل'}
-                        </button>
+                      {r.status === 'مسودة' && (
+                        <button onClick={() => handleSubmitCompensationToFinance(r)} className="btn btn-primary btn-sm">إرسال للمالية</button>
                       )}
+                      {r.status === 'معتمد' && <span className="badge badge-blue">معتمد ماليًا — بانتظار الصرف والترحيل</span>}
                     </td>
                   </tr>
                 ))}
