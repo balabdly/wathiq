@@ -127,7 +127,7 @@ select public.wathiq_post_journal(
   '[{"accountCode":"1110","debit":45,"credit":0},
     {"accountCode":"1120","debit":0,"credit":45}]'::jsonb
 );
-do $
+do $$
 declare blocked boolean:=false;
 begin
  if (select count(*) from public.finance_journal_entries
@@ -152,7 +152,7 @@ begin
  end;
  if not blocked then raise exception 'FAIL: unbalanced journal accepted'; end if;
 end;
-$;
+$$;
 
 -- Direct-manager and department-manager stages may only be accepted in order.
 select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":3}}',false);
@@ -201,11 +201,11 @@ begin
 end;
 $$;
 reset role;
-do $
+do $$
 begin
  if (select count(*) from public.wathiq_finance_approval_audit
     where action='approve-and-post' and entity_type='treasury_transfer')<>1 then
    raise exception 'FAIL: treasury audit trail absent'; end if;
 end;
-$;
+$$;
 \echo 'PASS: synthetic finance/HR security and atomic accounting regression'
