@@ -32,7 +32,7 @@ begin
   if v_actor is null then return false; end if;
   select role,coalesce(is_tenant_owner,false) into v_role,v_owner
     from public.employees where id=v_actor and tenant_id=p_tenant and is_active=true;
-  return v_owner or v_role in ('مدير عام','مدير الموارد البشرية','مدير HR');
+  return coalesce(v_owner,false) or coalesce(v_role,'') in ('مدير عام','مدير الموارد البشرية','مدير HR');
 end;
 $$;
 
@@ -226,7 +226,7 @@ begin
  if v_actor is null then raise exception 'Invalid employee' using errcode='42501'; end if;
  select coalesce(is_tenant_owner,false),role into v_owner,v_role
   from public.employees where id=v_actor and tenant_id=v_tenant and is_active=true;
- if not(v_owner or v_role='مدير عام') then
+ if not(v_owner or coalesce(v_role,'')='مدير عام') then
    raise exception 'Only company director may decide unassigned leave'
      using errcode='42501';
  end if;
