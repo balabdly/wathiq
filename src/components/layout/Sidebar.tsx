@@ -236,9 +236,6 @@ export default function Sidebar() {
   const isAdmin           = currentUser?.role === 'مدير عام'
 
   const hasProjects  = perms.some(p => ['projects_view','projects_edit'].includes(p)) && tenantModules.projects  !== false
-  const hasTasks     = hasProjects
-  const hasLessons   = hasProjects
-  const hasRisks     = hasProjects
   const hasInventory = perms.includes('inventory')                       && tenantModules.inventory !== false
   const hasFleet      = (perms.includes('assets') || perms.includes('hr_self') || perms.includes('fleet')) && tenantModules.fleet !== false
   const hasQHSE      = perms.includes('qhse')                           && tenantModules.qhse      !== false
@@ -251,31 +248,9 @@ export default function Sidebar() {
   const hasAssets    = perms.includes('assets')                         && tenantModules.assets    !== false
   const hasPMO       = perms.includes('pmo')                            && tenantModules.pmo       !== false
 
-  const hasTeams     = hasProjects
-  const inProjects = [
-    '/projects',
-    '/projects/monitoring',
-    '/projects/tasks',
-    '/projects/lessons',
-    '/projects/risks',
-    '/projects/teams',
-    '/projects/initiation',
-    '/projects/planning',
-    '/projects/execution',
-    '/projects/close',
-    '/projects/measure',
-    '/projects/field-memos',
-    '/projects/framework',
-  ].some(p => pathname === p || pathname.startsWith(p + '/'))
+  const inTeams = pathname.startsWith('/projects/teams') || pathname.startsWith('/projects/tasks')
+  const inProjects = pathname.startsWith('/projects') && !inTeams
   const monitoringActive = pathname === '/projects' || pathname.startsWith('/projects/monitoring')
-  const lifecycleActive =
-    pathname.startsWith('/projects/initiation') ||
-    pathname.startsWith('/projects/planning') ||
-    pathname.startsWith('/projects/execution') ||
-    pathname.startsWith('/projects/close') ||
-    pathname.startsWith('/projects/measure') ||
-    pathname.startsWith('/projects/field-memos') ||
-    pathname.startsWith('/projects/framework')
   const inQHSE     = pathname.startsWith('/qhse')
   const inHR       = pathname.startsWith('/hr')
   const inMyHR     = pathname.startsWith('/my-hr')
@@ -362,15 +337,19 @@ export default function Sidebar() {
           <NavDirectLink href="/dashboard" label="لوحة التحكم" icon={IC.dashboard} active={pathname === '/dashboard'} />
         )}
 
-        {(hasProjects || hasTasks) && (
+        {hasProjects && (
           <NavSection label="إدارة المشاريع" icon={IC.projects}
             isActive={inProjects} isOpen={projectsOpen} onToggle={() => setProjectsOpen(o => !o)}>
-            {hasProjects   && <SubLink href="/projects/monitoring"          label="📊 لوحة المتابعة"    icon={IC.projects}   active={monitoringActive} />}
-            {hasProjects   && <SubLink href="/projects/initiation/projects" label="🔄 حياة المشروع"     icon={IC.projects}   active={lifecycleActive} />}
-            {hasTeams      && <SubLink href="/projects/teams"               label="👥 الفريق والمهام"   icon={IC.employees}  active={pathname.startsWith('/projects/teams') || pathname.startsWith('/projects/tasks')} />}
-            {hasRisks      && <SubLink href="/projects/risks"               label="⚠️ مخاطر المشروع"    icon={IC.risks}      active={pathname.startsWith('/projects/risks')} />}
-            {hasLessons    && <SubLink href="/projects/lessons"             label="💡 الدروس المستفادة" icon={IC.lessons}    active={pathname.startsWith('/projects/lessons')} />}
+            <SubLink href="/projects/monitoring" label="لوحة المشاريع" icon={IC.projects} active={monitoringActive} />
+            <SubLink href="/projects/initiation/projects" label="مرحلة البدء" icon={IC.projects} active={pathname.startsWith('/projects/initiation')} />
+            <SubLink href="/projects/planning" label="مرحلة التخطيط" icon={IC.tasks} active={pathname.startsWith('/projects/planning') || pathname.startsWith('/projects/risks') || pathname.startsWith('/projects/framework')} />
+            <SubLink href="/projects/execution" label="مرحلة التنفيذ" icon={IC.tasks} active={pathname.startsWith('/projects/execution') || pathname.startsWith('/projects/field-memos')} />
+            <SubLink href="/projects/close" label="مرحلة الإغلاق" icon={IC.lessons} active={pathname.startsWith('/projects/close') || pathname.startsWith('/projects/lessons')} />
           </NavSection>
+        )}
+
+        {hasProjects && (
+          <NavDirectLink href="/projects/teams" label="الفرق والمهام" icon={IC.hr} active={inTeams} />
         )}
 
         {hasInventory && (
