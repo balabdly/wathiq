@@ -11,7 +11,7 @@ create table if not exists public.wathiq_finance_delegations (
   granted_by_employee_id bigint not null,
   scope text not null check (scope in (
     '*','payroll_run','settlement','leave_compensation','purchase_order',
-    'vendor_invoice','expense','treasury','journal','invoice',
+    'vendor_invoice','expense','treasury','treasury_transfer','journal','invoice',
     'purchase_return','credit_note','debit_note'
   )),
   max_amount numeric(18,2) not null check (max_amount >= 0),
@@ -126,7 +126,7 @@ begin
   end if;
   if p_delegate=v_actor or p_scope not in (
       '*','payroll_run','settlement','leave_compensation','purchase_order',
-      'vendor_invoice','expense','treasury','journal','invoice',
+      'vendor_invoice','expense','treasury','treasury_transfer','journal','invoice',
       'purchase_return','credit_note','debit_note'
     ) or p_max_amount is null or p_max_amount<0
       or p_valid_from is null or p_valid_until<=p_valid_from
