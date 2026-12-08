@@ -108,9 +108,7 @@ begin
    raise exception 'FAIL: debits and credits do not balance'; end if;
  if (select count(*) from public.hr_payroll where run_id=1 and status='معتمد')<>2 then
    raise exception 'FAIL: payroll not approved atomically'; end if;
- if (select count(*) from public.wathiq_finance_approval_audit
-      where action='approve-and-post' and entity_type='treasury_transfer')<>1 then
-   raise exception 'FAIL: treasury approval audit absent'; end if;
+ -- Audit table is intentionally not readable by authenticated users.
 end;
 $$;
 do $$
@@ -203,4 +201,11 @@ begin
 end;
 $$;
 reset role;
+do $
+begin
+ if (select count(*) from public.wathiq_finance_approval_audit
+    where action='approve-and-post' and entity_type='treasury_transfer')<>1 then
+   raise exception 'FAIL: treasury audit trail absent'; end if;
+end;
+$;
 \echo 'PASS: synthetic finance/HR security and atomic accounting regression'
