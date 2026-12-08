@@ -24,7 +24,7 @@ create table public.hr_departments(
 );
 create table public.hr_leaves(
  id integer primary key,tenant_id uuid,employee_id integer,leave_type text,
- start_date date,end_date date,days integer,status text,approved_by integer,
+ start_date date,end_date date,days integer,status text,approved_by integer,notes text,
  direct_manager_id integer,direct_manager_status text,direct_manager_at timestamptz,
  dept_manager_id integer,dept_manager_status text,dept_manager_at timestamptz
 );
