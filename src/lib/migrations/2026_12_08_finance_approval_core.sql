@@ -201,6 +201,7 @@ begin
   case p_entity
     when 'payroll_run' then v_table:='hr_payroll_runs';v_amount_col:='total_net';v_approved_status:='معتمد';
     when 'settlement' then v_table:='hr_settlements';v_amount_col:='net_settlement';v_approved_status:='معتمد';
+    when 'leave_compensation' then v_table:='hr_leave_compensations';v_amount_col:='total_amount';v_approved_status:='معتمد';
     when 'purchase_order' then v_table:='finance_purchase_orders';v_amount_col:='total_amount';v_approved_status:='مرسل';
     when 'vendor_invoice' then v_table:='finance_vendor_invoices';v_amount_col:='total_amount';v_approved_status:='معتمدة';
     when 'expense' then v_table:='finance_expenses';v_amount_col:='total_amount';v_approved_status:='معتمد';
