@@ -1,0 +1,47 @@
+name: Wathiq enterprise UI release checks
+
+on:
+  push:
+    branches: [design/wathiq-professional-ui-20261208]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wathiq-ui-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies with lockfile
+        run: npm ci
+      - name: TypeScript verification
+        run: npx tsc --noEmit
+      - name: ESLint for newly modernized components
+        run: |
+          npx eslint \
+            "src/app/(dashboard)/layout.tsx" \
+            "src/app/(dashboard)/dashboard/page.tsx" \
+            "src/app/(dashboard)/error.tsx" \
+            "src/app/(dashboard)/loading.tsx" \
+            "src/components/dashboard/ModuleLauncher.tsx" \
+            "src/components/layout/Topbar.tsx" \
+            "src/components/layout/Sidebar.tsx"
+      - name: Financial functional tests
+        run: npm run test:financial
+      - name: Production build verification
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co'
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: 'ci-placeholder'
