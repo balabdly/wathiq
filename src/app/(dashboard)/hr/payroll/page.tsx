@@ -38,7 +38,7 @@ type PayrollRow = {
 type Termination = {
   id: number; employee_id: number; hr_employee_id: number
   termination_type: string; termination_date: string; last_working_day: string
-  years_of_service: number; gratuity_amount: number; notes?: string; emp_name?: string
+  years_of_service: number; gratuity_amount: number; status: string; notes?: string; emp_name?: string
 }
 type Settlement = {
   id: number; tenant_id: string; employee_id: number; termination_id: number
