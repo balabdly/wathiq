@@ -7,6 +7,8 @@ import { Calendar, Plus, Pencil, Trash2, X, Save, Clock, CheckCircle2, XCircle, 
 import { usePathname } from 'next/navigation'
 import toast from 'react-hot-toast'
 import { calcAnnualLeaveBalance } from '@/lib/hrLeaveCalculations'
+import { calculateSickLeavePayByCycle } from '@/lib/hrSickLeave'
+import type { ApprovedSickLeave } from '@/lib/hrSickLeave'
 
 // ── أنواع الإجازات ──
 const LEAVE_TYPES = [
@@ -21,23 +23,6 @@ const LEAVE_TYPES = [
   { value: 'امتحانات', label: 'امتحانات',        icon: '📚', paid: 'كامل',  maxDays: null, note: 'بحسب جدول الاختبارات' },
   { value: 'بدون راتب',label: 'بدون راتب',       icon: '📋', paid: 'لا',    maxDays: null, note: 'باتفاق الطرفين' },
 ]
-
-// ── حساب أجر الإجازة المرضية ──
-function calcSickLeavePay(totalSickDaysThisYear: number, newDays: number) {
-  const prevDays = totalSickDaysThisYear
-  const afterDays = prevDays + newDays
-  let fullPayDays = 0, threeQuarterDays = 0, noPay = 0
-  for (let d = prevDays + 1; d <= afterDays; d++) {
-    if (d <= 30) fullPayDays++
-    else if (d <= 90) threeQuarterDays++
-    else noPay++
-  }
-  const parts = []
-  if (fullPayDays > 0) parts.push(`${fullPayDays} يوم بأجر كامل`)
-  if (threeQuarterDays > 0) parts.push(`${threeQuarterDays} يوم بـ 75%`)
-  if (noPay > 0) parts.push(`${noPay} يوم بدون راتب`)
-  return { fullPayDays, threeQuarterDays, noPay, breakdown: parts.join(' + ') || 'لا يوجد' }
-}
 
 type HREmployee = {
   id: number; employee_id?: number; hire_date?: string
@@ -67,9 +52,9 @@ const STATUS_COLOR: Record<string, string> = {
 // ══════════════════════════════════════
 // نافذة تقديم إجازة
 // ══════════════════════════════════════
-function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChangeStatus, lockEmployeeId, onClose, onSave }: {
+function LeaveModal({ leave, hrEmployees, sickLeavesByEmployee, annualTakenMap, canChangeStatus, lockEmployeeId, onClose, onSave }: {
   leave: Leave | null; hrEmployees: HREmployee[]
-  sickDaysMap: Record<number, number>; annualTakenMap: Record<number, number>
+  sickLeavesByEmployee: Record<number, ApprovedSickLeave[]>; annualTakenMap: Record<number, number>
   canChangeStatus: boolean; lockEmployeeId?: number | null
   onClose: () => void; onSave: (d: any) => Promise<void>
 }) {
@@ -92,14 +77,22 @@ function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChange
   const leaveTypeInfo = LEAVE_TYPES.find(t => t.value === form.leave_type)
   const annualTaken = selectedEmp ? (annualTakenMap[selectedEmp.id] || 0) : 0
   const annualBalance = selectedEmp ? calcAnnualLeaveBalance(selectedEmp.hire_date || '', annualTaken) : null
-  const sickDaysThisYear = selectedEmp ? (sickDaysMap[selectedEmp.id] || 0) : 0
-  const sickPayInfo = form.leave_type === 'مرضية' && days > 0 ? calcSickLeavePay(sickDaysThisYear, days) : null
+  const previousSickLeaves = (selectedEmp ? sickLeavesByEmployee[selectedEmp.id] : []) || []
+  const sickPayInfo = form.leave_type === 'مرضية' && days > 0 && days <= 366
+    ? calculateSickLeavePayByCycle(
+      previousSickLeaves.filter(previous => previous.id !== leave?.id),
+      form.start_date, form.end_date,
+    ) : null
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.employee_id) { toast.error('اختر الموظف'); return }
     if (!form.start_date || !form.end_date) { toast.error('أدخل التواريخ'); return }
     if (form.end_date < form.start_date || days <= 0) { toast.error('تواريخ الإجازة غير صحيحة'); return }
+    if (form.leave_type === 'مرضية' && sickPayInfo?.overlappingDays) {
+      toast.error('تتداخل الإجازة المطلوبة مع أيام مرضية سبق اعتمادها')
+      return
+    }
     if (form.leave_type === 'سنوية' && annualBalance && days > annualBalance.balance) {
       if (!confirm(`تنبيه: الرصيد المتاح ${annualBalance.balance} يوم فقط، هل تريد المتابعة؟`)) return
     }
@@ -496,9 +489,11 @@ export default function LeavesPage() {
 
   // ── الحسابات ──
   const currentYear = new Date().getFullYear()
-  const sickDaysMap: Record<number, number> = {}
-  allLeaves.filter(l => l.leave_type === 'مرضية' && new Date(l.start_date).getFullYear() === currentYear)
-    .forEach(l => { sickDaysMap[l.employee_id] = (sickDaysMap[l.employee_id] || 0) + l.days })
+  const sickLeavesByEmployee: Record<number, ApprovedSickLeave[]> = {}
+  allLeaves.filter(l => l.leave_type === 'مرضية').forEach(l => {
+    if (!sickLeavesByEmployee[l.employee_id]) sickLeavesByEmployee[l.employee_id] = []
+    sickLeavesByEmployee[l.employee_id].push(l)
+  })
 
   const annualTakenMap: Record<number, number> = {}
   allLeaves.filter(l => l.leave_type === 'سنوية')
@@ -975,7 +970,7 @@ export default function LeavesPage() {
       {showModal && (
         <LeaveModal
           leave={editLeave} hrEmployees={hrEmployees}
-          sickDaysMap={sickDaysMap} annualTakenMap={annualTakenMap}
+          sickLeavesByEmployee={sickLeavesByEmployee} annualTakenMap={annualTakenMap}
           canChangeStatus={isAdmin}
           lockEmployeeId={isSelfServiceOnly ? myHrEmployeeId : null}
           onClose={() => { setShowModal(false); setEditLeave(null) }}
