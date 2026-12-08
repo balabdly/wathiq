@@ -246,7 +246,7 @@ export default function DashboardPage() {
       />
 
       {/* Core navigation must never disappear because of saved dashboard preferences. */}
-      <ModuleLauncher sections={dashboardSections} />
+      <ModuleLauncher />
 
       {!stats && (
         <div className={fetchState === 'error' ? 'wq-data-status wq-data-status-error' : 'wq-data-status'} role="status">

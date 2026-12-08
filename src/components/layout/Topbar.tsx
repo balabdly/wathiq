@@ -3,62 +3,42 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { ChevronLeft, Home, Search, UserRound } from 'lucide-react'
+import { ChevronLeft, Home, LayoutGrid, Search, UserRound } from 'lucide-react'
 import { useStore } from '@/hooks/useStore'
+import { getActiveWathiqApp, getAllowedWathiqApps } from '@/lib/app-navigation'
 
-type Destination = { name: string; href: string; allowed: boolean }
-const PAGES: { prefix: string; title: string }[] = [
-  { prefix: '/projects', title: 'إدارة المشاريع' },
-  { prefix: '/finance', title: 'المالية والمحاسبة' },
-  { prefix: '/inventory', title: 'المستودعات' },
-  { prefix: '/qhse', title: 'الجودة والسلامة' },
-  { prefix: '/my-hr', title: 'الخدمة الذاتية' },
-  { prefix: '/hr', title: 'الموارد البشرية' },
-  { prefix: '/visits', title: 'الزيارات الميدانية' },
-  { prefix: '/fleet', title: 'الأسطول' },
-  { prefix: '/assets', title: 'الأصول الثابتة' },
-  { prefix: '/reports', title: 'مركز التقارير' },
-  { prefix: '/settings', title: 'الإعدادات' },
-]
+type SearchDestination = { name: string; href: string }
 
 export default function Topbar() {
   const pathname = usePathname()
   const router = useRouter()
-  const { currentUser, tenant } = useStore()
+  const currentUser = useStore(state => state.currentUser)
+  const tenant = useStore(state => state.tenant)
   const [searchEntry, setSearchEntry] = useState({ pathname: '', value: '' })
   const [focusedPath, setFocusedPath] = useState<string | null>(null)
   const search = searchEntry.pathname === pathname ? searchEntry.value : ''
   const focused = focusedPath === pathname
   const searchRef = useRef<HTMLInputElement>(null)
-  const perms = currentUser?.permissions || []
-  const modules: Record<string, boolean> = (tenant as { modules?: Record<string, boolean> } | null)?.modules || {}
-  const has = (permission: string) => perms.includes(permission)
-  const enabled = (module: string) => modules[module] !== false
-  const projects = (has('projects_view') || has('projects_edit')) && enabled('projects')
-  const finance = has('finance') && enabled('finance')
-  const hr = has('hr') || has('employees')
-  const isAdmin = currentUser?.role === 'مدير عام'
-  const pages: Destination[] = [
-    { name: 'لوحة التحكم', href: '/dashboard', allowed: has('dashboard') },
-    { name: 'إدارة المشاريع', href: '/projects/monitoring', allowed: projects },
-    { name: 'فرق المشاريع والمهام', href: '/projects/teams', allowed: projects },
-    { name: 'الزيارات الميدانية', href: '/visits', allowed: perms.some(p => p.startsWith('visits')) || projects || has('qhse') },
-    { name: 'الجودة والسلامة', href: '/qhse', allowed: has('qhse') && enabled('qhse') },
-    { name: 'الموارد البشرية', href: '/hr/dashboard', allowed: hr },
-    { name: 'الخدمة الذاتية', href: '/my-hr', allowed: has('hr_self') || hr },
-    { name: 'المستودعات', href: '/inventory', allowed: has('inventory') && enabled('inventory') },
-    { name: 'المشتريات', href: '/finance/purchases', allowed: (has('purchases') && enabled('purchases')) || finance },
-    { name: 'المالية والمحاسبة', href: '/finance', allowed: finance },
-    { name: 'الفواتير', href: '/finance/invoices', allowed: finance },
-    { name: 'الحسابات العامة', href: '/finance/accounting', allowed: finance },
-    { name: 'الأسطول', href: '/fleet', allowed: (has('fleet') || has('assets') || has('hr_self')) && enabled('fleet') },
-    { name: 'الأصول الثابتة', href: '/assets', allowed: has('assets') && enabled('assets') },
-    { name: 'التقارير', href: '/reports', allowed: has('reports') },
-    { name: 'الإعدادات والصلاحيات', href: '/settings', allowed: isAdmin },
-  ]
-  const results = pages.filter(page =>
-    page.allowed && (!search.trim() || page.name.includes(search.trim()))
-  ).slice(0, 7)
+
+  const apps = getAllowedWathiqApps(currentUser, tenant)
+  const active = getActiveWathiqApp(pathname)
+  const seen = new Set<string>()
+  const pages: SearchDestination[] = [
+    { name: 'التطبيقات الرئيسية', href: '/dashboard' },
+    ...apps.flatMap(app => [
+      { name: app.label, href: app.href },
+      ...app.tabs.map(tab => ({ name: `${app.label} — ${tab.label}`, href: tab.href })),
+      ...(app.subGroups?.flatMap(group =>
+        group.tabs.map(tab => ({ name: `${app.label} — ${group.label} — ${tab.label}`, href: tab.href }))
+      ) || []),
+    ]),
+  ].filter(page => {
+    if (seen.has(page.href)) return false
+    seen.add(page.href)
+    return true
+  })
+  const normalized = search.trim().toLocaleLowerCase('ar-SA')
+  const results = pages.filter(page => !normalized || page.name.toLocaleLowerCase('ar-SA').includes(normalized)).slice(0, 9)
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -75,35 +55,37 @@ export default function Topbar() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const pageTitle = pathname === '/dashboard'
-    ? 'الرئيسية'
-    : (PAGES.find(page => pathname.startsWith(page.prefix))?.title || 'مساحة العمل')
-
   return (
     <header className="wq-topbar">
       <div className="wq-topbar-trail">
-        <Link href="/dashboard" className="wq-topbar-home" aria-label="الصفحة الرئيسية"><Home size={19} /></Link>
+        <Link href="/dashboard" prefetch={false} className="wq-topbar-home" aria-label="الصفحة الرئيسية">
+          <Home size={19} />
+        </Link>
         <ChevronLeft size={15} aria-hidden="true" />
-        <span>{pageTitle}</span>
+        <span>{active?.label || 'الرئيسية'}</span>
       </div>
-
       <div className="wq-topbar-actions">
-        <form className="wq-global-search" role="search" onBlur={e => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusedPath(null)
-        }} onSubmit={e => {
-          e.preventDefault()
+        <Link href="/dashboard" prefetch={false} className="wq-apps-trigger" aria-label="جميع التطبيقات">
+          <LayoutGrid size={18} aria-hidden="true" />
+          <span>التطبيقات</span>
+        </Link>
+        <form className="wq-global-search" role="search" onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedPath(null)
+        }} onSubmit={event => {
+          event.preventDefault()
           if (results[0]) router.push(results[0].href)
           setFocusedPath(null)
+          searchRef.current?.blur()
         }}>
           <Search size={18} aria-hidden="true" />
           <input
             ref={searchRef}
             type="search"
             value={search}
-            onChange={e => setSearchEntry({ pathname, value: e.target.value })}
+            onChange={event => setSearchEntry({ pathname, value: event.target.value })}
             onFocus={() => setFocusedPath(pathname)}
             placeholder="ابحث عن قسم أو عملية..."
-            aria-label="البحث عن أقسام النظام"
+            aria-label="البحث السريع في تطبيقات وثيق"
             autoComplete="off"
             aria-expanded={focused}
             aria-controls="wq-navigation-search-results"
@@ -111,14 +93,14 @@ export default function Topbar() {
           <kbd className="wq-shortcut">Ctrl K</kbd>
           {focused && (
             <div id="wq-navigation-search-results" className="wq-search-results">
-              <div className="wq-search-caption">انتقل إلى</div>
+              <div className="wq-search-caption">انتقل مباشرة إلى</div>
               {results.length ? results.map(page => (
                 <Link href={page.href} prefetch={false} key={page.href} onClick={() => setFocusedPath(null)}>
-                  <Search size={14} />
+                  <Search size={14} aria-hidden="true" />
                   <span>{page.name}</span>
-                  <ChevronLeft size={14} />
+                  <ChevronLeft size={14} aria-hidden="true" />
                 </Link>
-              )) : <div className="wq-search-empty">لا توجد أقسام مطابقة</div>}
+              )) : <div className="wq-search-empty">لا توجد نتائج مطابقة</div>}
             </div>
           )}
         </form>

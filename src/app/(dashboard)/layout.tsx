@@ -7,6 +7,7 @@ import { useStore } from '@/hooks/useStore'
 import { useAuthSync } from '@/hooks/usePWA'
 import Sidebar from '@/components/layout/Sidebar'
 import Topbar from '@/components/layout/Topbar'
+import { AppDock, ModuleTabs } from '@/components/layout/AppShellNavigation'
 
 function subscribeHydration(notify: () => void) {
   const unsubscribeStart = useStore.persist.onHydrate(notify)
@@ -57,7 +58,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <div className="wq-shell">
       <a className="wq-skip-link" href="#main-content">تجاوز القائمة إلى المحتوى</a>
-      <div className="wq-sidebar-desktop"><Sidebar /></div>
+      <div className="wq-sidebar-desktop"><AppDock onOpenMenu={() => setDrawerOpenedAt(pathname)} /></div>
 
       <button
         type="button"
@@ -74,11 +75,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <>
           <button
             type="button"
-            className="wq-mobile-overlay"
+            className="wq-mobile-overlay wq-legacy-overlay"
             onClick={() => setDrawerOpenedAt(null)}
             aria-label="إغلاق القائمة"
           />
-          <aside id="wq-mobile-drawer" className="wq-mobile-drawer" aria-label="قائمة الأقسام">
+          <aside id="wq-mobile-drawer" className="wq-mobile-drawer wq-legacy-drawer" aria-label="قائمة الأقسام">
             <Sidebar />
           </aside>
         </>
@@ -86,6 +87,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <main className="wq-main" id="main-content" tabIndex={-1}>
         <Topbar />
+        <ModuleTabs />
         <div className="wq-content">{children}</div>
       </main>
     </div>
