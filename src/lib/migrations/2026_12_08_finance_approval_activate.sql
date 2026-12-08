@@ -209,7 +209,7 @@ begin
   if tg_op='DELETE' then return old; end if;
   return new;
 end;
-$;
+$$;
 
 create or replace function public.wathiq_guard_termination()
 returns trigger language plpgsql security invoker
