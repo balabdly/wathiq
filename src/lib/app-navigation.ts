@@ -63,6 +63,7 @@ export const WATHIQ_APPS: WathiqApp[] = [
     icon: Landmark, tone: 'navy', permission: 'finance',
     tabs: [
       { label: 'الملخص المالي', href: '/finance' },
+      { label: 'الاعتمادات', href: '/finance/approvals' },
       { label: 'المبيعات', href: '/finance/invoices' },
       { label: 'المشتريات', href: '/finance/purchases' },
       { label: 'المصروفات', href: '/finance/expenses' },
