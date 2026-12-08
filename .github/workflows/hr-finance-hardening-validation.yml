@@ -1,0 +1,57 @@
+name: Wathiq HR/Finance hardening release readiness
+
+on:
+  push:
+    branches:
+      - security/hr-finance-approval-hardening-20261208
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wathiq-hardening-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scoped-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify all TypeScript
+        run: npx tsc --noEmit
+      - name: ESLint new security and design files
+        run: |
+          npx eslint \
+            src/lib/hrSickLeave.ts \
+            "src/app/(dashboard)/finance/approvals/page.tsx" \
+            src/lib/app-navigation.ts \
+            src/components/layout/AppShellNavigation.tsx
+      - name: Saudi sick leave regression tests
+        run: node --test scripts/test-hr-sick-leave.mjs
+      - name: Existing Saudi HR tests
+        run: npm run test:hr
+      - name: VAT reconciliation
+        run: npm run test:vat
+      - name: Financial statement calculation tests
+        run: npm run test:financial
+      - name: Navigation regression tests
+        run: |
+          node scripts/check-module-navigation.mjs
+          node scripts/check-project-navigation.mjs
+          node scripts/check-fullwidth-shell.mjs
+      - name: Existing source auditor (diagnostic; legacy routes still to harden)
+        run: node scripts/audit-hr-finance-controls.mjs
+      - name: Production build (no production environment keys)
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co'
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: 'ci-placeholder'
