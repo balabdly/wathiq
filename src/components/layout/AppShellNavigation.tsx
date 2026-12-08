@@ -2,7 +2,15 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag, type LucideIcon } from 'lucide-react'
+import {
+  ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag,
+  ReceiptText, TrendingUp, Wallet, BookOpen, BarChart3, Store, Undo2, FileText,
+  Boxes, Warehouse, PackageCheck, List, Package, UsersRound, Network, CalendarCheck,
+  CalendarDays, FolderOpen, BriefcaseBusiness, ShieldAlert, HardHat, BadgeCheck,
+  Leaf, Truck, UserCheck, Activity, Wrench, Fuel, ShieldCheck, Trash2, Printer,
+  Settings2, KeyRound, UserRound, ShoppingCart, Landmark, ClipboardCheck,
+  ChartNoAxesColumnIncreasing, type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import {
@@ -53,12 +61,91 @@ export function AppDock({ onOpenMenu }: { onOpenMenu: () => void }) {
   )
 }
 
-const PROJECT_STAGE_ICONS: Record<string, LucideIcon> = {
+/**
+ * Stable, lightweight icons for each top-level module tab.
+ * Fallback is the parent app's icon; no icon lookup/API calls at navigation.
+ */
+const MODULE_TAB_ICONS: Record<string, LucideIcon> = {
+  // Project lifecycle
   '/projects/monitoring': LayoutDashboard,
   '/projects/initiation/projects': Rocket,
   '/projects/planning': ClipboardList,
   '/projects/execution': Hammer,
   '/projects/close': Flag,
+  '/projects/teams': UsersRound,
+  // Finance
+  '/finance': LayoutDashboard,
+  '/finance/invoices': ReceiptText,
+  '/finance/expenses': TrendingUp,
+  '/finance/treasury': Wallet,
+  '/finance/accounting': BookOpen,
+  '/finance/statements': BarChart3,
+  // Purchases
+  '/finance/purchases': LayoutDashboard,
+  '/finance/purchases/orders': ClipboardList,
+  '/finance/purchases/vendors': Store,
+  '/finance/purchases/invoices': ReceiptText,
+  '/finance/purchases/returns': Undo2,
+  '/finance/purchases/debitnotes': FileText,
+  // Stores and inventory
+  '/inventory': LayoutDashboard,
+  '/inventory/materials': Boxes,
+  '/inventory/warehouses': Warehouse,
+  '/inventory/projects': PackageCheck,
+  '/inventory/movements': List,
+  '/inventory/pmc': Package,
+  // HR
+  '/hr/dashboard': LayoutDashboard,
+  '/hr': UsersRound,
+  '/hr/org': Network,
+  '/hr/attendance': CalendarCheck,
+  '/hr/leaves': CalendarDays,
+  '/hr/payroll': Wallet,
+  '/hr/documents': FolderOpen,
+  '/hr/jobs': BriefcaseBusiness,
+  '/hr/disciplinary': ShieldAlert,
+  // Self service
+  '/my-hr': LayoutDashboard,
+  '/my-hr/attendance': CalendarCheck,
+  '/my-hr/leaves': CalendarDays,
+  '/my-hr/payroll': Wallet,
+  '/my-hr/disciplinary': ShieldAlert,
+  // QHSE and visits
+  '/qhse': LayoutDashboard,
+  '/qhse/safety': HardHat,
+  '/qhse/quality': BadgeCheck,
+  '/qhse/environment': Leaf,
+  '/visits': ClipboardCheck,
+  // Fleet
+  '/fleet': LayoutDashboard,
+  '/fleet/units': Truck,
+  '/fleet/assignments': UserCheck,
+  '/fleet/operator': Activity,
+  '/fleet/maintenance': Wrench,
+  '/fleet/fuel': Fuel,
+  '/fleet/compliance': ShieldCheck,
+  // Fixed assets
+  '/assets': Boxes,
+  '/assets/depreciation': TrendingUp,
+  '/assets/maintenance': Wrench,
+  '/assets/disposal': Trash2,
+  // Reports
+  '/reports': BarChart3,
+  '/reports/executive': ChartNoAxesColumnIncreasing,
+  '/reports/project-profitability': TrendingUp,
+  '/reports/finance': Landmark,
+  '/reports/projects': FolderOpen,
+  '/reports/inventory': Package,
+  '/reports/hr': UsersRound,
+  '/reports/visits': ClipboardCheck,
+  '/reports/qhse': ShieldCheck,
+  '/reports/team-workload': Activity,
+  // Settings
+  '/settings': Settings2,
+  '/settings/employees': UsersRound,
+  '/settings/permissions': KeyRound,
+  '/settings/user': UserRound,
+  '/settings/print': Printer,
 }
 
 type OpenTabMenu = {
@@ -75,13 +162,13 @@ type OpenTabMenu = {
  * clipped by overflow-x: auto, even on narrow mobile screens.
  */
 function TabRow({
-  tabs, pathname, label, subGroups, projectPills = false,
+  tabs, pathname, label, subGroups, appIcon,
 }: {
   tabs: AppTab[]
   pathname: string
   label: string
   subGroups?: WathiqApp['subGroups']
-  projectPills?: boolean
+  appIcon: LucideIcon
 }) {
   const selected = getActiveTab(tabs, pathname, subGroups)
   const [opened, setOpened] = useState<OpenTabMenu | null>(null)
@@ -125,10 +212,10 @@ function TabRow({
   }
 
   return (
-    <div className={`wq-tab-zone ${projectPills ? 'wq-projects-tab-zone' : ''}`} ref={zoneRef}>
+    <div className="wq-tab-zone wq-unified-tab-zone" ref={zoneRef}>
       <nav aria-label={label} className="wq-tab-scroll">
         {tabs.map(tab => {
-          const TabIcon = projectPills ? PROJECT_STAGE_ICONS[tab.href] : undefined
+          const TabIcon = MODULE_TAB_ICONS[tab.href] ?? appIcon
           const active = selected?.href === tab.href
           const group = subGroups?.find(item => item.prefix === tab.href)
           const expanded = currentMenu?.href === tab.href
@@ -142,7 +229,7 @@ function TabRow({
                 aria-current={active ? 'page' : undefined}
                 title={tab.label}
               >
-                {TabIcon && <TabIcon size={17} strokeWidth={2} aria-hidden="true" />}
+                <TabIcon size={17} strokeWidth={2} aria-hidden="true" />
                 {tab.label}
               </Link>
             )
@@ -157,7 +244,7 @@ function TabRow({
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setOpened(null)}
               >
-                {TabIcon && <TabIcon size={17} strokeWidth={2} aria-hidden="true" />}
+                <TabIcon size={17} strokeWidth={2} aria-hidden="true" />
                 {tab.label}
               </Link>
               <button
@@ -214,7 +301,7 @@ export function ModuleTabs() {
 
   const Icon = active.icon
   return (
-    <div className={`wq-module-navigation ${active.id === 'projects' ? 'wq-projects-navigation' : ''}`}>
+    <div className="wq-module-navigation wq-unified-navigation">
       <div className="wq-module-heading">
         <div className={`wq-module-heading-icon wq-tone-${active.tone}`} aria-hidden="true">
           <Icon size={21} strokeWidth={1.9} />
@@ -228,7 +315,7 @@ export function ModuleTabs() {
           <span>جميع التطبيقات</span>
         </Link>
       </div>
-      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} projectPills={active.id === 'projects'} />
+      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} appIcon={Icon} />
     </div>
   )
 }
