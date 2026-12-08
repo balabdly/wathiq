@@ -232,7 +232,7 @@ export default function Sidebar() {
   const router    = useRouter()
   const { currentUser, tenant, activeBranch, branches, setActiveBranch, reset } = useStore()
   const perms: string[]   = currentUser?.permissions || []
-  const tenantModules     = (tenant as any)?.modules || {}
+  const tenantModules     = (tenant as { modules?: Record<string, boolean> } | null)?.modules || {}
   const isAdmin           = currentUser?.role === 'مدير عام'
 
   const hasProjects  = perms.some(p => ['projects_view','projects_edit'].includes(p)) && tenantModules.projects  !== false
