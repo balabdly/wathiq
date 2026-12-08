@@ -2,7 +2,7 @@ name: Wathiq enterprise UI release checks
 
 on:
   push:
-    branches: [design/wathiq-professional-ui-20261208, design/dashboard-navigation-performance-20261208, design/odoo-navigation-all-modules-20261208, design/home-app-icons-only-20261208, design/contextual-tab-dropdowns-20261208, design/projects-five-tabs-and-teams-20261208, design/projects-single-pill-tabs-20261208, design/unified-pill-tabs-all-apps-20261208, design/full-width-shell-account-menu-20261208, design/remove-duplicate-home-actions-20261208]
+    branches: [design/wathiq-professional-ui-20261208, design/dashboard-navigation-performance-20261208, design/odoo-navigation-all-modules-20261208, design/home-app-icons-only-20261208, design/contextual-tab-dropdowns-20261208, design/projects-five-tabs-and-teams-20261208, design/projects-single-pill-tabs-20261208, design/unified-pill-tabs-all-apps-20261208, design/full-width-shell-account-menu-20261208, design/remove-duplicate-home-actions-20261208, design/purchases-under-finance-20261208]
   pull_request:
     branches: [main]
 
