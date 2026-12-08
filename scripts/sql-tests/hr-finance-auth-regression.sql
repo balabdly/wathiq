@@ -65,6 +65,21 @@ begin
  if not blocked then raise exception 'FAIL: ordinary employee approved payroll'; end if;
 end;
 $$;
+-- HR head may prepare draft payroll, but cannot alter its lines once
+-- the run is under finance review (avoids TOCTOU and approval amount changes).
+select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":2}}',false);
+do $$
+declare blocked boolean:=false;
+begin
+ begin
+   update public.hr_payroll set status='مسودة' where id=1;
+ exception when sqlstate '42501' then blocked:=true;
+ end;
+ if not blocked then raise exception 'FAIL: HR edited payroll while awaiting Finance'; end if;
+end;
+$$;
+select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":3}}',false);
+
 -- Ordinary staff can submit a transfer request but not execute or reject it.
 select public.wathiq_request_internal_transfer(1,2,current_date,125.50,'Staging check',null);
 do $$
