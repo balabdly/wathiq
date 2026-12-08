@@ -6,8 +6,7 @@ import {
   ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag,
   UsersRound, UserRound, CalendarDays, Wallet, FileText, BarChart3, Settings2,
   ShoppingCart, Package, Warehouse, Truck, ShieldCheck, CheckCircle2, ClipboardCheck,
-  Landmark, Receipt, BriefcaseBusiness, TrendingUp, BookOpen, ClipboardList as ListChecks,
-  type LucideIcon,
+  Landmark, Receipt, BriefcaseBusiness, TrendingUp, BookOpen, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
