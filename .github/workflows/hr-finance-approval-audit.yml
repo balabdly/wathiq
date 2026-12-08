@@ -1,0 +1,29 @@
+name: HR and finance approval controls audit
+
+on:
+  push:
+    branches:
+      - audit/hr-labor-law-finance-approval-20261208
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic-audit:
+    name: Known sensitive approval paths (diagnostic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Report known HR and finance approval bypasses
+        run: node scripts/audit-hr-finance-controls.mjs
+      - name: Verify Saudi HR calculation unit tests
+        run: |
+          npm ci --ignore-scripts
+          node --test scripts/test-hr-saudi-compliance.mjs
+      - name: Publish security gate instructions
+        run: |
+          echo 'The diagnostic step is non-blocking by design.'
+          echo 'SECURITY HOLD: run node scripts/audit-hr-finance-controls.mjs --strict on hardened release candidates.'
+          echo 'Do not deploy financial approval DB restrictions without independent test environment and rollback.'
