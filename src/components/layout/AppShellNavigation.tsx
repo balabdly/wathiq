@@ -74,7 +74,7 @@ function TabRow({
   label: string
   subGroups?: WathiqApp['subGroups']
 }) {
-  const selected = getActiveTab(tabs, pathname)
+  const selected = getActiveTab(tabs, pathname, subGroups)
   const [opened, setOpened] = useState<OpenTabMenu | null>(null)
   const zoneRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef<HTMLButtonElement | null>(null)
