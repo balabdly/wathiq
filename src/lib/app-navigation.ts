@@ -1,5 +1,5 @@
 import {
-  BarChart3, Blocks, Boxes, ClipboardCheck, FolderKanban, Landmark,
+  BarChart3, Boxes, ClipboardCheck, FolderKanban, Landmark,
   PackageCheck, Settings2, ShieldCheck, ShoppingCart, Truck, UserRound,
   UsersRound, type LucideIcon,
 } from 'lucide-react'
