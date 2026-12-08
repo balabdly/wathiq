@@ -1410,3 +1410,112 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   .wq-legacy-drawer { display: none !important; }
   .wq-main { margin: 0 !important; width: 100% !important; }
 }
+
+
+/* Nested operations appear directly beneath their parent tabs.
+   The popup is placed outside the horizontal scroll viewport to avoid
+   clipping and never loads any page until the user selects a link. */
+.wq-tab-zone {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.wq-tab-entry {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: stretch;
+  border-bottom: 3px solid transparent;
+  border-radius: 7px 7px 0 0;
+  white-space: nowrap;
+}
+.wq-tab-entry > .wq-module-tab {
+  min-height: 39px;
+  border-bottom: none;
+  padding-inline-end: 7px;
+}
+.wq-tab-entry:hover,
+.wq-tab-entry.is-active {
+  background: #f4f8ff;
+}
+.wq-tab-entry.is-active {
+  border-bottom-color: #2d70db;
+}
+.wq-tab-entry.is-active > .wq-module-tab {
+  color: #215bbb;
+}
+.wq-tab-chevron {
+  min-width: 29px;
+  padding: 8px 7px;
+  border: 0;
+  background: transparent;
+  color: #64758a;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: color .13s, transform .13s;
+}
+.wq-tab-chevron:hover,
+.wq-tab-chevron.is-open {
+  color: #205bb6;
+}
+.wq-tab-chevron.is-open svg {
+  transform: rotate(180deg);
+}
+.wq-tab-dropdown {
+  position: absolute;
+  top: calc(100% - 1px);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(286px, calc(100vw - 24px));
+  padding: 8px;
+  max-height: min(400px, 67vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  border: 1px solid #dce5f2;
+  border-radius: 0 0 14px 14px;
+  box-shadow: 0 18px 36px rgba(20,44,80,.16);
+  text-align: right;
+}
+.wq-tab-dropdown-title {
+  padding: 6px 11px 8px;
+  color: #7c8ca2;
+  font-size: .71rem;
+  font-weight: 700;
+  border-bottom: 1px solid #edf2f8;
+  margin-bottom: 3px;
+}
+.wq-tab-dropdown-link {
+  color: #324c69;
+  text-decoration: none !important;
+  font-size: .81rem;
+  line-height: 1.5;
+  font-weight: 600;
+  padding: 10px 12px;
+  border-radius: 9px;
+  display: block;
+  white-space: normal;
+}
+.wq-tab-dropdown-link:hover,
+.wq-tab-dropdown-link:focus-visible {
+  color: #215bbb;
+  background: #eef5ff;
+}
+.wq-tab-dropdown-link.is-active {
+  color: #205cb5;
+  background: #edf4ff;
+  border-right: 3px solid #3375d6;
+}
+@media (max-width: 768px) {
+  .wq-tab-entry > .wq-module-tab { min-height: 36px; }
+  .wq-tab-chevron { min-width: 28px; padding-inline: 6px; }
+  .wq-tab-dropdown {
+    width: min(280px, calc(100vw - 24px));
+    max-height: min(360px, 60vh);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wq-tab-chevron { transition: none; }
+}
