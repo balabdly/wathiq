@@ -196,6 +196,35 @@ begin
    raise exception 'FAIL: hierarchical leave not approved'; end if;
 end;
 $$;
+-- Unassigned leave requires director fallback; ordinary employee cannot decide.
+select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":2}}',false);
+insert into public.hr_employees(id,tenant_id,employee_id,department,is_active)
+values(21,'11111111-1111-1111-1111-111111111111',2,null,true);
+insert into public.hr_leaves(
+ id,tenant_id,employee_id,leave_type,start_date,end_date,days,status,
+ direct_manager_id,dept_manager_id
+) values(2,'11111111-1111-1111-1111-111111111111',21,'سنوية',
+ current_date+40,current_date+41,2,'بانتظار الموافقة',null,null);
+select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":3}}',false);
+do $$
+declare blocked boolean:=false;
+begin
+ begin
+   perform public.wathiq_decide_unassigned_leave(2,true,null);
+ exception when sqlstate '42501' then blocked:=true;
+ end;
+ if not blocked then raise exception 'FAIL: employee approved orphan leave'; end if;
+end;
+$$;
+select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":1}}',false);
+select public.wathiq_decide_unassigned_leave(2,true,'Director decision');
+do $$
+begin
+ if (select status from public.hr_leaves where id=2)<>'موافق' then
+   raise exception 'FAIL: director fallback failed'; end if;
+end;
+$$;
+
 -- Company director finalizes a termination in one transaction and disables
 -- both HR + login records. Then stale employee JWT is blocked by RLS identity.
 select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":1}}',false);
