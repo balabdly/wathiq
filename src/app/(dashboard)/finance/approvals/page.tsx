@@ -50,7 +50,6 @@ const riyal = (amount: number) => Number(amount || 0).toLocaleString('ar-SA',{st
 
 export default function FinanceApprovalsPage() {
   const tenantId = useStore(state => state.tenant?.id)
-  const currentUser = useStore(state => state.currentUser)
   const [loading, setLoading] = useState(true)
   const [rows, setRows] = useState<ApprovalRecord[]>([])
   const [authority, setAuthority] = useState<Authority | null>(null)
@@ -96,7 +95,10 @@ export default function FinanceApprovalsPage() {
     }
   },[tenantId])
 
-  useEffect(() => { void load() },[load])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load() }, 0)
+    return () => window.clearTimeout(timer)
+  },[load])
 
   const visible = useMemo(() => rows.filter(row => selectedScope === 'all' || row.entity === selectedScope),[rows,selectedScope])
   const canApprove = (row: ApprovalRecord) => authority?.director ||
