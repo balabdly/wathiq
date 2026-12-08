@@ -73,6 +73,7 @@ const PROJECT_STAGE_ICONS: Record<string, LucideIcon> = {
 const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
   '/projects/teams': UsersRound,
   '/finance': LayoutDashboard,
+  '/finance/approvals': ShieldCheck,
   '/finance/invoices': Receipt,
   '/finance/expenses': Wallet,
   '/finance/treasury': Landmark,
