@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [security/hardening-phase-1-20261027, design/modern-erp-ui-20261208]
+    branches: [security/hardening-phase-1-20261027, design/modern-erp-ui-20261208, design/wathiq-professional-ui-20261208]
 
 permissions:
   contents: read
