@@ -44,7 +44,9 @@ jobs:
         run: node scripts/check-module-navigation.mjs
       - name: Verify project lifecycle navigation and non-destructive dashboard
         run: node scripts/check-project-navigation.mjs
-      - name: Verify full-width no-sidebar layout and account logout\n        run: node scripts/check-fullwidth-shell.mjs\n      - name: Financial functional tests
+      - name: Verify full-width no-sidebar layout and account logout
+        run: node scripts/check-fullwidth-shell.mjs
+      - name: Financial functional tests
         run: npm run test:financial
       - name: Production build verification
         run: npm run build
