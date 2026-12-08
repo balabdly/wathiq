@@ -15,9 +15,6 @@ export default function Topbar() {
   const router = useRouter()
   const currentUser = useStore(state => state.currentUser)
   const tenant = useStore(state => state.tenant)
-  const branches = useStore(state => state.branches)
-  const activeBranch = useStore(state => state.activeBranch)
-  const setActiveBranch = useStore(state => state.setActiveBranch)
   const reset = useStore(state => state.reset)
   const [searchEntry, setSearchEntry] = useState({ pathname: '', value: '' })
   const [focusedPath, setFocusedPath] = useState<string | null>(null)
@@ -101,20 +98,6 @@ export default function Topbar() {
         </Link>
         <ChevronLeft size={15} aria-hidden="true" />
         <span>{active?.label || 'الرئيسية'}</span>
-        {branches.length > 1 && (
-          <select
-            className="wq-branch-switcher"
-            aria-label="اختيار فرع العمل"
-            value={activeBranch?.id ?? ''}
-            onChange={event => {
-              const branch = branches.find(item => item.id === Number(event.target.value))
-              if (branch) setActiveBranch(branch)
-            }}
-          >
-            {!activeBranch && <option value="" disabled>اختر الفرع</option>}
-            {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-          </select>
-        )}
       </div>
       <div className="wq-topbar-actions">
         <Link href="/dashboard" prefetch={false} className="wq-apps-trigger" aria-label="جميع التطبيقات">
