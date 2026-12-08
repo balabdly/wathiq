@@ -206,6 +206,51 @@ begin
 end;
 $$;
 
+-- Exceptional fallback for employees without any mapped manager:
+-- director approval only. A regular user cannot supply their own approver.
+create or replace function public.wathiq_decide_unassigned_leave(
+ p_leave_id integer,p_approve boolean,p_note text default null
+) returns boolean language plpgsql security definer
+set search_path=public,pg_temp as $$
+declare v_tenant uuid;
+ v_actor bigint;
+ v_owner boolean;
+ v_role text;
+ v_leave public.hr_leaves%rowtype;
+begin
+ if auth.uid() is null or auth.jwt()->'app_metadata'->>'tenant_id' is null then
+   raise exception 'Not authenticated' using errcode='42501';
+ end if;
+ v_tenant:=(auth.jwt()->'app_metadata'->>'tenant_id')::uuid;
+ v_actor:=public.wathiq_current_employee_id(v_tenant);
+ if v_actor is null then raise exception 'Invalid employee' using errcode='42501'; end if;
+ select coalesce(is_tenant_owner,false),role into v_owner,v_role
+  from public.employees where id=v_actor and tenant_id=v_tenant and is_active=true;
+ if not(v_owner or v_role='مدير عام') then
+   raise exception 'Only company director may decide unassigned leave'
+     using errcode='42501';
+ end if;
+ select * into v_leave from public.hr_leaves
+  where id=p_leave_id and tenant_id=v_tenant for update;
+ if not found then raise exception 'Leave request not found'; end if;
+ if v_leave.status<>'بانتظار الموافقة'
+   or v_leave.direct_manager_id is not null
+   or v_leave.dept_manager_id is not null then
+   raise exception 'Only leaves without managers qualify for director fallback';
+ end if;
+ update public.hr_leaves
+  set status=case when p_approve then 'موافق' else 'مرفوض' end,
+      approved_by=v_actor::integer,
+      notes=coalesce(nullif(trim(p_note),''),notes)
+  where id=p_leave_id and tenant_id=v_tenant;
+ return true;
+end;
+$$;
+revoke execute on function public.wathiq_decide_unassigned_leave(
+ integer,boolean,text) from public,anon;
+grant execute on function public.wathiq_decide_unassigned_leave(
+ integer,boolean,text) to authenticated;
+
 drop trigger if exists wathiq_hr_leave_guard on public.hr_leaves;
 create trigger wathiq_hr_leave_guard
 before insert or update or delete on public.hr_leaves
