@@ -643,17 +643,23 @@ export default function LeavesPage() {
   // ══ اعتماد/رفض عام (النمط القديم — للحالات بلا مسار هرمي معروف، ويبقى متاحاً للأدمن كتجاوز) ══
 
   async function handleApprove(id: number) {
-    const { error } = await supabase.from('hr_leaves').update({ status: 'موافق' }).eq('id', id)
-    if (error) { toast.error('تعذر اعتماد الإجازة: ' + error.message); return }
+    const { error } = await supabase.rpc('wathiq_decide_unassigned_leave', {
+      p_leave_id: id, p_approve: true, p_note: null,
+    })
+    if (error) { toast.error('تعذر اعتماد الإجازة دون مدير: ' + error.message); return }
     setLeaves(l => l.map(x => x.id === id ? { ...x, status: 'موافق' } : x))
-    toast.success('✅ تم قبول الإجازة')
+    toast.success('تم اعتماد طلب الموظف الذي لا يوجد له مدير محدد')
   }
 
   async function handleReject(id: number) {
-    const { error } = await supabase.from('hr_leaves').update({ status: 'مرفوض' }).eq('id', id)
+    const note = window.prompt('سبب رفض الإجازة (إلزامي):')
+    if (!note?.trim()) return
+    const { error } = await supabase.rpc('wathiq_decide_unassigned_leave', {
+      p_leave_id: id, p_approve: false, p_note: note.trim(),
+    })
     if (error) { toast.error('تعذر رفض الإجازة: ' + error.message); return }
     setLeaves(l => l.map(x => x.id === id ? { ...x, status: 'مرفوض' } : x))
-    toast.error('❌ تم رفض الإجازة')
+    toast.error('تم رفض الإجازة مع تسجيل السبب')
   }
 
   const pending = leaves.filter(l => ['بانتظار الموافقة', 'قيد موافقة المدير المباشر', 'قيد موافقة مدير الإدارة'].includes(l.status)).length
