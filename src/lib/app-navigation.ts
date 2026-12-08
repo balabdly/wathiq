@@ -1,6 +1,6 @@
 import {
   BarChart3, Boxes, ClipboardCheck, FolderKanban, Landmark,
-  PackageCheck, Settings2, ShieldCheck, ShoppingCart, Truck, UserRound,
+  PackageCheck, Settings2, ShieldCheck, Truck, UserRound,
   UsersRound, type LucideIcon,
 } from 'lucide-react'
 
@@ -19,7 +19,7 @@ export type WathiqApp = {
   icon: LucideIcon
   tone: string
   permission: 'dashboard' | 'projects' | 'inventory' | 'qhse' | 'selfHr' | 'hr' |
-    'finance' | 'purchases' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings' | 'teams'
+    'finance' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings' | 'teams'
   tabs: AppTab[]
   subGroups?: { prefix: string; label: string; tabs: AppTab[] }[]
 }
@@ -64,6 +64,7 @@ export const WATHIQ_APPS: WathiqApp[] = [
     tabs: [
       { label: 'الملخص المالي', href: '/finance' },
       { label: 'المبيعات', href: '/finance/invoices' },
+      { label: 'المشتريات', href: '/finance/purchases' },
       { label: 'المصروفات', href: '/finance/expenses' },
       { label: 'الخزينة', href: '/finance/treasury' },
       { label: 'الحسابات العامة', href: '/finance/accounting' },
@@ -76,6 +77,14 @@ export const WATHIQ_APPS: WathiqApp[] = [
         { label: 'العملاء', href: '/finance/invoices/clients' },
         { label: 'عروض الأسعار', href: '/finance/invoices/quotations' },
         { label: 'الإشعارات الدائنة', href: '/finance/invoices/credit-notes' },
+      ] },
+      { prefix: '/finance/purchases', label: 'المشتريات', tabs: [
+        { label: 'نظرة عامة', href: '/finance/purchases' },
+        { label: 'أوامر الشراء', href: '/finance/purchases/orders' },
+        { label: 'الموردون', href: '/finance/purchases/vendors' },
+        { label: 'فواتير الموردين', href: '/finance/purchases/invoices' },
+        { label: 'مرتجعات الشراء', href: '/finance/purchases/returns' },
+        { label: 'الإشعارات المدينة', href: '/finance/purchases/debitnotes' },
       ] },
       { prefix: '/finance/expenses', label: 'المصروفات', tabs: [
         { label: 'نظرة عامة', href: '/finance/expenses' },
@@ -98,18 +107,6 @@ export const WATHIQ_APPS: WathiqApp[] = [
         { label: 'الفترات المالية', href: '/finance/accounting/periods' },
         { label: 'المعايير', href: '/finance/accounting/standards' },
       ] },
-    ],
-  },
-  {
-    id: 'purchases', label: 'المشتريات', description: 'الموردون وأوامر الشراء', href: '/finance/purchases',
-    icon: ShoppingCart, tone: 'orange', permission: 'purchases',
-    tabs: [
-      { label: 'نظرة عامة', href: '/finance/purchases' },
-      { label: 'أوامر الشراء', href: '/finance/purchases/orders' },
-      { label: 'الموردون', href: '/finance/purchases/vendors' },
-      { label: 'فواتير الموردين', href: '/finance/purchases/invoices' },
-      { label: 'مرتجعات الشراء', href: '/finance/purchases/returns' },
-      { label: 'الإشعارات المدينة', href: '/finance/purchases/debitnotes' },
     ],
   },
   {
@@ -282,9 +279,6 @@ export function getAllowedWathiqApps(
     selfHr: has('hr_self') || hr,
     hr,
     finance,
-    // The current server proxy requires finance permission for /finance/*.
-    // Do not promise navigation to a protected route for a purchases-only user.
-    purchases: finance,
     fleet: (has('fleet') || has('assets') || has('hr_self')) && enabled('fleet'),
     assets: has('assets') && enabled('assets'),
     visits: permissions.some(p => p.startsWith('visits')) || projects || qhse,

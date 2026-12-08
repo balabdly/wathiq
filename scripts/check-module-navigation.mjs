@@ -30,3 +30,18 @@ assert.match(globalTheme, /\.wq-unified-tab-zone \.wq-tab-scroll/, 'Shared pill 
 assert.match(globalTheme, /\.wq-unified-tab-zone \.wq-tab-entry\.is-active/, 'Active dropdown pill must use the common active style')
 assert.match(globalTheme, /@media \(max-width: 768px\)/, 'Mobile tab navigation must remain supported')
 console.log('All app tabs use one semantic-icon pill design.')
+
+
+const financeStart = source.indexOf("id: 'finance'")
+const inventoryStart = source.indexOf("id: 'inventory'", financeStart)
+assert(financeStart >= 0 && inventoryStart > financeStart, 'Finance and inventory apps must exist')
+const finance = source.slice(financeStart, inventoryStart)
+const financeMainTabs = finance.split('subGroups:')[0]
+assert.match(financeMainTabs, /label: 'المشتريات', href: '\/finance\/purchases'/, 'Purchases must be a main tab of Finance')
+assert.match(finance, /prefix: '\/finance\/purchases'[\s\S]*href: '\/finance\/purchases\/orders'/, 'Purchases dropdown must preserve orders')
+for (const part of ['vendors', 'invoices', 'returns', 'debitnotes']) {
+  assert(finance.includes(`href: '/finance/purchases/${part}'`), `Purchases must preserve ${part}`)
+}
+assert(!modules.includes('purchases'), 'Purchases must not appear as an independent application icon')
+assert.match(finance, /permission: 'finance'/, 'Purchases tab must inherit existing Finance access gate')
+console.log('Purchases navigation verified: finance tab, complete dropdown, no independent home icon.')
