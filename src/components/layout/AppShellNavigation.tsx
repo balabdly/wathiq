@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { ChevronDown, LayoutGrid, Menu } from 'lucide-react'
+import { ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import {
@@ -53,6 +53,14 @@ export function AppDock({ onOpenMenu }: { onOpenMenu: () => void }) {
   )
 }
 
+const PROJECT_STAGE_ICONS: Record<string, LucideIcon> = {
+  '/projects/monitoring': LayoutDashboard,
+  '/projects/initiation/projects': Rocket,
+  '/projects/planning': ClipboardList,
+  '/projects/execution': Hammer,
+  '/projects/close': Flag,
+}
+
 type OpenTabMenu = {
   href: string
   pathname: string
@@ -67,12 +75,13 @@ type OpenTabMenu = {
  * clipped by overflow-x: auto, even on narrow mobile screens.
  */
 function TabRow({
-  tabs, pathname, label, subGroups,
+  tabs, pathname, label, subGroups, projectPills = false,
 }: {
   tabs: AppTab[]
   pathname: string
   label: string
   subGroups?: WathiqApp['subGroups']
+  projectPills?: boolean
 }) {
   const selected = getActiveTab(tabs, pathname, subGroups)
   const [opened, setOpened] = useState<OpenTabMenu | null>(null)
@@ -116,9 +125,10 @@ function TabRow({
   }
 
   return (
-    <div className="wq-tab-zone" ref={zoneRef}>
+    <div className={`wq-tab-zone ${projectPills ? 'wq-projects-tab-zone' : ''}`} ref={zoneRef}>
       <nav aria-label={label} className="wq-tab-scroll">
         {tabs.map(tab => {
+          const TabIcon = projectPills ? PROJECT_STAGE_ICONS[tab.href] : undefined
           const active = selected?.href === tab.href
           const group = subGroups?.find(item => item.prefix === tab.href)
           const expanded = currentMenu?.href === tab.href
@@ -132,6 +142,7 @@ function TabRow({
                 aria-current={active ? 'page' : undefined}
                 title={tab.label}
               >
+                {TabIcon && <TabIcon size={17} strokeWidth={2} aria-hidden="true" />}
                 {tab.label}
               </Link>
             )
@@ -146,6 +157,7 @@ function TabRow({
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setOpened(null)}
               >
+                {TabIcon && <TabIcon size={17} strokeWidth={2} aria-hidden="true" />}
                 {tab.label}
               </Link>
               <button
@@ -202,7 +214,7 @@ export function ModuleTabs() {
 
   const Icon = active.icon
   return (
-    <div className="wq-module-navigation">
+    <div className={`wq-module-navigation ${active.id === 'projects' ? 'wq-projects-navigation' : ''}`}>
       <div className="wq-module-heading">
         <div className={`wq-module-heading-icon wq-tone-${active.tone}`} aria-hidden="true">
           <Icon size={21} strokeWidth={1.9} />
@@ -216,7 +228,7 @@ export function ModuleTabs() {
           <span>جميع التطبيقات</span>
         </Link>
       </div>
-      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} />
+      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} projectPills={active.id === 'projects'} />
     </div>
   )
 }
