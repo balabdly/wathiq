@@ -305,7 +305,7 @@ $$;
 create or replace function public.wathiq_reject_financial(
   p_entity text,p_id bigint,p_reason text
 ) returns boolean language plpgsql security definer
-set search_path=public,pg_temp as $
+set search_path=public,pg_temp as $$
 declare v_table text;
   v_amount_col text;
   v_tenant_text text;
@@ -356,13 +356,13 @@ begin
       jsonb_build_object('reason',left(trim(p_reason),1000)));
   return true;
 end;
-$;
+$$;
 
 -- UI optimization: fetch active authority once for the current signed-in actor.
 -- This is presentation ONLY; the approval RPC always verifies authorization again.
 create or replace function public.wathiq_my_finance_approval_authority()
 returns jsonb language plpgsql stable security definer
-set search_path=public,pg_temp as $
+set search_path=public,pg_temp as $$
 declare v_tenant uuid;
   v_actor bigint;
   v_owner boolean;
@@ -393,7 +393,7 @@ begin
     'مدير عام','مدير المالية','مدير مالي','المدير المالي'
   ),'delegations',v_delegations);
 end;
-$;
+$$;
 
 -- Explicitly remove PUBLIC execute on trusted mutators.
 revoke all on function public.wathiq_grant_finance_delegation(
