@@ -92,5 +92,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_hr_session_leave_guards.sql
           psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_internal_transfer_approvals.sql
           psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_financial_ledger_integrity.sql
+          psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_atomic_journal_posting.sql
           psql -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_08_finance_approval_activate.sql
           psql -v ON_ERROR_STOP=1 -f scripts/sql-tests/hr-finance-auth-regression.sql
