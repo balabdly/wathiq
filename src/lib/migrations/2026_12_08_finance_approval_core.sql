@@ -300,6 +300,64 @@ begin
 end;
 $$;
 
+-- Reject a finance submission atomically with a mandatory documented reason.
+-- Rejection returns the document to an editable draft; no payment is posted.
+create or replace function public.wathiq_reject_financial(
+  p_entity text,p_id bigint,p_reason text
+) returns boolean language plpgsql security definer
+set search_path=public,pg_temp as $
+declare v_table text;
+  v_amount_col text;
+  v_tenant_text text;
+  v_old_status text;
+  v_amount numeric;
+  v_actor bigint;
+begin
+  if nullif(trim(coalesce(p_reason,'')),'') is null then
+    raise exception 'Rejection reason is required';
+  end if;
+  case p_entity
+    when 'payroll_run' then v_table:='hr_payroll_runs';v_amount_col:='total_net';
+    when 'settlement' then v_table:='hr_settlements';v_amount_col:='net_settlement';
+    when 'leave_compensation' then v_table:='hr_leave_compensations';v_amount_col:='total_amount';
+    when 'purchase_order' then v_table:='finance_purchase_orders';v_amount_col:='total_amount';
+    when 'vendor_invoice' then v_table:='finance_vendor_invoices';v_amount_col:='total_amount';
+    when 'expense' then v_table:='finance_expenses';v_amount_col:='total_amount';
+    when 'treasury' then v_table:='finance_treasury';v_amount_col:='amount';
+    when 'journal' then v_table:='finance_journal_entries';v_amount_col:='total_debit';
+    when 'invoice' then v_table:='finance_invoices';v_amount_col:='total_amount';
+    else raise exception 'Unsupported financial approval type';
+  end case;
+  execute format('select tenant_id::text,status,%I from public.%I where id=$1 for update',
+    v_amount_col,v_table)
+    into v_tenant_text,v_old_status,v_amount using p_id;
+  if v_tenant_text is null then raise exception 'Document not found'; end if;
+  v_actor:=public.wathiq_current_employee_id(v_tenant_text::uuid);
+  if not public.wathiq_is_finance_approver(v_tenant_text::uuid,p_entity,coalesce(v_amount,0)) then
+    raise exception 'Rejection requires CFO, company director or scoped delegate';
+  end if;
+  if v_old_status <> 'بانتظار اعتماد المالية' then
+    raise exception 'Only submitted documents can be rejected';
+  end if;
+  if p_entity='payroll_run' then
+    update public.hr_payroll_runs
+      set status='مسودة',rejection_note=left(trim(p_reason),1000),
+       approved_by=null,approved_at=null
+      where id=p_id and tenant_id=v_tenant_text::uuid;
+  else
+    execute format('update public.%I set status=$1 where id=$2 and tenant_id::text=$3',
+      v_table) using 'مسودة',p_id,v_tenant_text;
+  end if;
+  insert into public.wathiq_finance_approval_audit(
+    tenant_id,entity_type,entity_id,action,before_status,after_status,
+    amount,actor_employee_id,actor_auth_user_id,request_source,details)
+    values(v_tenant_text::uuid,p_entity,p_id,'reject',v_old_status,'مسودة',
+      v_amount,v_actor,auth.uid(),'rpc',
+      jsonb_build_object('reason',left(trim(p_reason),1000)));
+  return true;
+end;
+$;
+
 -- UI optimization: fetch active authority once for the current signed-in actor.
 -- This is presentation ONLY; the approval RPC always verifies authorization again.
 create or replace function public.wathiq_my_finance_approval_authority()
@@ -342,11 +400,13 @@ revoke all on function public.wathiq_grant_finance_delegation(
   bigint,text,numeric,timestamptz,timestamptz,text) from public,anon;
 revoke all on function public.wathiq_revoke_finance_delegation(bigint) from public,anon;
 revoke all on function public.wathiq_approve_financial(text,bigint) from public,anon;
+revoke all on function public.wathiq_reject_financial(text,bigint,text) from public,anon;
 revoke all on function public.wathiq_finalize_termination(bigint) from public,anon;
 grant execute on function public.wathiq_grant_finance_delegation(
   bigint,text,numeric,timestamptz,timestamptz,text) to authenticated;
 grant execute on function public.wathiq_revoke_finance_delegation(bigint) to authenticated;
 grant execute on function public.wathiq_approve_financial(text,bigint) to authenticated;
+grant execute on function public.wathiq_reject_financial(text,bigint,text) to authenticated;
 grant execute on function public.wathiq_finalize_termination(bigint) to authenticated;
 revoke execute on function public.wathiq_my_finance_approval_authority() from public,anon;
 grant execute on function public.wathiq_my_finance_approval_authority() to authenticated;
