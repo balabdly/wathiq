@@ -56,6 +56,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="wq-shell">
+      <a className="wq-skip-link" href="#main-content">تجاوز القائمة إلى المحتوى</a>
       <div className="wq-sidebar-desktop"><Sidebar /></div>
 
       <button
@@ -83,7 +84,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </>
       )}
 
-      <main className="wq-main" id="main-content">
+      <main className="wq-main" id="main-content" tabIndex={-1}>
         <Topbar />
         <div className="wq-content">{children}</div>
       </main>
