@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import Link from 'next/link'
 import { loadDashboardStats, type DashboardStats } from '@/lib/dashboard-stats'
@@ -113,12 +113,18 @@ function AlertItem({ icon, title, sub, href }: { icon: string; title: string; su
 
 export default function DashboardPage() {
   const { currentUser, tenant, dashboardSections, setDashboardSections } = useStore()
-  const [stats, setStats] = useState<DashboardStats | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [snapshot, setSnapshot] = useState<{ tenantId: string; data: DashboardStats } | null>(null)
+  const [fetchState, setFetchState] = useState<'loading' | 'ready' | 'slow' | 'error'>('loading')
+  const [refreshSeq, setRefreshSeq] = useState(0)
   const [customizeOpen, setCustomizeOpen] = useState(false)
 
-  const perms: string[] = currentUser?.permissions || []
-  const tenantModules = (tenant as { modules?: Record<string, boolean> })?.modules || {}
+  // Never show statistics from a previously selected tenant.
+  const stats = snapshot && snapshot.tenantId === tenant?.id ? snapshot.data : null
+  const perms: string[] = useMemo(() => currentUser?.permissions || [], [currentUser?.permissions])
+  const tenantModules = useMemo(
+    () => (tenant as { modules?: Record<string, boolean> } | null)?.modules || {},
+    [tenant],
+  )
 
   const access = useMemo(() => ({
     projects:  perms.some(p => ['projects_view', 'projects_edit'].includes(p)) && tenantModules.projects !== false,
@@ -133,11 +139,11 @@ export default function DashboardPage() {
     reports:   perms.includes('reports'),
   }), [perms, tenantModules])
 
-  const show = (key: DashboardSectionKey) => canShowDashboardSection(access, dashboardSections, key)
+  const show = useCallback((key: DashboardSectionKey) => canShowDashboardSection(access, dashboardSections, key), [access, dashboardSections])
 
   const visibleSectionCount = useMemo(
     () => DASHBOARD_DEPARTMENT_SECTIONS.filter(s => show(s.key)).length,
-    [access, dashboardSections],
+    [show],
   )
 
   const visibleKpiCount = useMemo(() => {
@@ -150,39 +156,46 @@ export default function DashboardPage() {
       show('fleet') && access.fleet,
       show('finance') && access.finance,
     ].filter(Boolean).length
-  }, [access, dashboardSections])
+  }, [show, access])
 
   const visiblePanelCount = useMemo(() => [
     show('alerts'),
     show('deadlines') && access.projects,
     show('recentInvoices') && access.finance,
-  ].filter(Boolean).length, [access, dashboardSections])
+  ].filter(Boolean).length, [show, access])
 
 
   const sectionLayoutExpanded = isExpandedDashboardLayout(visibleSectionCount)
   const kpiLayoutExpanded = isExpandedDashboardLayout(visibleKpiCount)
 
+  // Navigation remains interactive while the independent statistics requests run.
+  // The timeout only changes the UI status; a late valid response still updates the cards.
   useEffect(() => {
-    if (!tenant?.id) return
+    const tenantId = tenant?.id
+    if (!tenantId) return
     let active = true
-    loadDashboardStats(tenant.id)
-      .then(result => { if (active) setStats(result) })
+    const slowTimer = window.setTimeout(() => {
+      if (active) setFetchState('slow')
+    }, 9000)
+    loadDashboardStats(tenantId)
+      .then(result => {
+        if (!active) return
+        setSnapshot({ tenantId, data: result })
+        setFetchState('ready')
+      })
       .catch(error => {
         console.error('[dashboard] Could not load statistics', error)
-        if (active) setStats(null)
+        if (active) setFetchState('error')
       })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [tenant?.id])
+      .finally(() => window.clearTimeout(slowTimer))
+    return () => {
+      active = false
+      window.clearTimeout(slowTimer)
+    }
+  }, [tenant?.id, refreshSeq])
 
   const greeting = new Date().getHours() < 12 ? 'صباح الخير' : new Date().getHours() < 17 ? 'مساء الخير' : 'مساء النور'
   const dateStr  = new Date().toLocaleDateString('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
-
-  if (loading) return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '300px' }}>
-      <div style={{ width: '36px', height: '36px', border: '3px solid var(--border)', borderTopColor: 'var(--primary)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-    </div>
-  )
 
   const netProfit    = (stats?.finance.monthRevenue || 0) - (stats?.finance.monthExpenses || 0)
   const profitMargin = stats?.finance.monthRevenue ? (netProfit / stats.finance.monthRevenue * 100) : 0
@@ -205,9 +218,11 @@ export default function DashboardPage() {
       {/* Welcome area: presentational only; all existing actions remain */}
       <div className="wq-home-hero">
         <div className="wq-home-brand" aria-hidden="true">و</div>
-        <div className="wq-home-company">{tenant?.name || 'نظام وثيق'}</div>
-        <h1>{greeting}، <strong>{currentUser?.name?.split(' ')[0] || 'مرحباً بك'}</strong></h1>
-        <p>{dateStr}</p>
+        <div className="wq-home-copy">
+          <div className="wq-home-company">{tenant?.name || 'نظام وثيق'}</div>
+          <h1>{greeting}، <strong>{currentUser?.name?.split(' ')[0] || 'مرحباً بك'}</strong></h1>
+          <p>{dateStr}</p>
+        </div>
         <div className="wq-home-actions">
           <button type="button" onClick={() => setCustomizeOpen(true)} className="wq-hero-button">
             <LayoutGrid size={16} />
@@ -230,37 +245,52 @@ export default function DashboardPage() {
         onChange={setDashboardSections}
       />
 
-      {show('quickLinks') && <ModuleLauncher sections={dashboardSections} />}
+      {/* Core navigation must never disappear because of saved dashboard preferences. */}
+      <ModuleLauncher sections={dashboardSections} />
 
-      {/* ملخص مالي */}
+      {!stats && (
+        <div className={fetchState === 'error' ? 'wq-data-status wq-data-status-error' : 'wq-data-status'} role="status">
+          <span>
+            {fetchState === 'error'
+              ? 'تعذر تحديث المؤشرات حاليًا. يمكنك متابعة العمل داخل جميع الأقسام.'
+              : fetchState === 'slow'
+              ? 'تأخر تحميل المؤشرات؛ جميع روابط الأقسام جاهزة للاستخدام.'
+              : 'جارٍ تحديث المؤشرات في الخلفية، ويمكنك البدء بالعمل مباشرة.'}
+          </span>
+          {(fetchState === 'error' || fetchState === 'slow') && (
+            <button type="button" onClick={() => {
+              setFetchState('loading')
+              setRefreshSeq(seq => seq + 1)
+            }}>إعادة المحاولة</button>
+          )}
+        </div>
+      )}
+
+      {/* Compact financial performance indicators; no decorative full-width banner. */}
       {show('financialSummary') && access.finance && stats && (
-        <div style={{
-          background: netProfit >= 0 ? 'linear-gradient(135deg, #0D2040, #1a56db)' : 'linear-gradient(135deg, #7f1d1d, #c81e1e)',
-          borderRadius: '14px', padding: '20px 24px',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px',
-        }}>
-          <div>
-            <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.6)', marginBottom: '6px', letterSpacing: '1px' }}>
-              {netProfit >= 0 ? '📈 صافي الربح — هذا الشهر' : '📉 صافي الخسارة — هذا الشهر'}
+        <section className="wq-finance-overview" aria-label="الملخص المالي">
+          <div className="wq-finance-heading">
+            <div>
+              <span className="wq-section-eyebrow">نظرة سريعة</span>
+              <h2>الأداء المالي لهذا الشهر</h2>
             </div>
-            <div style={{ fontSize: '2rem', fontWeight: 800, color: 'white' }}>
-              {fmt(Math.abs(netProfit))} <span style={{ fontSize: '1rem', fontWeight: 400 }}>ر.س</span>
-            </div>
+            <Link href="/finance" prefetch={false}>المالية والمحاسبة <ArrowLeft size={15} /></Link>
           </div>
-          <div style={{ display: 'flex', gap: '32px', flexWrap: 'wrap' }}>
+          <div className="wq-finance-grid">
             {[
-              { label: 'إيرادات الشهر', value: fmtK(stats.finance.monthRevenue) + ' ر.س' },
-              { label: 'مصروفات الشهر', value: fmtK(stats.finance.monthExpenses) + ' ر.س' },
-              { label: 'الرصيد النقدي', value: fmtK(stats.finance.cashBalance) + ' ر.س' },
-              { label: 'هامش الربح', value: fmtK(Math.abs(profitMargin)) + '%' },
+              { label: 'الإيرادات', value: fmt(stats.finance.monthRevenue), desc: 'إيرادات الشهر', tone: 'blue', href: '/finance/invoices' },
+              { label: 'المصروفات', value: fmt(stats.finance.monthExpenses), desc: 'مصروفات الشهر', tone: 'amber', href: '/finance/expenses' },
+              { label: netProfit >= 0 ? 'صافي الربح' : 'صافي الخسارة', value: fmt(Math.abs(netProfit)), desc: `هامش ${profitMargin.toFixed(1)}%`, tone: netProfit >= 0 ? 'green' : 'red', href: '/finance/dashboard' },
+              { label: 'الرصيد النقدي', value: fmt(stats.finance.cashBalance), desc: 'رصيد الحسابات', tone: 'slate', href: '/finance/treasury' },
             ].map(item => (
-              <div key={item.label} style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'white' }}>{item.value}</div>
-                <div style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.6)', marginTop: '3px' }}>{item.label}</div>
-              </div>
+              <Link className={`wq-finance-metric wq-finance-metric-${item.tone}`} href={item.href} prefetch={false} key={item.label}>
+                <span>{item.label}</span>
+                <strong dir="auto">{item.value} <small>ر.س</small></strong>
+                <small>{item.desc}</small>
+              </Link>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
       {/* KPIs سريعة */}
@@ -271,39 +301,39 @@ export default function DashboardPage() {
         </div>
         <div style={dashboardGridStyle(visibleKpiCount, 'kpi')}>
           {show('projects') && access.projects && (
-            <KpiCard label="المشاريع النشطة" value={stats?.projects.active || 0}
+            <KpiCard label="المشاريع النشطة" value={stats ? stats.projects.active : '—'}
               expanded={kpiLayoutExpanded}
-              sub={stats?.projects.delayed ? `⚠ ${stats.projects.delayed} متأخر` : '✅ كلها في الوقت'}
+              sub={!stats ? 'جارٍ التحديث' : stats.projects.delayed ? `⚠ ${stats.projects.delayed} متأخر` : '✅ كلها في الوقت'}
               subOk={!stats?.projects.delayed} icon={<FolderOpen style={{ width: '18px', height: '18px' }} />} color="blue" href="/projects/monitoring" />
           )}
           {show('qhse') && access.qhse && (
-            <KpiCard label="NCR معلقة" value={stats?.qhse.openNcr || 0}
+            <KpiCard label="NCR معلقة" value={stats ? stats.qhse.openNcr : '—'}
               expanded={kpiLayoutExpanded}
-              sub={stats?.qhse.openNcr ? 'تحتاج إجراء تصحيحي' : '✅ لا توجد ملاحظات'}
+              sub={!stats ? 'جارٍ التحديث' : stats.qhse.openNcr ? 'تحتاج إجراء تصحيحي' : '✅ لا توجد ملاحظات'}
               subOk={!stats?.qhse.openNcr} icon={<AlertTriangle style={{ width: '18px', height: '18px' }} />} color={stats?.qhse.openNcr ? 'red' : 'green'} href="/visits" />
           )}
           {show('inventory') && access.inventory && (
-            <KpiCard label="مواد منخفضة" value={stats?.inventory.lowStock || 0}
+            <KpiCard label="مواد منخفضة" value={stats ? stats.inventory.lowStock : '—'}
               expanded={kpiLayoutExpanded}
-              sub={stats?.inventory.lowStock ? 'تحت حد الأمان' : '✅ المخزون آمن'}
+              sub={!stats ? 'جارٍ التحديث' : stats.inventory.lowStock ? 'تحت حد الأمان' : '✅ المخزون آمن'}
               subOk={!stats?.inventory.lowStock} icon={<Package style={{ width: '18px', height: '18px' }} />} color={stats?.inventory.lowStock ? 'amber' : 'green'} href="/inventory/materials" />
           )}
           {show('hr') && access.hr && (
-            <KpiCard label="إجمالي الموظفين" value={stats?.hr.totalEmployees || 0}
+            <KpiCard label="إجمالي الموظفين" value={stats ? stats.hr.totalEmployees : '—'}
               expanded={kpiLayoutExpanded}
-              sub={stats?.hr.pendingLeaves ? `${stats.hr.pendingLeaves} طلب إجازة معلق` : '✅ لا طلبات معلقة'}
+              sub={!stats ? 'جارٍ التحديث' : stats.hr.pendingLeaves ? `${stats.hr.pendingLeaves} طلب إجازة معلق` : '✅ لا طلبات معلقة'}
               subOk={!stats?.hr.pendingLeaves} icon={<Users style={{ width: '18px', height: '18px' }} />} color="purple" href="/hr/dashboard" />
           )}
           {show('fleet') && access.fleet && (
-            <KpiCard label="أسطول متاح" value={`${stats?.fleet.available || 0}/${stats?.fleet.totalUnits || 0}`}
+            <KpiCard label="أسطول متاح" value={stats ? `${stats.fleet.available}/${stats.fleet.totalUnits}` : '—'}
               expanded={kpiLayoutExpanded}
-              sub={stats?.fleet.openWorkOrders ? `${stats.fleet.openWorkOrders} أمر عمل مفتوح` : '✅ لا صيانة معلقة'}
+              sub={!stats ? 'جارٍ التحديث' : stats.fleet.openWorkOrders ? `${stats.fleet.openWorkOrders} أمر عمل مفتوح` : '✅ لا صيانة معلقة'}
               subOk={!stats?.fleet.openWorkOrders} icon={<Truck style={{ width: '18px', height: '18px' }} />} color="teal" href="/fleet" />
           )}
           {show('finance') && access.finance && (
-            <KpiCard label="فواتير غير محصّلة" value={fmtK(stats?.finance.unpaidInvoices || 0) + ' ر.س'}
+            <KpiCard label="فواتير غير محصّلة" value={stats ? fmtK(stats.finance.unpaidInvoices) + ' ر.س' : '—'}
               expanded={kpiLayoutExpanded}
-              sub="فواتير عملاء معتمدة" subOk={!(stats?.finance.unpaidInvoices)}
+              sub={stats ? 'فواتير عملاء معتمدة' : 'جارٍ التحديث'} subOk={!(stats?.finance.unpaidInvoices)}
               icon={<TrendingUp style={{ width: '18px', height: '18px' }} />} color="green" href="/finance/invoices" />
           )}
         </div>
@@ -463,7 +493,7 @@ export default function DashboardPage() {
       )}
 
       {/* تنبيهات + مواعيد + فواتير */}
-      {(show('alerts') || show('deadlines') || show('recentInvoices')) && (
+      {stats && (show('alerts') || show('deadlines') || show('recentInvoices')) && (
       <div style={dashboardGridStyle(visiblePanelCount, 'panel')}>
         {show('alerts') && (
         <div className="card" style={{ overflow: 'hidden' }}>

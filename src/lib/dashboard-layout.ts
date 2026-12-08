@@ -15,7 +15,7 @@ export function dashboardGridColumns(count: number, kind: DashboardGridKind): st
       return 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))'
 
     case 'kpi':
-      if (count === 1) return 'minmax(0, 360px)'
+      if (count === 1) return 'minmax(0, min(100%, 440px))'
       if (count === 2) return 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))'
       if (count <= 4) return 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))'
       return 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))'
@@ -36,7 +36,8 @@ export function dashboardGridColumns(count: number, kind: DashboardGridKind): st
 }
 
 export function dashboardGridStyle(count: number, kind: DashboardGridKind): CSSProperties {
-  const singleCentered = count === 1 && (kind === 'section' || kind === 'kpi' || kind === 'panel')
+  // A single permitted KPI should start at the right edge in RTL, not float alone in the center.
+  const singleCentered = count === 1 && kind === 'panel'
   return {
     display: 'grid',
     gridTemplateColumns: dashboardGridColumns(count, kind),

@@ -58,7 +58,7 @@ export default function Topbar() {
   ]
   const results = pages.filter(page =>
     page.allowed && (!search.trim() || page.name.includes(search.trim()))
-  )
+  ).slice(0, 7)
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -113,7 +113,7 @@ export default function Topbar() {
             <div id="wq-navigation-search-results" className="wq-search-results">
               <div className="wq-search-caption">انتقل إلى</div>
               {results.length ? results.map(page => (
-                <Link href={page.href} key={page.href} onClick={() => setFocusedPath(null)}>
+                <Link href={page.href} prefetch={false} key={page.href} onClick={() => setFocusedPath(null)}>
                   <Search size={14} />
                   <span>{page.name}</span>
                   <ChevronLeft size={14} />
