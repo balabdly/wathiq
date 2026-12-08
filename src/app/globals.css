@@ -1636,3 +1636,203 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 @media (prefers-reduced-motion: reduce) {
   .wq-unified-tab-zone .wq-module-tab { transition: none; }
 }
+
+
+/* Full-width application workspace — the permanent sidebar is retired.
+   Source-level removal in dashboard/layout.tsx prevents hidden navigation
+   components from mounting or consuming CPU on mobile and desktop. */
+.wq-no-sidebar-shell .wq-main {
+  margin: 0;
+  margin-right: 0;
+  margin-inline: 0;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+.wq-no-sidebar-shell .wq-content {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 22px clamp(16px,2.2vw,42px) 48px;
+}
+.wq-no-sidebar-shell .wq-apps-only-home {
+  width: 100%;
+  max-width: none;
+}
+.wq-no-sidebar-shell .wq-launcher {
+  width: 100%;
+  max-width: none;
+}
+.wq-no-sidebar-shell .wq-app-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(10px,1.1vw,18px);
+}
+.wq-fullwidth-topbar {
+  padding-inline: clamp(16px,2.2vw,42px);
+  width: 100%;
+  gap: 14px;
+}
+.wq-fullwidth-topbar .wq-topbar-actions {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 11px;
+  justify-content: flex-end;
+}
+.wq-account-menu {
+  position: relative;
+  flex: 0 0 auto;
+  direction: rtl;
+}
+.wq-account-trigger {
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d8e4f3;
+  border-radius: 13px;
+  background: linear-gradient(135deg,#f0f6ff,#e3edff);
+  color: #2b67bb;
+  cursor: pointer;
+}
+.wq-account-trigger:hover,
+.wq-account-trigger[aria-expanded="true"] {
+  color: #1855af;
+  border-color: #a8c5ed;
+  background: #e3efff;
+}
+.wq-account-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  right: auto;
+  z-index: 80;
+  width: 232px;
+  max-width: calc(100vw - 24px);
+  padding: 9px;
+  background: #fff;
+  border: 1px solid #dae4f2;
+  border-radius: 15px;
+  box-shadow: 0 19px 46px rgba(27,49,83,.16);
+  text-align: right;
+}
+.wq-account-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 11px 12px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid #eaf0f7;
+}
+.wq-account-identity strong {
+  font-size: .83rem;
+  line-height: 1.5;
+  color: #1b314c;
+  overflow-wrap: anywhere;
+}
+.wq-account-identity small {
+  font-size: .72rem;
+  line-height: 1.4;
+  color: #77869b;
+}
+.wq-account-signout {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: #b6383c;
+  font-weight: 700;
+  font-size: .81rem;
+  padding: 11px;
+  cursor: pointer;
+}
+.wq-account-signout:hover,
+.wq-account-signout:focus-visible {
+  color: #9b242c;
+  background: #fff0f1;
+}
+.wq-account-signout:disabled {
+  opacity: .6;
+  cursor: progress;
+}
+.wq-account-error {
+  padding: 7px 10px;
+  color: #b6383c;
+  font-size: .7rem;
+  line-height: 1.5;
+}
+@media (max-width: 1480px) {
+  .wq-no-sidebar-shell .wq-app-grid {
+    grid-template-columns: repeat(6,minmax(0,1fr));
+  }
+}
+@media (max-width: 1200px) {
+  .wq-no-sidebar-shell .wq-app-grid {
+    grid-template-columns: repeat(5,minmax(0,1fr));
+  }
+}
+@media (max-width: 930px) {
+  .wq-no-sidebar-shell .wq-app-grid {
+    grid-template-columns: repeat(4,minmax(0,1fr));
+  }
+}
+@media (max-width: 768px) {
+  .wq-no-sidebar-shell .wq-content {
+    padding: 16px 12px 35px;
+  }
+  .wq-fullwidth-topbar {
+    min-height: 68px;
+    padding: 9px 12px;
+    gap: 8px;
+  }
+  .wq-fullwidth-topbar .wq-topbar-trail {
+    display: flex;
+    gap: 6px;
+    font-size: .74rem;
+  }
+  .wq-fullwidth-topbar .wq-topbar-trail > span {
+    display: none;
+  }
+  .wq-fullwidth-topbar .wq-topbar-trail > svg {
+    display: none;
+  }
+  .wq-fullwidth-topbar .wq-topbar-actions {
+    gap: 7px;
+  }
+  .wq-fullwidth-topbar .wq-global-search {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    padding-inline: 10px;
+  }
+  .wq-fullwidth-topbar .wq-apps-trigger {
+    padding: 8px;
+  }
+  .wq-no-sidebar-shell .wq-app-grid {
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  .wq-account-trigger {
+    width: 41px;
+    height: 41px;
+  }
+}
+@media (max-width: 520px) {
+  .wq-no-sidebar-shell .wq-app-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 10px;
+  }
+  .wq-fullwidth-topbar .wq-topbar-trail {
+    display: none;
+  }
+  .wq-fullwidth-topbar .wq-global-search input {
+    font-size: .75rem;
+  }
+}
+@media print {
+  .wq-account-menu { display: none !important; }
+  .wq-no-sidebar-shell .wq-content { max-width: none; }
+}
