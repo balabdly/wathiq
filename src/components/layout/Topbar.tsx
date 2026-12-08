@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { ChevronLeft, Home, Search, UserRound } from 'lucide-react'
@@ -54,9 +54,9 @@ export default function Topbar() {
     { name: 'التقارير', href: '/reports', allowed: has('reports') },
     { name: 'الإعدادات والصلاحيات', href: '/settings', allowed: isAdmin },
   ]
-  const results = useMemo(() => pages.filter(page =>
+  const results = pages.filter(page =>
     page.allowed && (!search.trim() || page.name.includes(search.trim()))
-  ), [search, currentUser, tenant])
+  )
 
   useEffect(() => {
     setSearch('')
