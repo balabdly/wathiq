@@ -44,20 +44,20 @@ const IC = {
 }
 
 const C = {
-  sidebarBg:     '#ffffff',
-  headerBg:      '#ffffff',
-  activeBg:      '#f0f0f0',
-  activeLight:   '#f0f0f0',
-  hoverBg:       '#f5f5f5',
-  groupOpenBg:   '#f5f5f5',
-  subBg:         '#f5f5f5',
-  textPrimary:   '#1a1a1a',
-  textSecondary: '#444444',
-  textMuted:     '#888888',
-  accent:        '#1a56db',
-  accentLight:   '#3b82f6',
-  border:        '#e8e8e8',
-  borderLight:   '#f0f0f0',
+  sidebarBg:     '#14253b',
+  headerBg:      '#14253b',
+  activeBg:      '#203c58',
+  activeLight:   '#244669',
+  hoverBg:       '#213852',
+  groupOpenBg:   '#1c344f',
+  subBg:         '#1c344f',
+  textPrimary:   '#f7faff',
+  textSecondary: '#c6d5e6',
+  textMuted:     '#92a6bd',
+  accent:        '#3579f6',
+  accentLight:   '#7ba8ff',
+  border:        'rgba(201, 222, 245, 0.12)',
+  borderLight:   '#20364f',
 }
 
 function Icon({ d, size = 16, color = "currentColor" }: {
@@ -300,6 +300,7 @@ export default function Sidebar() {
   return (
     <div className="sidebar" style={{
       background: C.sidebarBg,
+      color: C.textPrimary,
       borderLeft: '1px solid ' + C.border,
       display: 'flex', flexDirection: 'column', height: '100%',
     }}>
@@ -313,8 +314,9 @@ export default function Sidebar() {
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
           <div style={{
-            width: '38px', height: '38px', borderRadius: '10px', flexShrink: 0,
-            background: C.accent,
+            width: '42px', height: '42px', borderRadius: '13px', flexShrink: 0,
+            background: 'linear-gradient(145deg,#4087ff,#2358c7)',
+            color: '#ffffff',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
             <Icon d={IC.shield} size={20} />
@@ -332,7 +334,7 @@ export default function Sidebar() {
             value={activeBranch?.id || ''}
             onChange={e => { const b = branches.find(b => b.id === Number(e.target.value)); if (b) setActiveBranch(b) }}
             style={{
-              width: '100%', background: 'white', border: '1px solid ' + C.border,
+              width: '100%', background: C.borderLight, border: '1px solid ' + C.border,
               color: C.textPrimary, borderRadius: '8px', padding: '7px 10px', fontSize: '0.8rem', cursor: 'pointer',
             }}>
             {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
