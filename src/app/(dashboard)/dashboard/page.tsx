@@ -119,7 +119,7 @@ export default function DashboardPage() {
   const [customizeOpen, setCustomizeOpen] = useState(false)
 
   // Never show statistics from a previously selected tenant.
-  const stats = snapshot?.tenantId === tenant?.id ? snapshot.data : null
+  const stats = snapshot && snapshot.tenantId === tenant?.id ? snapshot.data : null
   const perms: string[] = useMemo(() => currentUser?.permissions || [], [currentUser?.permissions])
   const tenantModules = useMemo(
     () => (tenant as { modules?: Record<string, boolean> } | null)?.modules || {},
