@@ -300,10 +300,6 @@ export function ModuleTabs() {
           <strong>{active.label}</strong>
           <span>{active.description}</span>
         </div>
-        <Link href="/dashboard" prefetch={false} className="wq-back-to-apps">
-          <LayoutGrid size={16} aria-hidden="true" />
-          <span>جميع التطبيقات</span>
-        </Link>
       </div>
       <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} appId={active.id} appIcon={active.icon} />
     </div>
