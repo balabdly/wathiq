@@ -794,3 +794,34 @@ body { background: var(--bg); }
   .wq-main { margin: 0; width: 100%; }
   .wq-content { padding: 0; max-width: none; }
 }
+
+
+/* Branded login — authentication code remains unchanged */
+.login-page {
+  background:
+    radial-gradient(ellipse at 15% 20%, rgba(69,130,209,.30), transparent 39%),
+    radial-gradient(ellipse at 86% 86%, rgba(23,163,159,.17), transparent 38%),
+    linear-gradient(145deg, #11243e, #1b3b62 58%, #17324f);
+}
+.login-logo {
+  width: 69px;
+  height: 69px;
+  border-radius: 21px;
+  background: linear-gradient(145deg, rgba(112,169,248,.30), rgba(42,103,183,.30));
+  border: 1px solid rgba(255,255,255,.25);
+  box-shadow: 0 10px 28px rgba(0,0,0,.14);
+}
+.login-card {
+  border: 1px solid rgba(255,255,255,.76);
+  border-radius: 22px;
+  box-shadow: 0 28px 70px rgba(7,22,42,.26);
+}
+.login-card input:not([type="checkbox"]) {
+  border-color: #dfe7f0;
+  border-radius: 11px;
+  min-height: 44px;
+}
+.login-card .btn-primary { border-radius: 11px; }
+@media (max-width: 560px) {
+  .login-card { padding: 26px 21px; }
+}
