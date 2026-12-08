@@ -19,27 +19,43 @@ export type WathiqApp = {
   icon: LucideIcon
   tone: string
   permission: 'dashboard' | 'projects' | 'inventory' | 'qhse' | 'selfHr' | 'hr' |
-    'finance' | 'purchases' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings'
+    'finance' | 'purchases' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings' | 'teams'
   tabs: AppTab[]
   subGroups?: { prefix: string; label: string; tabs: AppTab[] }[]
 }
 
 export const WATHIQ_APPS: WathiqApp[] = [
   {
-    id: 'projects', label: 'إدارة المشاريع', description: 'المتابعة والتنفيذ', href: '/projects/monitoring',
+    id: 'projects', label: 'إدارة المشاريع', description: 'لوحة المشاريع ودورة حياتها', href: '/projects/monitoring',
     icon: FolderKanban, tone: 'blue', permission: 'projects',
     tabs: [
-      { label: 'لوحة المتابعة', href: '/projects/monitoring' },
-      { label: 'بدء المشروع', href: '/projects/initiation/projects' },
-      { label: 'التخطيط', href: '/projects/planning' },
-      { label: 'التنفيذ', href: '/projects/execution' },
-      { label: 'القياس', href: '/projects/measure' },
-      { label: 'الإغلاق', href: '/projects/close' },
-      { label: 'الفرق والمهام', href: '/projects/teams' },
-      { label: 'المخاطر', href: '/projects/risks' },
-      { label: 'الدروس المستفادة', href: '/projects/lessons' },
-      { label: 'العقود الإطارية', href: '/projects/framework' },
-      { label: 'المذكرات الميدانية', href: '/projects/field-memos' },
+      { label: 'لوحة المشاريع', href: '/projects/monitoring' },
+      { label: 'مرحلة البدء', href: '/projects/initiation/projects' },
+      { label: 'مرحلة التخطيط', href: '/projects/planning' },
+      { label: 'مرحلة التنفيذ', href: '/projects/execution' },
+      { label: 'مرحلة الإغلاق', href: '/projects/close' },
+    ],
+    subGroups: [
+      { prefix: '/projects/planning', label: 'مرحلة التخطيط', tabs: [
+        { label: 'مشاريع التخطيط', href: '/projects/planning' },
+        { label: 'مخاطر المشاريع', href: '/projects/risks' },
+        { label: 'العقود الإطارية', href: '/projects/framework' },
+      ] },
+      { prefix: '/projects/execution', label: 'مرحلة التنفيذ', tabs: [
+        { label: 'مشاريع التنفيذ', href: '/projects/execution' },
+        { label: 'المذكرات الميدانية', href: '/projects/field-memos' },
+      ] },
+      { prefix: '/projects/close', label: 'مرحلة الإغلاق', tabs: [
+        { label: 'مشاريع الإغلاق', href: '/projects/close' },
+        { label: 'الدروس المستفادة', href: '/projects/lessons' },
+      ] },
+    ],
+  },
+  {
+    id: 'teams', label: 'الفرق والمهام', description: 'فرق العمل والمهام وحمولة الفرق', href: '/projects/teams',
+    icon: UsersRound, tone: 'cyan', permission: 'teams',
+    tabs: [
+      { label: 'إدارة الفرق والمهام', href: '/projects/teams' },
     ],
   },
   {
@@ -217,17 +233,32 @@ export function routeIncludes(pathname: string, href: string): boolean {
 }
 
 export function getActiveWathiqApp(pathname: string): WathiqApp | undefined {
-  // Purchases is inside the finance URL tree, so prefer the most specific href.
-  return WATHIQ_APPS.filter(app => routeIncludes(pathname, app.href) ||
-    (app.id === 'projects' && routeIncludes(pathname, '/projects')) ||
-    (app.id === 'hr' && routeIncludes(pathname, '/hr')) ||
-    (app.id === 'finance' && routeIncludes(pathname, '/finance')))
-    .sort((a, b) => b.href.length - a.href.length)[0]
+  // Both the Projects and Teams apps use /projects/* routes.
+  // Compare the actual route match, not the landing URL's length.
+  const matches = WATHIQ_APPS.map(app => {
+    const prefix = routeIncludes(pathname, app.href) ? app.href :
+      app.id === 'teams' && routeIncludes(pathname, '/projects/tasks') ? '/projects/tasks' :
+      app.id === 'projects' && routeIncludes(pathname, '/projects') ? '/projects' :
+      app.id === 'hr' && routeIncludes(pathname, '/hr') ? '/hr' :
+      app.id === 'finance' && routeIncludes(pathname, '/finance') ? '/finance' : ''
+    return { app, specificity: prefix.length }
+  }).filter(item => item.specificity > 0)
+  matches.sort((a, b) => b.specificity - a.specificity)
+  return matches[0]?.app
 }
 
-export function getActiveTab(tabs: AppTab[], pathname: string): AppTab | undefined {
-  return tabs.filter(tab => routeIncludes(pathname, tab.href))
+export function getActiveTab(
+  tabs: AppTab[],
+  pathname: string,
+  subGroups?: WathiqApp['subGroups'],
+): AppTab | undefined {
+  const exact = tabs.filter(tab => routeIncludes(pathname, tab.href))
     .sort((a, b) => b.href.length - a.href.length)[0]
+  if (exact) return exact
+  const group = subGroups?.find(group =>
+    group.tabs.some(child => routeIncludes(pathname, child.href))
+  )
+  return tabs.find(tab => tab.href === group?.prefix)
 }
 
 export function getAllowedWathiqApps(
@@ -245,6 +276,7 @@ export function getAllowedWathiqApps(
   const allowed: Record<WathiqApp['permission'], boolean> = {
     dashboard: has('dashboard'),
     projects,
+    teams: projects,
     inventory: has('inventory') && enabled('inventory'),
     qhse,
     selfHr: has('hr_self') || hr,
