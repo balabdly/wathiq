@@ -109,7 +109,7 @@ begin
     from public.employees where id=v_actor and tenant_id=v_tenant and is_active=true;
 
   if tg_op='INSERT' or tg_op='DELETE' then
-    if not(v_owner or v_role='مدير عام') then
+    if not(v_owner or coalesce(v_role,'')='مدير عام') then
       raise exception 'Only company director can create or delete logins'
         using errcode='42501';
     end if;
@@ -136,7 +136,7 @@ begin
       or new.password is distinct from old.password
       or new.username is distinct from old.username
       or new.hr_employee_id is distinct from old.hr_employee_id;
-  if v_sensitive and not(v_owner or v_role='مدير عام') then
+  if v_sensitive and not(v_owner or coalesce(v_role,'')='مدير عام') then
     raise exception 'Only company director may change login privileges or credentials'
       using errcode='42501';
   end if;
@@ -169,7 +169,7 @@ begin
   if v_id is null then raise exception 'Unauthenticated payroll editor' using errcode='42501'; end if;
   select role,coalesce(is_tenant_owner,false) into v_role,v_owner
     from public.employees where id=v_id and tenant_id=v_tenant and is_active=true;
-  if not(v_owner or v_role in (
+  if not(v_owner or coalesce(v_role,'') in (
       'مدير عام','مدير المالية','مدير مالي','المدير المالي',
       'مدير الموارد البشرية','مدير HR'
   )) then
