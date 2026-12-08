@@ -2,7 +2,7 @@ name: Wathiq enterprise UI release checks
 
 on:
   push:
-    branches: [design/wathiq-professional-ui-20261208]
+    branches: [design/wathiq-professional-ui-20261208, design/dashboard-navigation-performance-20261208]
   pull_request:
     branches: [main]
 
@@ -36,7 +36,8 @@ jobs:
             "src/app/(dashboard)/loading.tsx" \
             "src/components/dashboard/ModuleLauncher.tsx" \
             "src/components/layout/Topbar.tsx" \
-            "src/components/layout/Sidebar.tsx"
+            "src/components/layout/Sidebar.tsx" \
+            "src/lib/dashboard-layout.ts"
       - name: Financial functional tests
         run: npm run test:financial
       - name: Production build verification
