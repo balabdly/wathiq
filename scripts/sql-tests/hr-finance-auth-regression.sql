@@ -6,6 +6,7 @@ values
  (2,'11111111-1111-1111-1111-111111111111','مدير الموارد البشرية',false,true,'["hr"]',11,'hr','ci-only'),
  (3,'11111111-1111-1111-1111-111111111111','موظف',false,true,'[]',20,'employee','ci-only'),
  (4,'11111111-1111-1111-1111-111111111111','مدير المالية',false,true,'["finance"]',12,'finance','ci-only'),
+ (5,'11111111-1111-1111-1111-111111111111',null,false,true,'[]',13,'null-role','ci-only'),
  (9,'99999999-9999-9999-9999-999999999999','مدير عام',true,true,'[]',90,'foreign','ci-only');
 insert into public.hr_employees(
  id,tenant_id,employee_id,direct_manager,department,basic_salary,
@@ -76,6 +77,27 @@ begin
  exception when sqlstate '42501' then blocked:=true;
  end;
  if not blocked then raise exception 'FAIL: HR edited payroll while awaiting Finance'; end if;
+end;
+$$;
+select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":3}}',false);
+
+-- SQL NULL is not 'authorized': ensure no three-valued-logic bypass.
+select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":5}}',false);
+do $$
+declare blocked boolean:=false;
+begin
+ begin
+   perform public.wathiq_grant_finance_delegation(
+      3,'purchase_order',500,now()-interval '1 minute',now()+interval '1 hour','invalid');
+ exception when others then blocked:=true;
+ end;
+ if not blocked then raise exception 'FAIL: NULL-role employee could delegate financial authority'; end if;
+ blocked:=false;
+ begin
+  update public.hr_payroll_runs set status='مسودة' where id=1;
+ exception when others then blocked:=true;
+ end;
+ if not blocked then raise exception 'FAIL: NULL-role employee can edit payroll'; end if;
 end;
 $$;
 select set_config('request.jwt.claims','{"app_metadata":{"tenant_id":"11111111-1111-1111-1111-111111111111","employee_id":3}}',false);
