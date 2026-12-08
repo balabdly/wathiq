@@ -87,7 +87,7 @@ begin
   select role, coalesce(is_tenant_owner,false)
     into v_role,v_owner from public.employees
     where id=v_actor and tenant_id=p_tenant and is_active=true;
-  if v_owner or v_role in ('مدير عام','مدير المالية','مدير مالي','المدير المالي') then
+  if v_owner or coalesce(v_role,'') in ('مدير عام','مدير المالية','مدير مالي','المدير المالي') then
     return true;
   end if;
   return exists(
@@ -121,7 +121,7 @@ begin
   if v_actor is null then raise exception 'Not authenticated'; end if;
   select coalesce(is_tenant_owner,false),role into v_owner,v_role
     from public.employees where id=v_actor and tenant_id=v_tenant and is_active=true;
-  if not(v_owner or v_role='مدير عام') then
+  if not(v_owner or coalesce(v_role,'')='مدير عام') then
     raise exception 'Only company director may delegate finance approval';
   end if;
   if p_delegate=v_actor or p_scope not in (
@@ -166,7 +166,7 @@ begin
   if v_actor is null then raise exception 'Not authenticated'; end if;
   select coalesce(is_tenant_owner,false),role into v_owner,v_role
     from public.employees where id=v_actor and tenant_id=v_tenant;
-  if not(v_owner or v_role='مدير عام') then raise exception 'Not authorized'; end if;
+  if not(v_owner or coalesce(v_role,'')='مدير عام') then raise exception 'Not authorized'; end if;
   update public.wathiq_finance_delegations
     set active=false,revoked_at=now()
     where id=p_id and tenant_id=v_tenant and active=true;
@@ -270,7 +270,7 @@ begin
   if v_actor is null then raise exception 'Not authenticated'; end if;
   select coalesce(is_tenant_owner,false),role into v_owner,v_role
   from public.employees where id=v_actor and tenant_id=v_tenant and is_active=true;
-  if not (v_owner or v_role='مدير عام') then
+  if not (v_owner or coalesce(v_role,'')='مدير عام') then
     raise exception 'Only the company director can finalize employment termination';
   end if;
   select * into v_record from public.hr_terminations
@@ -389,7 +389,7 @@ begin
       and exists(select 1 from public.employees e
         where e.id=d.granted_by_employee_id and e.tenant_id=v_tenant and e.is_active=true
           and (e.is_tenant_owner or e.role='مدير عام'));
-  return jsonb_build_object('director',v_owner or v_role in (
+  return jsonb_build_object('director',v_owner or coalesce(v_role,'') in (
     'مدير عام','مدير المالية','مدير مالي','المدير المالي'
   ),'delegations',v_delegations);
 end;
