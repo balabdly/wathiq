@@ -1,0 +1,12 @@
+.wq-om { display: grid; gap: 1rem; padding: 1rem 0; }
+.wq-om-header, .wq-om-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.wq-om-header { justify-content: space-between; }
+.wq-om h1 { font-size: 1.5rem; font-weight: 700; }
+.wq-om h2 { font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.wq-om-panel { display: grid; gap: .75rem; border: 1px solid var(--border, #cbd5e1); border-radius: .75rem; padding: 1rem; }
+.wq-om-fields { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.wq-om label, .wq-om dt { display: grid; gap: .25rem; font-weight: 600; }
+.wq-om dd { margin: .25rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.wq-om-input { padding: .5rem; border: 1px solid var(--border, #94a3b8); border-radius: .35rem; background: var(--surface, Canvas); color: inherit; width: 100%; }
+.wq-om-search { max-width: 25rem; }
+.wq-om-error { color: var(--danger, #b91c1c); }

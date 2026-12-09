@@ -13,6 +13,7 @@ const PAGE_PERMISSIONS: Record<string, string[]> = {
   '/finance':              ['finance'],
   '/reports':              ['reports'],
   '/pmo':                  ['pmo'],
+  '/operations':           ['operations_view', 'operations_edit', 'finance'],
   '/projects':             ['projects_view', 'projects_edit'],
   '/settings/permissions': ['مدير عام'],
 }

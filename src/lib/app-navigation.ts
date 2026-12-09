@@ -1,7 +1,7 @@
 import {
   BarChart3, Boxes, ClipboardCheck, FolderKanban, Landmark,
   PackageCheck, Settings2, ShieldCheck, Truck, UserRound,
-  UsersRound, type LucideIcon,
+  UsersRound, Wrench, type LucideIcon,
 } from 'lucide-react'
 
 /**
@@ -19,7 +19,7 @@ export type WathiqApp = {
   icon: LucideIcon
   tone: string
   permission: 'dashboard' | 'projects' | 'inventory' | 'qhse' | 'selfHr' | 'hr' |
-    'finance' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings' | 'teams'
+    'finance' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings' | 'teams' | 'operations'
   tabs: AppTab[]
   subGroups?: { prefix: string; label: string; tabs: AppTab[] }[]
 }
@@ -49,6 +49,17 @@ export const WATHIQ_APPS: WathiqApp[] = [
         { label: 'مشاريع الإغلاق', href: '/projects/close' },
         { label: 'الدروس المستفادة', href: '/projects/lessons' },
       ] },
+    ],
+  },
+  {
+    id: 'operations', label: 'العمليات والصيانة', description: 'تكليفات صيانة أصول العميل ومتابعتها', href: '/operations',
+    icon: Wrench, tone: 'blue', permission: 'operations',
+    tabs: [
+      { label: 'أوامر العمل', href: '/operations' },
+      { label: 'التخطيط', href: '/operations/planning' },
+      { label: 'التنفيذ', href: '/operations/execution' },
+      { label: 'الاستلام والإغلاق', href: '/operations/close' },
+      { label: 'المستخلصات والمتابعة', href: '/operations/claims' },
     ],
   },
   {
@@ -273,6 +284,7 @@ export function getAllowedWathiqApps(
   const allowed: Record<WathiqApp['permission'], boolean> = {
     dashboard: has('dashboard'),
     projects,
+    operations: user?.role === 'مدير عام' || ['operations_view', 'operations_edit', 'finance'].some(has),
     teams: projects,
     inventory: has('inventory') && enabled('inventory'),
     qhse,

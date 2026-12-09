@@ -4,6 +4,7 @@ export type PermissionGroup = { label: string; color: string; perms: PermissionI
 export const PERMISSION_GROUPS: PermissionGroup[] = [
   { label: 'عام', color: '#6b7280', perms: [{ id: 'dashboard', label: 'لوحة التحكم', icon: '📊' }] },
   { label: 'المشاريع', color: '#1a56db', perms: [{ id: 'projects_view', label: 'عرض المشاريع', icon: '👁️' }, { id: 'projects_edit', label: 'تعديل المشاريع', icon: '✏️' }, { id: 'pmo', label: 'إدارة PMO', icon: '📋' }] },
+  { label: 'العمليات والصيانة', color: '#1a56db', perms: [{ id: 'operations_view', label: 'عرض أوامر العمل', icon: '👁️' }, { id: 'operations_edit', label: 'إدارة أوامر العمل والمسارات', icon: '✏️' }] },
   { label: 'الزيارات', color: '#0ea77b', perms: [{ id: 'visits', label: 'كل الزيارات', icon: '🔎' }, { id: 'visits_quality', label: 'زيارات الجودة', icon: '✅' }, { id: 'visits_safety', label: 'زيارات السلامة', icon: '🦺' }, { id: 'visits_electrical', label: 'زيارات كهربائية', icon: '⚡' }, { id: 'visits_field', label: 'زيارات ميدانية', icon: '🏗️' }] },
   { label: 'QHSE', color: '#e6820a', perms: [{ id: 'qhse', label: 'QHSE', icon: '🛡️' }] },
   { label: 'المخزون والمشتريات', color: '#7c3aed', perms: [{ id: 'inventory', label: 'المخزون', icon: '📦' }, { id: 'purchases', label: 'المشتريات', icon: '🛒' }] },
