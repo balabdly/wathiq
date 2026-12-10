@@ -32,6 +32,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Financial calculation functional tests
         run: npm run test:financial
+      - name: Document scanner decision unit tests
+        run: node scripts/scan-document-originals.mjs --self-test
       - name: ESLint regression gate (existing debt allowed)
         if: github.event_name == 'pull_request'
         env:
