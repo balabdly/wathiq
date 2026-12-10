@@ -7,6 +7,8 @@ on:
       - '.github/workflows/document-scanner-integration.yml'
       - 'src/lib/migrations/*document*'
       - 'scripts/sql-tests/document-local-fixture.sql'
+      - 'scripts/run-document-scanner.sh'
+      - 'Dockerfile.scanner'
 permissions:
   contents: read
 concurrency:
@@ -34,6 +36,10 @@ jobs:
           clamscan --version
       - name: Test actual engine without customer data or credentials
         run: node scripts/scan-document-originals.mjs --integration-test
+      - name: Verify deployable scanner container
+        run: |
+          docker build -f Dockerfile.scanner -t wathiq-scanner-test .
+          docker run --rm -v /var/lib/clamav:/var/lib/clamav:ro wathiq-scanner-test node scripts/scan-document-originals.mjs --integration-test
       - uses: supabase/setup-cli@v3
         with:
           version: 2.84.2
