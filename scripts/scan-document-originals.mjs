@@ -79,6 +79,10 @@ async function main(){
   const key=process.env.WATHIQ_SCANNER_SERVICE_ROLE_KEY
   if(!ref||!url||!key||new URL(url).origin!=='https://'+ref+'.supabase.co')throw new Error('Scanner environment missing or project binding mismatch')
   const db=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}})
+  return scanQueue(db)
+}
+
+async function scanQueue(db){
   const {data,error}=await db.from('document_attachments').select('id,object_path,expected_bytes,content_type').eq('scan_status','pending').order('created_at').limit(10)
   if(error)throw new Error('Unable to read scan queue')
   const counts={clean:0,rejected:0,pending:0}
@@ -94,6 +98,7 @@ async function main(){
     }catch{counts.pending++}
   }
   console.log('Scanner batch:',JSON.stringify(counts))
+  return counts
 }
 async function integrationTest(){
   // Standard EICAR harmless antivirus test marker; never uploaded to Supabase.
@@ -103,7 +108,77 @@ async function integrationTest(){
   assert.equal(await scan(marker),'rejected','Real ClamAV must reject the EICAR test marker')
   console.log('Real ClamAV clean and EICAR rejection tests passed.')
 }
+async function storageIntegrationTest(){
+  // Only a fresh loopback Supabase stack and synthetic users/files are allowed.
+  const url=process.env.API_URL
+  const anon=process.env.ANON_KEY
+  const service=process.env.SERVICE_ROLE_KEY
+  if(!url||!anon||!service||!['127.0.0.1','localhost'].includes(new URL(url).hostname))throw new Error('Storage integration requires disposable local Supabase')
+  const opts={auth:{persistSession:false,autoRefreshToken:false}}
+  const db=createClient(url,service,opts)
+  const A='10000000-0000-4000-8000-000000000001'
+  const B='10000000-0000-4000-8000-000000000002'
+  const ok=(result,label)=>{if(result.error)throw new Error(label+': '+result.error.message);return result.data}
+  const deny=(result,label)=>assert.ok(result.error,label)
+  async function user(id,tenant){
+    const email='fixture-'+id+'@example.test'
+    const password='local-fixture-only-'+id+'-X8!'
+    ok(await db.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{employee_id:id,tenant_id:tenant}}),'create local auth fixture')
+    const client=createClient(url,anon,opts)
+    ok(await client.auth.signInWithPassword({email,password}),'authenticate local fixture')
+    return client
+  }
+  const author=await user(101,A), approver=await user(102,A), outsider=await user(103,B), viewer=await user(104,A)
+  const create=async(kind,subject)=>ok(await author.rpc('wathiq_document_create',{
+    p_tenant:A,p_request:crypto.randomUUID(),p_kind:kind,p_subject:subject,p_channel:'letter',
+    p_counterparty:null,p_external_reference:null,p_date:'2026-12-10',p_expires:null,p_reply_due:null,p_confidentiality:'restricted'
+  }),'create synthetic record')
+  const rid=await create('outgoing','Synthetic outgoing original')
+  ok(await author.rpc('wathiq_document_link_project',{p_tenant:A,p_record:rid,p_project:201,p_link:true}),'link own project')
+  deny(await author.rpc('wathiq_document_link_project',{p_tenant:A,p_record:rid,p_project:202,p_link:true}),'cross-tenant project must fail')
+  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=','base64')
+  const reserve=async(id,buf,name,type)=>ok(await author.rpc('wathiq_document_reserve_attachment',{
+    p_tenant:A,p_record:id,p_name:name,p_mime:type,p_bytes:buf.length
+  }),'reserve original')
+  const path=await reserve(rid,bytes,'fixture.png','image/png')
+  const storage=c=>c.storage.from('document-originals')
+  deny(await storage(outsider).upload(path,bytes,{contentType:'image/png',upsert:false}),'foreign upload must fail')
+  ok(await storage(author).upload(path,bytes,{contentType:'image/png',upsert:false}),'upload synthetic original')
+  deny(await storage(author).download(path),'pending original must be unreadable')
+  deny(await author.rpc('wathiq_document_transition',{p_tenant:A,p_record:rid,p_action:'submitted'}),'submission before scan must fail')
+  const pending=ok(await author.from('document_attachments').select('id').eq('object_path',path).single(),'read metadata')
+  deny(await author.rpc('wathiq_document_scan_result',{p_id:pending.id,p_clean:true,p_sha256:'a'.repeat(64)}),'client cannot issue verdict')
+  const other=await create('incoming','Synthetic incorrect MIME')
+  const invalid=Buffer.from('This is harmless text, not a PDF.')
+  const badPath=await reserve(other,invalid,'fixture.pdf','application/pdf')
+  ok(await storage(author).upload(badPath,invalid,{contentType:'application/pdf',upsert:false}),'upload harmless invalid-type fixture')
+  const counts=await scanQueue(db)
+  assert.deepEqual(counts,{clean:1,rejected:1,pending:0})
+  const original=ok(await author.from('document_attachments').select('scan_status,verified_sha256').eq('id',pending.id).single(),'verify verdict')
+  assert.equal(original.scan_status,'clean')
+  assert.equal(original.verified_sha256,createHash('sha256').update(bytes).digest('hex'))
+  const downloaded=ok(await storage(author).download(path),'download scanned original')
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),bytes)
+  deny(await storage(outsider).download(path),'foreign download must fail')
+  deny(await storage(viewer).download(path),'restricted download must fail')
+  deny(await storage(author).download(badPath),'rejected download must fail')
+  deny(await storage(author).upload(path,bytes,{contentType:'image/png',upsert:true}),'original overwrite must fail')
+  ok(await author.rpc('wathiq_document_transition',{p_tenant:A,p_record:rid,p_action:'submitted'}),'submit verified original')
+  deny(await author.rpc('wathiq_document_transition',{p_tenant:A,p_record:rid,p_action:'approved'}),'self approval must fail')
+  ok(await approver.rpc('wathiq_document_transition',{p_tenant:A,p_record:rid,p_action:'approved'}),'approve distinct user')
+  ok(await approver.rpc('wathiq_document_transition',{p_tenant:A,p_record:rid,p_action:'numbered'}),'allocate number')
+  const row=ok(await author.from('document_records').select('workflow_status,internal_reference,approved_by').eq('id',rid).single(),'verify final state')
+  assert.equal(row.workflow_status,'numbered')
+  assert.match(row.internal_reference,/^OUT-/)
+  assert.equal(Number(row.approved_by),102)
+  const events=ok(await author.from('document_record_events').select('action').eq('record_id',rid),'verify audit')
+  for(const action of ['created','project_linked','submitted','approved','numbered'])assert.ok(events.some(e=>e.action===action),'missing audit '+action)
+  const hidden=ok(await outsider.from('document_records').select('id').eq('id',rid),'check tenant isolation')
+  assert.equal(hidden.length,0)
+  console.log('PASS: actual Storage upload, quarantine, ClamAV scan, SHA-256, original download, rejected file denial, cross-tenant and role checks, approval, numbering, audit.')
+}
 if(process.argv[2]==='--self-test')await selfTest()
 else if(process.argv[2]==='--integration-test')await integrationTest()
+else if(process.argv[2]==='--storage-integration-test')await storageIntegrationTest()
 else if(process.argv[2]==='--run-once')await main()
-else throw new Error('Use --self-test, --integration-test or --run-once')
+else throw new Error('Use --self-test, --integration-test, --storage-integration-test or --run-once')
