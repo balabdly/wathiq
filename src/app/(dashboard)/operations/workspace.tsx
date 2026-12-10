@@ -25,7 +25,7 @@ type Order = {
 }
 type Option = { id: number; label: string }
 type Classification = Option & { kind: 'department' | 'work_type'; region: string; work_type: string | null }
-type Data = { tenant: string; orders: Order[]; workflow: Workflow | null; access: string | null; finance: boolean; projects: Option[]; contracts: Option[]; classifications: Classification[]; admin: boolean }
+type Data = { tenant: string; orders: Order[]; workflow: Workflow | null; access: string | null; finance: boolean; projects: Option[]; contracts: Option[]; classifications: Classification[]; admin: boolean; batchReady: boolean }
 type Action = { key: string; label: string; text?: string; amount?: string; date?: boolean }
 
 const titles: Record<Stage, string> = {
@@ -50,38 +50,38 @@ const stageStatuses: Partial<Record<Stage, string[]>> = {
 const money = new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR' })
 const input = 'wq-om-input'
 
-function actions(order: Order, stage: Stage, edit: boolean, finance: boolean, actor: number, direct: boolean): Action[] {
+function actions(order: Order, stage: Stage, edit: boolean, finance: boolean, actor: number, direct: boolean, batchReady: boolean): Action[] {
   const result: Action[] = []
   const status = order.execution_status
   if (status === 'cancelled') return result
   if (edit) {
-    if (stage === 'orders' && order.claim_status === 'none' && order.billing_status === 'unbilled' && !order.operations_costs.length) {
+    if (batchReady && stage === 'orders' && order.claim_status === 'none' && order.billing_status === 'unbilled' && !order.operations_costs.length) {
       if (status === 'assigned' && !order.official_number && !order.purchase_order_number)
         result.push({ key: 'delete_order', label: 'حذف التكليف غير المنفذ' })
       result.push({ key: 'cancel_order', label: 'إلغاء التكليف', text: 'سبب الإلغاء' })
     }
-    if (stage === 'orders' && order.work_type === 'inspection' && !['closed', 'cancelled'].includes(status))
+    if (batchReady && stage === 'orders' && order.work_type === 'inspection' && !['closed', 'cancelled'].includes(status))
       result.push({ key: 'close_inspection', label: 'إقفال تكليف الفحص' })
-    if (stage === 'orders' && ['assigned', 'planned'].includes(status) && order.claim_status === 'none')
+    if (batchReady && stage === 'orders' && ['assigned', 'planned'].includes(status) && order.claim_status === 'none')
       result.push({ key: 'edit_order', label: 'تعديل بيانات التكليف' })
     if (stage === 'orders' && !order.official_number)
       result.push({ key: 'official', label: 'تسجيل الأمر الرسمي', text: 'رقم أمر العمل الرسمي' })
     if (stage === 'orders' && ['none', 'returned'].includes(order.claim_status))
       result.push({ key: 'links', label: 'ربط المشروع والعقد' })
-    if (stage === 'planning' && order.work_type !== 'inspection')
+    if (stage === 'planning' && (!batchReady || order.work_type !== 'inspection'))
       result.push({ key: 'plan', label: 'حفظ الخطة', text: 'الموارد المطلوبة والتصاريح وملاحظات التخطيط', date: true })
-    if (stage === 'execution' && order.work_type !== 'inspection') {
+    if (stage === 'execution' && (!batchReady || order.work_type !== 'inspection')) {
       if (status === 'planned' || (status === 'assigned' && direct)) result.push({ key: 'start', label: 'بدء التنفيذ' })
       if (status === 'executing') result.push({ key: 'complete', label: 'تسجيل الإنجاز', text: 'الأعمال والكميات المنفذة' })
     }
-    if (stage === 'close' && order.work_type !== 'inspection') {
+    if (stage === 'close' && (!batchReady || order.work_type !== 'inspection')) {
       if (status === 'completed') result.push({ key: 'accept', label: 'تسجيل الاستلام', text: 'مرجع محضر الاستلام أو شهادة الإنجاز' })
       if (status === 'accepted') result.push({ key: 'close', label: 'الإغلاق الفني', text: 'ملاحظات الإغلاق' })
     }
     if (stage === 'claims' && ['accepted', 'closed'].includes(status) && ['none', 'returned'].includes(order.claim_status))
       result.push({ key: 'submit', label: 'رفع المستخلص', amount: 'قيمة المستخلص قبل الضريبة (ريال)' })
   }
-  if ((edit && stage === 'orders' || finance && stage === 'claims') && order.billing_status === 'unbilled')
+  if (batchReady && (edit && stage === 'orders' || finance && stage === 'claims') && order.billing_status === 'unbilled')
     result.push({ key: 'purchase_order', label: 'تسجيل رقم أمر الشراء' })
   if (finance && stage === 'claims') {
     result.push({ key: 'cost', label: 'ربط مصروف معتمد', text: 'رقم المصروف المعتمد في المالية' })
@@ -155,12 +155,12 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
     if (toDate) query.lte('created_at', toDate + 'T23:59:59.999999+03:00')
     const statuses = stageStatuses[stage]
     if (statuses) query.in('execution_status', statuses)
-    if (stage === 'planning' || stage === 'execution') query.neq('work_type', 'inspection')
+
     if (search.trim()) {
       const term = search.replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ').trim()
       if (term) query.or(['internal_ref', 'title', 'official_number', 'client_asset'].map(key => key + '.ilike.%' + term + '%').join(','))
     }
-    const [orders, workflow, access, finance, projects, classifications, admin, contracts] = await Promise.all([
+    const [orders, workflow, access, finance, projects, classifications, admin, readiness, contracts] = await Promise.all([
       query,
       supabase.from('operations_workflows').select('*').eq('tenant_id', tenant).maybeSingle(),
       supabase.rpc('wathiq_operations_access', { p_tenant: tenant }),
@@ -168,16 +168,18 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
       supabase.from('projects').select('id,name').eq('tenant_id', tenant).order('id', { ascending: false }).limit(100),
       supabase.from('operations_classifications').select('id,kind,label,region,work_type').eq('tenant_id', tenant).order('label'),
       supabase.rpc('wathiq_operations_classification_admin', { p_tenant: tenant }),
+      supabase.from('operations_teams').select('id').eq('tenant_id', tenant).limit(1),
       supabase.from('framework_contracts').select('id,contract_no,name').eq('tenant_id', tenant).order('contract_no').limit(100),
     ])
     if (signal?.aborted) return
-    if (orders.error || workflow.error || access.error || finance.error || classifications.error || admin.error) {
+    if (orders.error || workflow.error || access.error || finance.error) {
       setData(null)
       setError('تعذر تحميل العمليات والصيانة. تحقق من صلاحية الجلسة وتفعيل قاعدة البيانات لهذا الإصدار.')
     } else {
       setError('')
       setData({
-        tenant, orders: orders.data, classifications: classifications.data, admin: admin.data === true, workflow: workflow.data, access: access.data, finance: finance.data === true,
+        tenant, orders: orders.data, classifications: classifications.data ?? [], admin: admin.data === true,
+        batchReady: !classifications.error && !admin.error && !readiness.error, workflow: workflow.data, access: access.data, finance: finance.data === true,
         projects: (projects.data ?? []).map(project => ({ id: project.id, label: project.name || String(project.id) })),
         contracts: (contracts.data ?? []).map(contract => ({ id: contract.id, label: contract.contract_no + ' — ' + contract.name })),
       })
@@ -318,6 +320,7 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
     }
   }
 
+  const batchReady = current?.batchReady === true
   const edit = current?.access === 'edit'
   const workflow = current?.workflow
   const types = current?.classifications.filter(item => item.kind === 'work_type') ?? []
@@ -334,11 +337,11 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
           <button type="button" className="btn btn-primary" onClick={() => { setSelection(null); setDepartment(''); setWorkChoice('corrective'); setNewClassification(null); setForm('create') }}>تكليف جديد</button>
           <button type="button" className="btn btn-secondary" onClick={() => { setSelection(null); setForm('configure') }}>تخصيص المسار</button>
         </div>}
-        {current?.access && stage === 'claims' && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void exportReceivables()}>تصدير متابعة المستحقات</button>}
+        {batchReady && current?.access && stage === 'claims' && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void exportReceivables()}>تصدير متابعة المستحقات</button>}
         {current?.finance && stage === 'claims' &&
           <Link className="btn btn-secondary" href="/finance/invoices/list">فواتير المبيعات</Link>}
       </header>
-      {stage === 'orders' && current?.access && <OperationsTeams key={current.tenant} tenant={current.tenant} edit={edit} />}
+      {batchReady && stage === 'orders' && current?.access && <OperationsTeams key={current.tenant} tenant={current.tenant} edit={edit} />}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="wq-om-error">{error}</p>}
       {(form || selection) && editOrFinance(current) && (
@@ -353,14 +356,14 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
                 {Object.entries(workTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 {types.map(item => <option key={item.id} value={'custom:' + item.id}>{classificationLabel(item)}</option>)}
               </select></label>
-              {current?.admin && <button type="button" className="btn btn-secondary" onClick={() => setNewClassification('work_type')}>+ إضافة نوع عمل</button>}
-              <label>القسم التابع له العمل (اختياري)
+              {batchReady && current?.admin && <button type="button" className="btn btn-secondary" onClick={() => setNewClassification('work_type')}>+ إضافة نوع عمل</button>}
+              {batchReady && <><label>القسم التابع له العمل (اختياري)
                 <select className={input} value={department} onChange={event => setDepartment(event.target.value)}>
                   <option value="">بدون قسم</option>
                   {departments.map(item => <option key={item.id} value={item.id}>{classificationLabel(item)}</option>)}
                 </select>
               </label>
-              <button type="button" className="btn btn-secondary" onClick={() => setNewClassification('department')}>+ إضافة قسم</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setNewClassification('department')}>+ إضافة قسم</button></>}
             </>}
             {form === 'create' && <>
               <label>مصدر التكليف<select className={input} name="source" value={verbal ? 'verbal' : 'written'} onChange={e => setVerbal(e.target.value === 'verbal')}>
@@ -380,7 +383,7 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
               <label>اسم مرحلة الاستلام والإغلاق<input className={input} name="acceptance" required maxLength={80} defaultValue={workflow?.acceptance_label || titles.close} /></label>
               <label><span><input name="direct" type="checkbox" defaultChecked={workflow?.allow_direct_execution} /> السماح بالبدء المباشر بعد تسجيل التكليف</span></label>
             </>}
-            {(form === 'create' || selection?.action.key === 'purchase_order') && <label>رقم أمر الشراء (اختياري)
+            {batchReady && (form === 'create' || selection?.action.key === 'purchase_order') && <label>رقم أمر الشراء (اختياري)
               <input className={input} name="purchase_order" maxLength={200} defaultValue={selection?.order.purchase_order_number ?? ''} />
             </label>}
             {selection?.action.date && <label>تاريخ التنفيذ المخطط<input className={input} type="date" name="date" required defaultValue={selection.order.scheduled_for ?? ''} /></label>}
@@ -413,10 +416,10 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
           <option value="">جميع العقود</option>
           {current?.contracts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>
-        <label>القسم<select className={input} value={departmentFilter} onChange={event => { setPage(0); setDepartmentFilter(event.target.value) }}>
+        {batchReady && <label>القسم<select className={input} value={departmentFilter} onChange={event => { setPage(0); setDepartmentFilter(event.target.value) }}>
           <option value="">جميع الأقسام</option>
           {departments.map(item => <option key={item.id} value={item.id}>{classificationLabel(item)}</option>)}
-        </select></label>
+        </select></label>}
         <label>حالة التنفيذ<select className={input} value={statusFilter} onChange={event => { setPage(0); setStatusFilter(event.target.value) }}>
           <option value="">جميع الحالات</option>
           {['assigned', 'planned', 'executing', 'completed', 'accepted', 'closed', 'cancelled'].map(status =>
@@ -450,7 +453,7 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
                 <div><dt>نوع العمل</dt><dd>{types.find(item => item.id === order.classification_id)?.label ?? workTypes[order.work_type as keyof typeof workTypes]}</dd></div>
                 <div><dt>حالة التنفيذ</dt><dd>{labels[order.execution_status]}</dd></div>
                 <div><dt>الأمر الرسمي</dt><dd>{order.official_number || 'بانتظار الإصدار'}</dd></div>
-                <div><dt>رقم أمر الشراء</dt><dd>{order.purchase_order_number || '—'}</dd></div>
+                {batchReady && <div><dt>رقم أمر الشراء</dt><dd>{order.purchase_order_number || '—'}</dd></div>}
                 <div><dt>نوع الإنفاق</dt><dd>{order.cost_type}</dd></div>
                 <div><dt>الميزانية</dt><dd>{labels[order.budget_status]}</dd></div>
                 {stage === 'orders' && <>
@@ -473,18 +476,18 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
                   {order.financial_note && <div><dt>ملاحظات المالية</dt><dd>{order.financial_note}</dd></div>}
                 </>}
               </dl>
-              {order.work_type !== 'inspection' && ['orders', 'claims'].includes(stage) && order.execution_status !== 'cancelled' &&
+              {batchReady && order.work_type !== 'inspection' && ['orders', 'claims'].includes(stage) && order.execution_status !== 'cancelled' &&
                 <TeamPeriod key={order.id + ':' + order.team_id} tenant={current.tenant} orderId={order.id}
                   edit={edit && stage === 'orders' && order.claim_status === 'none'}
                   finance={current.finance} teamId={order.team_id} periodStart={order.period_start}
                   periodEnd={order.period_end} onChange={load} />}
-              {order.work_type !== 'inspection' && ['planning', 'execution', 'claims'].includes(stage) &&
+              {batchReady && order.work_type !== 'inspection' && ['planning', 'execution', 'claims'].includes(stage) &&
                 <OperationsScope key={order.id + ':' + order.contract_id} tenant={current.tenant} orderId={order.id}
                   contractId={order.contract_id} edit={edit && stage !== 'claims' && ['none', 'returned'].includes(order.claim_status)}
                   finance={current.finance && stage === 'claims' && ['none', 'returned'].includes(order.claim_status)} actor={actor} />}
-              {stage === 'orders' && <OperationsAttachments key={order.id} orderId={order.id}
+              {batchReady && stage === 'orders' && <OperationsAttachments key={order.id} orderId={order.id}
                 canEdit={edit && order.execution_status !== 'cancelled'} />}
-              <div className="wq-om-actions">{actions(order, stage, edit, current.finance, actor, workflow?.allow_direct_execution === true).map(action => (
+              <div className="wq-om-actions">{actions(order, stage, edit, current.finance, actor, workflow?.allow_direct_execution === true, batchReady).map(action => (
                 <button key={action.key} type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
                   setForm(null); setNewClassification(null); setSelection({ order, action })
                   setDepartment(String(order.department_id ?? ''))
