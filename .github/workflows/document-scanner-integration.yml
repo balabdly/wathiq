@@ -1,0 +1,35 @@
+name: Document scanner integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/scan-document-originals.mjs'
+      - '.github/workflows/document-scanner-integration.yml'
+      - 'src/lib/migrations/*document*'
+permissions:
+  contents: read
+concurrency:
+  group: document-scanner-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Install ClamAV
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+      - name: Obtain current official signatures
+        run: |
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          clamscan --version
+      - name: Test actual engine without customer data or credentials
+        run: node scripts/scan-document-originals.mjs --integration-test
