@@ -13,6 +13,7 @@ const PAGE_PERMISSIONS: Record<string, string[]> = {
   '/finance':              ['finance'],
   '/reports':              ['reports'],
   '/pmo':                  ['pmo'],
+  '/mail':                 ['mail_use'],
   '/documents':            ['documents_view', 'documents_edit'],
   '/operations':           ['operations_view', 'operations_edit', 'finance'],
   '/projects':             ['projects_view', 'projects_edit'],
