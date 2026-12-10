@@ -5,13 +5,23 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 
+// React Compiler diagnostics embed absolute worktree paths, line numbers
+// and code excerpts in the message. Those are presentation, not error identity.
+function diagnosticIdentity(message, root, ruleId) {
+  const normalized=message.replaceAll('\\','/').replaceAll(root.replaceAll('\\','/')+'/','')
+  if (!ruleId?.startsWith('react-hooks/')) return normalized
+  const lines=normalized.split('\n')
+  const location=lines.findIndex(line=>/^(?:\.\/)?(?:src|app|pages|components|lib|hooks|scripts)\/.*:\d+:\d+\s*$/.test(line.trim()))
+  return (location<0?normalized:lines.slice(0,location).join('\n')).trim()
+}
+
 function errorCounts(results, root) {
   const counts = new Map()
   for (const file of results) {
     for (const m of file.messages) {
       if (m.severity !== 2) continue
       if (m.fatal) throw new Error('Fatal ESLint error: '+file.filePath+' '+m.message)
-      const key = JSON.stringify([relative(root,file.filePath).replaceAll('\\','/'),m.ruleId,m.message])
+      const key = JSON.stringify([relative(root,file.filePath).replaceAll('\\','/'),m.ruleId,diagnosticIdentity(m.message,root,m.ruleId)])
       counts.set(key,(counts.get(key)||0)+1)
     }
   }
@@ -30,6 +40,15 @@ function selfTest() {
   assert.equal(regressions(base,errorCounts(result([{...err,message:'new'}]),root)).length,1)
   assert.deepEqual(regressions(base,errorCounts(result([]),root)),[])
   assert.throws(()=>errorCounts(result([{...err,fatal:true}]),root))
+  const baseRoot=join(root,'worktree-base')
+  const headRoot=join(root,'worktree-head')
+  const compiler=(dir,line,explanation='Cannot call impure function during render')=>[{
+    filePath:join(dir,'src/example.ts'),
+    messages:[{severity:2,ruleId:'react-hooks/purity',message:'Error: '+explanation+'\n\n'+join(dir,'src/example.ts')+':'+line+':4\n> '+line+' | Date.now()'}]
+  }]
+  const compilerBase=errorCounts(compiler(baseRoot,10),baseRoot)
+  assert.deepEqual(regressions(compilerBase,errorCounts(compiler(headRoot,99),headRoot)),[])
+  assert.equal(regressions(compilerBase,errorCounts(compiler(headRoot,99,'Different failure'),headRoot)).length,1)
   console.log('ESLint baseline policy self-test passed.')
 }
 function run(cmd,args,cwd,accept=[0]){
