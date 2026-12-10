@@ -31,3 +31,10 @@ Status: initial register, navigation, project monitoring tab and numbering/appro
 - User explicitly selects a message to register as official correspondence; store the original MIME message and attachments as a controlled record with immutable hash and source metadata after scanning. Preserve provider message/thread IDs for deduplication, never expose another user's mailbox by linking a project. The official archived copy has its own retention policy and access controls independent of the live mailbox.
 - Optional project/order links use the shared register's authorization and audit. Archiving does not automatically grant access to a private mailbox or copy the entire thread.
 - Build only after completion of document storage, workflow and release gates. No email account has been connected and no email has been sent by this implementation.
+
+
+## Private originals: staging verification
+- Added private document-originals bucket, attachment metadata, restricted storage policies, reserved upload paths, immutable original paths (no authenticated overwrite/delete), SHA-256 verdict field and scanner-only verdict RPC.
+- Applied the third migration to wathiq-staging only. SQL tests (rolled back) passed: private bucket configuration; authorized reservation; pending download denial; forged path denial; unsupported MIME rejection; cross-tenant metadata/object access denial; scanner-only permission; outgoing submission denied before a clean original exists.
+- NOT a complete malware scanning service: real upload/download round trip, actual scanning and hash verification, withdrawal/retry handling for rejected or abandoned uploads, attachment UI, and file retention/legal hold remain release blockers. Do not enable production uploads or production migration until these are completed. Existing outgoing workflow now requires a verified original before submission, so the new workflow must be retested end-to-end with the scanner.
+- Previous CI on af783350: UI release checks passed; TypeScript, finance and build passed; full ESLint failed (1,107 errors, 392 warnings across the repository). No bypass or production merge.
