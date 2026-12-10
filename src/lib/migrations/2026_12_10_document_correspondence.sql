@@ -64,6 +64,15 @@ $$;
 revoke all on function public.wathiq_document_access(uuid,boolean) from public,anon;
 grant execute on function public.wathiq_document_access(uuid,boolean) to authenticated;
 
+create function public.wathiq_document_project_access(p_tenant uuid)
+returns boolean language sql stable security definer set search_path = '' as $
+  select exists(select 1 from public.employees e where auth.uid() is not null
+    and e.tenant_id=p_tenant and e.id=public.wathiq_current_employee_id(p_tenant)
+    and (e.is_tenant_owner or e.role='مدير عام' or e.permissions ?| array['projects_edit','projects_view']))
+$;
+revoke all on function public.wathiq_document_project_access(uuid) from public,anon;
+grant execute on function public.wathiq_document_project_access(uuid) to authenticated;
+
 alter table public.document_records enable row level security;
 alter table public.document_project_links enable row level security;
 alter table public.document_record_events enable row level security;
@@ -73,10 +82,11 @@ create policy document_records_read on public.document_records for select to aut
   using (public.wathiq_document_access(tenant_id,confidentiality='restricted') is not null);
 create policy document_links_read on public.document_project_links for select to authenticated
   using (exists (select 1 from public.document_records r where r.id=record_id and r.tenant_id=document_project_links.tenant_id)
-    and exists (select 1 from public.projects p where p.id=project_id and p.tenant_id=document_project_links.tenant_id));
+    and public.wathiq_document_project_access(document_project_links.tenant_id)
+    and exists (select 1 from public.projects p where p.id=document_project_links.project_id and p.tenant_id=document_project_links.tenant_id));
 create policy document_events_read on public.document_record_events for select to authenticated
   using (exists (select 1 from public.document_records r where r.id=record_id and r.tenant_id=document_record_events.tenant_id)
-    and (project_id is null or exists (select 1 from public.projects p where p.id=project_id and p.tenant_id=document_record_events.tenant_id)));
+    and (project_id is null or (public.wathiq_document_project_access(document_record_events.tenant_id) and exists (select 1 from public.projects p where p.id=document_record_events.project_id and p.tenant_id=document_record_events.tenant_id))));
 
 -- Writes only via guarded functions, so identity and audit events cannot be forged.
 create function public.wathiq_document_create(p_tenant uuid,p_request uuid,p_kind text,p_subject text,p_channel text,
