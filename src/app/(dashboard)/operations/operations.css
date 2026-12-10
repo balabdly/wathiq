@@ -10,3 +10,9 @@
 .wq-om-input { padding: .5rem; border: 1px solid var(--border, #94a3b8); border-radius: .35rem; background: var(--surface, Canvas); color: inherit; width: 100%; }
 .wq-om-search { max-width: 25rem; }
 .wq-om-error { color: var(--danger, #b91c1c); }
+
+.wq-om-table-scroll { overflow-x: auto; }
+.wq-om-table { width: 100%; border-collapse: collapse; text-align: start; }
+.wq-om-table th, .wq-om-table td { padding: .55rem .75rem; border-bottom: 1px solid var(--border-primary, #e2e8f0); text-align: start; }
+.wq-om-table th { white-space: nowrap; }
+.wq-om-reference { color: var(--accent, #2563eb); text-decoration: underline; cursor: pointer; }
