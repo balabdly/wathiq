@@ -95,6 +95,15 @@ async function main(){
   }
   console.log('Scanner batch:',JSON.stringify(counts))
 }
+async function integrationTest(){
+  // Standard EICAR harmless antivirus test marker; never uploaded to Supabase.
+  const marker=Buffer.from('X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
+  assert.equal(marker.length,68)
+  assert.equal(await scan(Buffer.from('Wathiq synthetic clean test fixture\n')),'clean','Real ClamAV must report the clean fixture clean')
+  assert.equal(await scan(marker),'rejected','Real ClamAV must reject the EICAR test marker')
+  console.log('Real ClamAV clean and EICAR rejection tests passed.')
+}
 if(process.argv[2]==='--self-test')await selfTest()
+else if(process.argv[2]==='--integration-test')await integrationTest()
 else if(process.argv[2]==='--run-once')await main()
-else throw new Error('Use --self-test or --run-once')
+else throw new Error('Use --self-test, --integration-test or --run-once')
