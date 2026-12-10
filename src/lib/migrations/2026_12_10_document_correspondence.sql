@@ -72,9 +72,11 @@ grant select on public.document_records,public.document_project_links,public.doc
 create policy document_records_read on public.document_records for select to authenticated
   using (public.wathiq_document_access(tenant_id,confidentiality='restricted') is not null);
 create policy document_links_read on public.document_project_links for select to authenticated
-  using (exists (select 1 from public.document_records r where r.id=record_id and r.tenant_id=document_project_links.tenant_id));
+  using (exists (select 1 from public.document_records r where r.id=record_id and r.tenant_id=document_project_links.tenant_id)
+    and exists (select 1 from public.projects p where p.id=project_id and p.tenant_id=document_project_links.tenant_id));
 create policy document_events_read on public.document_record_events for select to authenticated
-  using (exists (select 1 from public.document_records r where r.id=record_id and r.tenant_id=document_record_events.tenant_id));
+  using (exists (select 1 from public.document_records r where r.id=record_id and r.tenant_id=document_record_events.tenant_id)
+    and (project_id is null or exists (select 1 from public.projects p where p.id=project_id and p.tenant_id=document_record_events.tenant_id)));
 
 -- Writes only via guarded functions, so identity and audit events cannot be forged.
 create function public.wathiq_document_create(p_tenant uuid,p_request uuid,p_kind text,p_subject text,p_channel text,
@@ -116,7 +118,7 @@ begin
   end if;
   -- Also require project module authority; record authority alone must not grant project access.
   if not exists(select 1 from public.employees e where e.tenant_id=p_tenant and e.id=v_actor
-      and (e.is_tenant_owner or e.role='مدير عام' or e.permissions ?| array['projects_edit','projects_view','projects'])) then
+      and (e.is_tenant_owner or e.role='مدير عام' or e.permissions ?| array['projects_edit','projects_view'])) then
     raise exception 'Project permission required' using errcode='42501';
   end if;
   if p_link then
