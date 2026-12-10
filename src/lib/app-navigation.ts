@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, ClipboardCheck, FolderKanban, Landmark, FileText,
+  BarChart3, Boxes, ClipboardCheck, FolderKanban, Landmark, FileText, Mail,
   PackageCheck, Settings2, ShieldCheck, Truck, UserRound,
   UsersRound, Wrench, type LucideIcon,
 } from 'lucide-react'
@@ -19,7 +19,7 @@ export type WathiqApp = {
   icon: LucideIcon
   tone: string
   permission: 'dashboard' | 'projects' | 'inventory' | 'qhse' | 'selfHr' | 'hr' |
-    'finance' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings' | 'teams' | 'operations' | 'documents'
+    'finance' | 'fleet' | 'assets' | 'visits' | 'reports' | 'settings' | 'teams' | 'operations' | 'documents' | 'mail'
   tabs: AppTab[]
   subGroups?: { prefix: string; label: string; tabs: AppTab[] }[]
 }
@@ -66,6 +66,10 @@ export const WATHIQ_APPS: WathiqApp[] = [
     id: 'documents', label: 'الوثائق والاتصالات الإدارية', description: 'سجل الوثائق والمراسلات والربط بالمشاريع', href: '/documents',
     icon: FileText, tone: 'steel', permission: 'documents',
     tabs: [{ label: 'سجل الوثائق والمراسلات', href: '/documents' }],
+  },
+  {
+    id: 'mail', label: 'البريد الإلكتروني', description: 'حسابات البريد وصندوق الوارد', href: '/mail',
+    icon: Mail, tone: 'blue', permission: 'mail', tabs: [{ label: 'صندوق البريد', href: '/mail' }],
   },
   {
     id: 'teams', label: 'الفرق والمهام', description: 'فرق العمل والمهام وحمولة الفرق', href: '/projects/teams',
@@ -289,6 +293,7 @@ export function getAllowedWathiqApps(
   const allowed: Record<WathiqApp['permission'], boolean> = {
     dashboard: has('dashboard'),
     projects,
+    mail: enabled('mail') && (user?.role === 'مدير عام' || has('mail_use')),
     documents: enabled('documents') && (user?.role === 'مدير عام' || ['documents_view', 'documents_edit'].some(has)),
     operations: user?.role === 'مدير عام' || ['operations_view', 'operations_edit', 'finance'].some(has),
     teams: projects,
