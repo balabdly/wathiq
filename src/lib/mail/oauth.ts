@@ -42,6 +42,12 @@ export function authUrl(provider:Provider,state:string,verifier:string){
   url.search=new URLSearchParams(params).toString()
   return url.toString()
 }
+export function assertGrantedScopes(provider:Provider,scope:unknown){
+  if(typeof scope!=='string')throw new MailError(403,'تعذر التحقق من صلاحية قراءة البريد.')
+  const granted=new Set(scope.toLowerCase().split(/\s+/).map(s=>s.replace(/^https:\/\/graph\.microsoft\.com\//,'')))
+  const required=provider==='google'?['https://www.googleapis.com/auth/gmail.readonly']:['mail.read','user.read']
+  if(!required.every(s=>granted.has(s)))throw new MailError(403,'لم يتم منح صلاحية قراءة البريد.')
+}
 type Tokens={access_token:string;refresh_token?:string;expires_in:number;scope?:string}
 export async function exchange(provider:Provider,params:Record<string,string>):Promise<Tokens>{
   const cfg=configured(provider)
@@ -49,6 +55,7 @@ export async function exchange(provider:Provider,params:Record<string,string>):P
   if(!response.ok)throw new MailError(502,'تعذر الحصول على تفويض البريد. أعد الربط.')
   const t=await response.json() as Tokens
   if(typeof t.access_token!=='string'||!t.access_token||!Number.isFinite(t.expires_in)||t.expires_in<1)throw new MailError(502,'استجابة التفويض غير مكتملة.')
+  if(params.grant_type==='authorization_code'||t.scope!==undefined)assertGrantedScopes(provider,t.scope)
   return t
 }
 export async function providerGet<T>(url:URL,token:string):Promise<T>{
