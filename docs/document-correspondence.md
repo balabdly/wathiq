@@ -1,6 +1,6 @@
 # الوثائق والاتصالات الإدارية — Document & Correspondence Management
 
-Status: initial schema committed, not applied to any database. No release before passing staging tests.
+Status: initial register, navigation, project monitoring tab and numbering/approval migrations committed. Both migrations applied to wathiq-staging only. SQL tests passed for optional/multiple links, duplicate links, tenant isolation, numbering, premature numbering and self approval rejection, approval by a distinct authorized actor, return and final numbering. Test transactions rolled back. Production remains unchanged; full repository ESLint failed on previous CI run; do not merge/deploy until release gates are satisfied.
 
 ## Approved behavior
 - Independent application in Wathiq, bilingual metadata and compact tables.
@@ -21,3 +21,13 @@ Status: initial schema committed, not applied to any database. No release before
 3. Integrate permission registry, proxy, navigation and UI; verify routes and project detail variants. Add workflow/numbering, private storage and original file integrity controls; test approval and non-mutability.
 4. Run TypeScript, lint, build, functional and security tests; staging database migration and rollback/recovery rehearsal. No production deployment on the basis of this initial commit alone.
 5. Verify no regression in finance, HR, project and operations workflows. No real email sends in automated tests.
+
+
+## Wathiq Mail — approved follow-on application
+- Separate email app, not a mail host. Start with Gmail and Microsoft 365 OAuth delegated access, then other providers using supported secure methods.
+- Keep user/tenant mailbox ownership and provider-account binding distinct from document permissions. A company administrator does not automatically gain access to employee mail. Shared mailboxes require explicit provider and Wathiq delegation.
+- Store refresh tokens encrypted server-side; no provider credentials or tokens in the browser or logs. Verify OAuth state, PKCE, callback allowlist, account binding, revocation, least-privilege consent, tenant isolation and provider policy compliance before release. Provider OAuth registration and approval may be required.
+- Initial mailbox functions: read/search, folders/labels, compose/reply/forward with confirmed recipients and attachment handling; no automated external sending by default. Avoid HTML active content and remote image tracking; quarantine unscanned files.
+- User explicitly selects a message to register as official correspondence; store the original MIME message and attachments as a controlled record with immutable hash and source metadata after scanning. Preserve provider message/thread IDs for deduplication, never expose another user's mailbox by linking a project. The official archived copy has its own retention policy and access controls independent of the live mailbox.
+- Optional project/order links use the shared register's authorization and audit. Archiving does not automatically grant access to a private mailbox or copy the entire thread.
+- Build only after completion of document storage, workflow and release gates. No email account has been connected and no email has been sent by this implementation.
