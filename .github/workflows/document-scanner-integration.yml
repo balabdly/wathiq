@@ -1,0 +1,71 @@
+name: Document scanner integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/scan-document-originals.mjs'
+      - '.github/workflows/document-scanner-integration.yml'
+      - 'src/lib/migrations/*document*'
+      - 'scripts/sql-tests/document-local-fixture.sql'
+      - 'scripts/run-document-scanner.sh'
+      - 'Dockerfile.scanner'
+permissions:
+  contents: read
+concurrency:
+  group: document-scanner-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Install ClamAV
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+      - name: Obtain current official signatures
+        run: |
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          clamscan --version
+      - name: Test actual engine without customer data or credentials
+        run: node scripts/scan-document-originals.mjs --integration-test
+      - name: Verify deployable scanner container
+        run: |
+          docker build -f Dockerfile.scanner -t wathiq-scanner-test .
+          docker run --rm -v /var/lib/clamav:/var/lib/clamav:ro wathiq-scanner-test node scripts/scan-document-originals.mjs --integration-test
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+      - name: Start disposable local database, Auth and Storage
+        run: |
+          supabase init
+          supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,supavisor,postgres-meta
+      - name: Apply real document migrations and run complete lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase status -o env > "$RUNNER_TEMP/document-local.env"
+          set -a
+          source "$RUNNER_TEMP/document-local.env"
+          set +a
+          case "$DB_URL" in
+            postgresql://*localhost:*/*|postgresql://*127.0.0.1:*/*) ;;
+            *) echo "Refusing non-local database"; exit 1 ;;
+          esac
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f scripts/sql-tests/document-local-fixture.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_10_document_correspondence.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_10_document_workflow.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f src/lib/migrations/2026_12_10_document_originals.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          sleep 3
+          node scripts/scan-document-originals.mjs --storage-integration-test
+      - name: Stop local services
+        if: always()
+        run: supabase stop --no-backup

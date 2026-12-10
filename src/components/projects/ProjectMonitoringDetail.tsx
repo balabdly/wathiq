@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import DocumentRegister from '@/components/documents/DocumentRegister'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { fetchProjectPlanning } from '@/lib/project-planning-service'
@@ -36,11 +37,12 @@ const PHASE_TABS = [
   { id: 'execution', label: 'التنفيذ', icon: HardHat },
   { id: 'close', label: 'الإغلاق', icon: Archive },
   { id: 'visits', label: 'الزيارات', icon: FileText },
+  { id: 'correspondence', label: 'المراسلات', icon: FileText },
 ] as const
 
 type PhaseTab = typeof PHASE_TABS[number]['id']
 
-const TAB_TO_LIFECYCLE: Record<Exclude<PhaseTab, 'visits'>, ProjectPhaseHistoryRow['lifecycle_phase']> = {
+const TAB_TO_LIFECYCLE: Record<Exclude<PhaseTab, 'visits' | 'correspondence'>, ProjectPhaseHistoryRow['lifecycle_phase']> = {
   initiation: 'initiation',
   planning: 'planning',
   execution: 'execution',
@@ -463,6 +465,7 @@ export default function ProjectMonitoringDetail({
             </>
           )}
 
+          {tab === 'correspondence' && <DocumentRegister projectId={project.id} />}
           {tab === 'visits' && (
             <>
               <h3 style={{ margin: '0 0 12px', fontSize: '0.9rem' }}>الزيارات المسجلة ({visits.length})</h3>
@@ -496,7 +499,7 @@ export default function ProjectMonitoringDetail({
             </>
           )}
 
-          {otherAtt.length > 0 && tab !== 'visits' && (
+          {otherAtt.length > 0 && tab !== 'visits' && tab !== 'correspondence' && (
             <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px dashed #e5e7eb' }}>
               <div style={{ fontWeight: 700, fontSize: '0.82rem', marginBottom: '8px', color: '#92400e' }}>
                 مرفقات أخرى ({otherAtt.length})

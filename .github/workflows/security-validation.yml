@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -30,9 +32,15 @@ jobs:
         run: npx tsc --noEmit
       - name: Financial calculation functional tests
         run: npm run test:financial
-      - name: ESLint
-        id: lint
-        continue-on-error: true
+      - name: Document scanner decision unit tests
+        run: node scripts/scan-document-originals.mjs --self-test
+      - name: ESLint regression gate (existing debt allowed)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-eslint-regressions.mjs "$BASE_SHA"
+      - name: ESLint (existing push branch checks)
+        if: github.event_name != 'pull_request'
         run: npm run lint
       - name: Production build
         run: npm run build
@@ -41,8 +49,3 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co'
           NEXT_PUBLIC_SUPABASE_ANON_KEY: 'ci-placeholder'
 
-      - name: Enforce ESLint result
-        if: always() && steps.lint.outcome == 'failure'
-        run: |
-          echo 'ESLint reported errors. Build success does not mean validation passed.'
-          exit 1
