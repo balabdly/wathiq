@@ -65,11 +65,11 @@ revoke all on function public.wathiq_document_access(uuid,boolean) from public,a
 grant execute on function public.wathiq_document_access(uuid,boolean) to authenticated;
 
 create function public.wathiq_document_project_access(p_tenant uuid)
-returns boolean language sql stable security definer set search_path = '' as $
+returns boolean language sql stable security definer set search_path = '' as $$
   select exists(select 1 from public.employees e where auth.uid() is not null
     and e.tenant_id=p_tenant and e.id=public.wathiq_current_employee_id(p_tenant)
     and (e.is_tenant_owner or e.role='مدير عام' or e.permissions ?| array['projects_edit','projects_view']))
-$;
+$$;
 revoke all on function public.wathiq_document_project_access(uuid) from public,anon;
 grant execute on function public.wathiq_document_project_access(uuid) to authenticated;
 
