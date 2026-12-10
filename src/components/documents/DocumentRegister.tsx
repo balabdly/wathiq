@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import DocumentAttachments from './DocumentAttachments'
 
 const kinds = {legal:'وثيقة قانونية', incoming:'وارد', outgoing:'صادر', internal:'داخلي'} as const
 const channels = {email:'بريد إلكتروني',letter:'خطاب رسمي',portal:'منصة',hand:'مناولة',internal:'داخلي'} as const
@@ -41,6 +42,10 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
   const [linkRecord,setLinkRecord]=useState('')
   const [linkProject,setLinkProject]=useState('')
   const [loading,setLoading]=useState(true)
+  const [attachmentRecord,setAttachmentRecord]=useState<number|null>(null)
+  const [dueFilter,setDueFilter]=useState<'all'|'expired'|'soon'>('all')
+  const [today]=useState(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))
+  const daysUntil=(date:string|null)=>date?Math.round((Date.parse(date)-Date.parse(today))/86400000):null
   const load=useCallback(async()=>{
     setLoading(true);setError('')
     const [r,l,p]=await Promise.all([
@@ -54,7 +59,11 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
   },[tenantId,canLink])
   useEffect(()=>{void Promise.resolve().then(load)},[load])
   const projectSet=new Set(links.filter(l=>l.project_id===projectId).map(l=>l.record_id))
-  const visible=rows.filter(r=>(projectId===undefined||(r.kind!=='legal'&&projectSet.has(r.id)))&&(filter==='all'||r.kind===filter)&&[r.subject,r.counterparty,r.external_reference,r.internal_reference,String(r.id)].join(' ').toLowerCase().includes(search.toLowerCase()))
+  const scoped=rows.filter(r=>projectId===undefined||(r.kind!=='legal'&&projectSet.has(r.id)))
+  const dueDate=(r:RecordRow)=>r.expires_on||r.reply_due_on
+  const overdue=scoped.filter(r=>{const n=daysUntil(dueDate(r));return n!==null&&n<0}).length
+  const upcoming=scoped.filter(r=>{const n=daysUntil(dueDate(r));return n!==null&&n>=0&&n<=30}).length
+  const visible=scoped.filter(r=>(projectId===undefined||(r.kind!=='legal'&&projectSet.has(r.id)))&&(filter==='all'||r.kind===filter)&&(dueFilter==='all'||(dueFilter==='expired'?(daysUntil(dueDate(r))??Infinity)<0:((daysUntil(dueDate(r))??Infinity)>=0&&(daysUntil(dueDate(r))??Infinity)<=30)))&&[r.subject,r.counterparty,r.external_reference,r.internal_reference,String(r.id)].join(' ').toLowerCase().includes(search.toLowerCase()))
   async function save(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
     if(busy||!canEdit)return
@@ -99,6 +108,11 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
       <select className="input" aria-label="التصنيف" value={filter} onChange={e=>setFilter(e.target.value as Kind|'all')}><option value="all">الكل</option>{Object.entries(kinds).filter(([k])=>projectId===undefined||k!=='legal').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
       {canEdit&&(projectId===undefined||canLink)&&<button type="button" className="btn btn-primary" onClick={()=>{setForm(newForm());setOpen(v=>!v)}}>{open?'إغلاق النموذج':'+ تسجيل جديد'}</button>}
     </div>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+      <button type="button" className="btn btn-ghost" aria-pressed={dueFilter==='all'} onClick={()=>setDueFilter('all')}>كل السجلات</button>
+      <button type="button" className="btn btn-ghost" aria-pressed={dueFilter==='expired'} onClick={()=>setDueFilter('expired')}>تجاوز الموعد ({overdue})</button>
+      <button type="button" className="btn btn-ghost" aria-pressed={dueFilter==='soon'} onClick={()=>setDueFilter('soon')}>خلال 30 يوماً ({upcoming})</button>
+    </div>
     {open&&<form className="card" style={{padding:12,display:'grid',gap:8}} onSubmit={save}>
       <label>النوع <select className="input" value={form.kind} onChange={e=>setForm({...form,kind:e.target.value as Kind})}>{Object.entries(kinds).filter(([k])=>projectId===undefined||k!=='legal').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       <label>الموضوع <input className="input" required maxLength={300} value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/></label>
@@ -113,13 +127,17 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
     </form>}
     {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
     {loading?<p>جاري تحميل السجل…</p>:<div className="card" style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}><thead><tr>{['التاريخ / الرقم','الموضوع','النوع / الوسيلة','الجهة / المرجع','الانتهاء / الرد','المشاريع','الحالة / الإجراء'].map(h=><th key={h} style={{textAlign:'right',padding:8}}>{h}</th>)}</tr></thead><tbody>
-      {visible.map(r=><tr key={r.id} style={{borderTop:'1px solid var(--border)'}}><td style={{padding:8}}>{r.record_date}<br/>{r.internal_reference||'—'}</td><td style={{padding:8}}>{r.subject}{r.confidentiality==='restricted'?' 🔒':''}</td><td style={{padding:8}}>{kinds[r.kind]}{r.channel?' / '+channels[r.channel]:''}</td><td style={{padding:8}}>{r.counterparty||'—'}<br/>{r.external_reference}</td><td style={{padding:8}}>{r.expires_on||r.reply_due_on||'—'}</td><td style={{padding:8}}>{links.filter(l=>l.record_id===r.id).map(l=><div key={l.project_id}>{projects.find(p=>p.id===l.project_id)?.name||'مشروع مرتبط'} {canEdit&&canLink&&<button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>void changeLink(r.id,l.project_id,false)}>فك الربط</button>}</div>)}</td><td style={{padding:8}}>{states[r.workflow_status]}
+      {visible.map(r=><tr key={r.id} style={{borderTop:'1px solid var(--border)'}}><td style={{padding:8}}>{r.record_date}<br/>{r.internal_reference||'—'}</td><td style={{padding:8}}>{r.subject}{r.confidentiality==='restricted'?' 🔒':''}<br/><button className="btn btn-ghost" type="button" onClick={()=>setAttachmentRecord(r.id)}>المرفقات</button></td><td style={{padding:8}}>{kinds[r.kind]}{r.channel?' / '+channels[r.channel]:''}</td><td style={{padding:8}}>{r.counterparty||'—'}<br/>{r.external_reference}</td><td style={{padding:8}}>{r.expires_on||r.reply_due_on||'—'}</td><td style={{padding:8}}>{links.filter(l=>l.record_id===r.id).map(l=><div key={l.project_id}>{projects.find(p=>p.id===l.project_id)?.name||'مشروع مرتبط'} {canEdit&&canLink&&<button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>void changeLink(r.id,l.project_id,false)}>فك الربط</button>}</div>)}</td><td style={{padding:8}}>{states[r.workflow_status]}
       {canEdit&&r.kind==='outgoing'&&r.workflow_status==='draft'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'submitted')}>رفع للاعتماد</button>}
       {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='submitted'&&r.created_by!==actorId&&<><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'approved')}>اعتماد</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'returned')}>إعادة</button></>}
       {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='approved'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'numbered')}>تخصيص رقم صادر</button>}
       </td></tr>)}
       {!visible.length&&<tr><td colSpan={7} style={{padding:16,textAlign:'center'}}>لا توجد سجلات مطابقة.</td></tr>}
     </tbody></table></div>}
+    {attachmentRecord!==null&&visible.some(r=>r.id===attachmentRecord)&&<div className="card" style={{padding:12}}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>{rows.find(r=>r.id===attachmentRecord)?.subject}</strong><button type="button" className="btn btn-ghost" onClick={()=>setAttachmentRecord(null)}>إغلاق</button></div>
+      <DocumentAttachments key={attachmentRecord} tenantId={tenantId} recordId={attachmentRecord} canUpload={canEdit&&rows.some(r=>r.id===attachmentRecord&&['registered','draft'].includes(r.workflow_status))}/>
+    </div>}
     {projectId===undefined&&canEdit&&canLink&&<div className="card" style={{padding:12,display:'flex',gap:8,flexWrap:'wrap'}}>
       <select className="input" aria-label="المراسلة" value={linkRecord} onChange={e=>{setLinkRecord(e.target.value);setLinkProject('')}}><option value="">اختر مراسلة سابقة</option>{rows.filter(r=>r.kind!=='legal'&&(r.confidentiality!=='restricted'||restricted)).map(r=><option key={r.id} value={r.id}>{r.subject}</option>)}</select>
       <select className="input" aria-label="المشروع الإضافي" value={linkProject} onChange={e=>setLinkProject(e.target.value)}><option value="">اختر مشروعًا</option>{options.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
