@@ -34,6 +34,8 @@ jobs:
         run: npm run test:financial
       - name: Document scanner decision unit tests
         run: node scripts/scan-document-originals.mjs --self-test
+      - name: Mail OAuth security unit tests
+        run: node scripts/test-mail-oauth.mjs
       - name: ESLint regression gate (existing debt allowed)
         if: github.event_name == 'pull_request'
         env:
