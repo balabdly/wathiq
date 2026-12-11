@@ -29,6 +29,61 @@ function calcNetIncome(data: { account_type: string; balance: number }[]) {
   return rev - cost - exp
 }
 
+type LedgerMoney = number | string | null
+type AccountSummary = { id: number; code: string; name: string; account_type: string }
+type LedgerLineSummary = { debit: LedgerMoney; credit: LedgerMoney; account_id: number }
+type LedgerReference = { reference_id: number | null; finance_journal_lines: LedgerLineSummary[] | null }
+type EntrySummary = {
+  id: number
+  entry_date: string
+  entry_number: string
+  reference_type: string | null
+  description: string | null
+}
+type DrillRow = {
+  date?: string
+  entry_no?: string
+  ref_type?: string | null
+  description?: string | null
+  debit: number
+  credit: number
+}
+type EquityRow = { component: string; code: string; open: number; change: number; close: number; isTotal: boolean; isRetained?: boolean }
+type TotalsByParty = { count: number; subtotal: number; vat: number; total: number }
+type SalesByClient = TotalsByParty & { client: string; paid: number; due: number }
+type PurchasesByVendor = TotalsByParty & { vendor: string }
+
+type ReportExtra = {
+  balanced?: boolean
+  accountName?: string
+  openCash?: number
+  netCash?: number
+  closeCash?: number
+  cashAccounts?: string
+  reconcileType?: 'ar' | 'ap'
+  glBalance?: number
+  subledgerTotal?: number
+  difference?: number
+}
+type ComparisonSummary = {
+  label: string
+  revenues?: number
+  costs?: number
+  grossProfit?: number
+  expenses?: number
+  net?: number
+  totalAssets?: number
+  totalLiabilities?: number
+  totalEquity?: number
+  netIncome?: number
+  openCash?: number
+  closeCash?: number
+  netCash?: number
+  operating?: number
+  investing?: number
+  financing?: number
+}
+
 async function fetchSubledgerPayments(
   tenantId: string,
   referenceType: string,
@@ -44,14 +99,15 @@ async function fetchSubledgerPayments(
     .eq('tenant_id', tenantId)
     .eq('reference_type', referenceType)
     .not('reference_id', 'is', null)
+    .overrideTypes<LedgerReference[], { merge: false }>()
 
   const paid: Record<number, number> = {}
   for (const e of entries || []) {
-    const refId = (e as any).reference_id as number
-    const lines = (e as any).finance_journal_lines || []
-    const amt = lines
-      .filter((l: any) => l.account_id === acc.id)
-      .reduce((s: number, l: any) => s + Number(l[side] || 0), 0)
+    const refId = e.reference_id
+    if (refId === null) continue
+    const amt = (e.finance_journal_lines || [])
+      .filter(line => line.account_id === acc.id)
+      .reduce((sum, line) => sum + Number(line[side] || 0), 0)
     if (amt > 0) paid[refId] = (paid[refId] || 0) + amt
   }
   return paid
@@ -252,23 +308,22 @@ async function fetchCashFlow(
 const thisYear = new Date().getFullYear()
 const firstOfYear = `${thisYear}-01-01`
 const today = new Date().toISOString().split('T')[0]
-const fmt = (n: number) => Number(n || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const fmt = (n: number | string | null | undefined) => Number(n || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export default function ReportsFinancePage() {
   const { tenant } = useStore()
   const [selected,  setSelected]  = useState<string | null>(null)
   const [loading,   setLoading]   = useState(false)
   const [results,   setResults]   = useState<any[]>([])
-  const [accounts,  setAccounts]  = useState<any[]>([])
-  const [clients,   setClients]   = useState<any[]>([])
-  const [loaded,    setLoaded]    = useState(false)
+  const [accounts,  setAccounts]  = useState<AccountSummary[]>([])
+  const [clients,   setClients]   = useState<{ id: number; name: string }[]>([])
   const [fDateFrom, setFDateFrom] = useState(firstOfYear)
   const [fDateTo,   setFDateTo]   = useState(today)
   const [fBsDate,   setFBsDate]   = useState(today)       // تاريخ المركز المالي — تاريخ واحد فقط
   const [fAccount,  setFAccount]  = useState('')
   const [fClient,   setFClient]   = useState('')
-  const [summary,   setSummary]   = useState<any>(null)
-  const [extra,     setExtra]     = useState<any>(null) // بيانات إضافية (مثل رصيد أول المدة في ميزان المراجعة)
+  const [summary,   setSummary]   = useState<Record<string, number | string> | null>(null)
+  const [extra,     setExtra]     = useState<ReportExtra | null>(null) // بيانات إضافية (مثل رصيد أول المدة في ميزان المراجعة)
 
   // ── فترة المقارنة ──
   const [showCompare,    setShowCompare]    = useState(false)
@@ -276,10 +331,10 @@ export default function ReportsFinancePage() {
   const [cDateFrom,      setCDateFrom]      = useState('')
   const [cDateTo,        setCDateTo]        = useState('')
   const [compareResults, setCompareResults] = useState<any[]>([])
-  const [compareSummary, setCompareSummary] = useState<any>(null)
+  const [compareSummary, setCompareSummary] = useState<ComparisonSummary | null>(null)
 
   // ── تفاصيل الحساب (Drill-down) ──
-  const [drill, setDrill] = useState<{ acc: any; rows: any[]; loading: boolean } | null>(null)
+  const [drill, setDrill] = useState<{ acc: Pick<AccountSummary, 'id' | 'name' | 'code'>; rows: DrillRow[]; loading: boolean } | null>(null)
 
   // حساب تواريخ فترة المقارنة تلقائياً
   function getCompareDates(isBalanceSheet = false): { from: string; to: string; label: string } {
@@ -332,16 +387,24 @@ export default function ReportsFinancePage() {
   const allReports = REPORT_GROUPS.flatMap(g => g.reports.map(r => ({ ...r, groupColor: g.color, groupBg: g.bg, groupLabel: g.label })))
   const report = allReports.find(r => r.id === selected)
 
+  const tenantId = tenant?.id
   useEffect(() => {
-    if (!tenant || loaded) return
+    if (!tenantId) return
+    const controller = new AbortController()
     Promise.all([
-      supabase.from('finance_accounts').select('id, code, name, account_type').eq('tenant_id', tenant.id).eq('is_active', true).eq('is_parent', false).order('code'),
-      supabase.from('finance_clients').select('id, name').eq('tenant_id', tenant.id).order('name'),
-    ]).then(([a, c]) => { setAccounts(a.data || []); setClients(c.data || []); setLoaded(true) })
-  }, [tenant?.id])
+      supabase.from('finance_accounts').select('id, code, name, account_type')
+        .eq('tenant_id', tenantId).eq('is_active', true).eq('is_parent', false).order('code').abortSignal(controller.signal),
+      supabase.from('finance_clients').select('id, name').eq('tenant_id', tenantId).order('name').abortSignal(controller.signal),
+    ]).then(([accountsResult, clientsResult]) => {
+      if (controller.signal.aborted) return
+      setAccounts(accountsResult.data || [])
+      setClients(clientsResult.data || [])
+    })
+    return () => controller.abort()
+  }, [tenantId])
 
   // ── تفاصيل حساب: سطور القيود المكوّنة للرقم ضمن نفس الفترة ──
-  async function openDrill(acc: any) {
+  async function openDrill(acc: Pick<AccountSummary, 'id' | 'name' | 'code'>) {
     if (!tenant) return
     setDrill({ acc, rows: [], loading: true })
 
@@ -350,11 +413,11 @@ export default function ReportsFinancePage() {
       .eq('tenant_id', tenant.id)
       .gte('entry_date', fDateFrom).lte('entry_date', fDateTo)
 
-    const entryMap: Record<number, any> = {}
+    const entryMap: Partial<Record<number, EntrySummary>> = {}
     ;(entries || []).forEach((e) => { entryMap[e.id] = e })
     const ids = (entries || []).map((e) => e.id)
 
-    let rows: any[] = []
+    let rows: DrillRow[] = []
     if (ids.length) {
       const { data: lines } = await supabase.from('finance_journal_lines')
         .select('entry_id, debit, credit, description')
@@ -369,7 +432,7 @@ export default function ReportsFinancePage() {
           debit:       Number(l.debit  || 0),
           credit:      Number(l.credit || 0),
         }
-      }).sort((a, b) => (a.date < b.date ? -1 : 1))
+      }).sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : 1))
     }
     setDrill({ acc, rows, loading: false })
   }
@@ -551,7 +614,7 @@ export default function ReportsFinancePage() {
       const periodEquityMap: Record<number, number> = {}
       periodData.filter(a => a.account_type === 'حقوق ملكية').forEach(a => { periodEquityMap[a.id] = a.balance })
 
-      const rows: any[] = []
+      const rows: EquityRow[] = []
       let totalOpen = 0, totalChange = 0, totalClose = 0
 
       // إضافة كل مكوّن
@@ -595,16 +658,16 @@ export default function ReportsFinancePage() {
       setResults(data || [])
       setSummary({
         'عدد الفواتير': (data || []).length,
-        'إجمالي قبل الضريبة': (data || []).reduce((s: number, r: any) => s + Number(r.subtotal || 0), 0),
-        'ضريبة القيمة المضافة': (data || []).reduce((s: number, r: any) => s + Number(r.vat_amount || 0), 0),
-        'الإجمالي شامل الضريبة': (data || []).reduce((s: number, r: any) => s + Number(r.total_amount || 0), 0),
+        'إجمالي قبل الضريبة': (data || []).reduce((s, r) => s + Number(r.subtotal || 0), 0),
+        'ضريبة القيمة المضافة': (data || []).reduce((s, r) => s + Number(r.vat_amount || 0), 0),
+        'الإجمالي شامل الضريبة': (data || []).reduce((s, r) => s + Number(r.total_amount || 0), 0),
       })
 
     } else if (selected === 'sales_summary') {
       const { data, error } = await supabase.from('finance_invoices').select('client_name, subtotal, vat_amount, total_amount, status')
         .eq('tenant_id', tenant.id).gte('invoice_date', fDateFrom).lte('invoice_date', fDateTo)
       if (error) { toast.error('خطأ'); setLoading(false); return }
-      const grouped: Record<string, any> = {}
+      const grouped: Record<string, SalesByClient> = {}
       ;(data || []).forEach((r) => {
         const k = r.client_name || 'غير محدد'
         if (!grouped[k]) grouped[k] = { client: k, count: 0, subtotal: 0, vat: 0, total: 0, paid: 0, due: 0 }
@@ -617,9 +680,9 @@ export default function ReportsFinancePage() {
       })
       setResults(Object.values(grouped).sort((a, b) => b.total - a.total))
       setSummary({
-        'إجمالي المبيعات': Object.values(grouped).reduce((s: number, r: any) => s + r.total, 0),
-        'المحصّل': Object.values(grouped).reduce((s: number, r: any) => s + r.paid, 0),
-        'المستحق': Object.values(grouped).reduce((s: number, r: any) => s + r.due, 0),
+        'إجمالي المبيعات': Object.values(grouped).reduce((s, r) => s + r.total, 0),
+        'المحصّل': Object.values(grouped).reduce((s, r) => s + r.paid, 0),
+        'المستحق': Object.values(grouped).reduce((s, r) => s + r.due, 0),
       })
 
     } else if (selected === 'aging') {
@@ -627,7 +690,7 @@ export default function ReportsFinancePage() {
         .eq('tenant_id', tenant.id).neq('status', 'مدفوعة').order('invoice_date')
       if (error) { toast.error('خطأ'); setLoading(false); return }
       const now = new Date()
-      const aged = (data || []).map((inv: any) => {
+      const aged = (data || []).map(inv => {
         const days = Math.floor((now.getTime() - new Date(inv.invoice_date).getTime()) / 86400000)
         return {
           ...inv, days,
@@ -674,16 +737,16 @@ export default function ReportsFinancePage() {
       setResults(data || [])
       setSummary({
         'عدد أوامر الشراء': (data || []).length,
-        'إجمالي قبل الضريبة': (data || []).reduce((s: number, r: any) => s + Number(r.subtotal || 0), 0),
-        'ضريبة القيمة المضافة': (data || []).reduce((s: number, r: any) => s + Number(r.vat_amount || 0), 0),
-        'الإجمالي': (data || []).reduce((s: number, r: any) => s + Number(r.total_amount || 0), 0),
+        'إجمالي قبل الضريبة': (data || []).reduce((s, r) => s + Number(r.subtotal || 0), 0),
+        'ضريبة القيمة المضافة': (data || []).reduce((s, r) => s + Number(r.vat_amount || 0), 0),
+        'الإجمالي': (data || []).reduce((s, r) => s + Number(r.total_amount || 0), 0),
       })
 
     } else if (selected === 'purchases_summary') {
       const { data, error } = await supabase.from('finance_purchase_orders').select('vendor_name, subtotal, vat_amount, total_amount')
         .eq('tenant_id', tenant.id).gte('po_date', fDateFrom).lte('po_date', fDateTo)
       if (error) { toast.error('خطأ'); setLoading(false); return }
-      const grouped: Record<string, any> = {}
+      const grouped: Record<string, PurchasesByVendor> = {}
       ;(data || []).forEach((r) => {
         const k = r.vendor_name || 'غير محدد'
         if (!grouped[k]) grouped[k] = { vendor: k, count: 0, subtotal: 0, vat: 0, total: 0 }
@@ -691,7 +754,7 @@ export default function ReportsFinancePage() {
         grouped[k].vat += Number(r.vat_amount || 0); grouped[k].total += Number(r.total_amount || 0)
       })
       setResults(Object.values(grouped).sort((a, b) => b.total - a.total))
-      setSummary({ 'إجمالي المشتريات': Object.values(grouped).reduce((s: number, r: any) => s + r.total, 0) })
+      setSummary({ 'إجمالي المشتريات': Object.values(grouped).reduce((s, r) => s + r.total, 0) })
 
     } else if (selected === 'ap_reconcile') {
       const [{ data: openInvoices }, glData, payments] = await Promise.all([
@@ -785,15 +848,12 @@ export default function ReportsFinancePage() {
       const openMap: Record<number, number> = {}
       openData.forEach(a => { openMap[a.id] = a.balance })
 
-      const periodMap: Record<string, any> = {}
+      const periodMap: Record<number, { debit: number; credit: number }> = {}
       periodData.forEach(a => { periodMap[a.id] = a })
 
-      // جمع كل الحسابات
-      const allIds = new Set([...openData.map(a => a.id), ...periodData.map(a => a.id)])
-      const { data: allAccs } = await supabase.from('finance_accounts')
-        .select('id, code, name, account_type').eq('tenant_id', tenant.id).eq('is_active', true).order('code')
-
-      const rows = (allAccs || []).map((a) => {
+      const accountsById = new Map([...openData, ...periodData].map(account => [account.id, account]))
+      const rows = Array.from(accountsById.values()).sort((left, right) => String(left.code).localeCompare(String(right.code))).map(account => {
+        const a: AccountSummary = account
         const open   = openMap[a.id] || 0
         const debit  = periodMap[a.id]?.debit  || 0
         const credit = periodMap[a.id]?.credit || 0
@@ -825,7 +885,7 @@ export default function ReportsFinancePage() {
       const entryIds = entries.map((e) => e.id)
       const { data: lines } = await supabase.from('finance_journal_lines')
         .select('entry_id, debit, credit, description').eq('account_id', Number(fAccount)).in('entry_id', entryIds)
-      const entryMap: Record<number, any> = {}
+      const entryMap: Partial<Record<number, EntrySummary>> = {}
       entries.forEach((e) => { entryMap[e.id] = e })
       // بناء الأستاذ مع رصيد متراكم
       let runningBalance = openBalance
@@ -863,9 +923,9 @@ export default function ReportsFinancePage() {
         ? await supabase.from('finance_journal_lines').select('entry_id, account_id, debit, credit, description').in('entry_id', entryIds)
         : { data: [] }
       const { data: accsMap } = await supabase.from('finance_accounts').select('id, code, name').eq('tenant_id', tenant.id)
-      const accById: Record<number, any> = {}
+      const accById: Partial<Record<number, Pick<AccountSummary, 'id' | 'code' | 'name'>>> = {}
       ;(accsMap || []).forEach((a) => { accById[a.id] = a })
-      const linesByEntry: Record<number, any[]> = {}
+      const linesByEntry: Record<number, (LedgerLineSummary & { entry_id: number; description: string | null; account?: Pick<AccountSummary, 'id' | 'code' | 'name'> })[]> = {}
       ;(lines || []).forEach((l) => {
         if (!linesByEntry[l.entry_id]) linesByEntry[l.entry_id] = []
         linesByEntry[l.entry_id].push({ ...l, account: accById[l.account_id] })
@@ -902,7 +962,7 @@ export default function ReportsFinancePage() {
       const v = r[h]
       return typeof v === 'number' ? v : String(v ?? '')
     }))
-    const csvContent = [arabicHeaders.join(String.fromCharCode(9)), ...rows.map((r: any[]) => r.join(String.fromCharCode(9)))].join(String.fromCharCode(10))
+    const csvContent = [arabicHeaders.join(String.fromCharCode(9)), ...rows.map(r => r.join(String.fromCharCode(9)))].join(String.fromCharCode(10))
     const blob = new Blob([String.fromCharCode(0xFEFF) + csvContent], { type: 'application/vnd.ms-excel;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
@@ -1002,8 +1062,8 @@ export default function ReportsFinancePage() {
         <div style={{ background: 'white', borderRadius: '14px', border: '1px solid var(--border)', overflow: 'hidden' }}>
 
           {/* رأس */}
-          <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', background: (report as any).groupBg, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontWeight: 700, color: (report as any).groupColor, fontSize: '0.9rem' }}>
+          <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', background: report.groupBg, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ fontWeight: 700, color: report.groupColor, fontSize: '0.9rem' }}>
               {report.icon} {report.title}
               {extra?.accountName && <span style={{ fontWeight: 400, color: '#6b7280', marginRight: '8px' }}>— {extra.accountName}</span>}
             </div>
@@ -1036,7 +1096,7 @@ export default function ReportsFinancePage() {
                 <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '4px', color: '#6b7280' }}>العميل</label>
                 <select value={fClient} onChange={e => setFClient(e.target.value)} className="select" style={{ fontSize: '0.82rem', minWidth: '160px' }}>
                   <option value="">كل العملاء</option>
-                  {clients.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
             )}
@@ -1045,7 +1105,7 @@ export default function ReportsFinancePage() {
                 <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '4px', color: '#6b7280' }}>الحساب <span style={{ color: '#c81e1e' }}>*</span></label>
                 <select value={fAccount} onChange={e => setFAccount(e.target.value)} className="select" style={{ fontSize: '0.82rem', minWidth: '200px' }}>
                   <option value="">— اختر حساباً —</option>
-                  {accounts.map((a: any) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+                  {accounts.map(a => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
                 </select>
               </div>
             )}
@@ -1089,12 +1149,12 @@ export default function ReportsFinancePage() {
 
               {/* المركز المالي: تاريخ مقارنة واحد */}
               {selected === 'balance_sheet' ? (<>
-                {[
+                {([
                   { val: 'yoy',    label: 'نفس التاريخ — العام السابق' },
                   { val: 'custom', label: 'تاريخ مخصص' },
-                ].map(opt => (
+                ] as const).map(opt => (
                   <button key={opt.val}
-                    onClick={() => setCompareType(opt.val as any)}
+                    onClick={() => setCompareType(opt.val)}
                     style={{
                       fontSize: '0.78rem', padding: '5px 12px', borderRadius: '20px', cursor: 'pointer',
                       border: `1px solid ${compareType === opt.val ? '#1a56db' : '#bfdbfe'}`,
@@ -1120,13 +1180,13 @@ export default function ReportsFinancePage() {
               </>) : (
                 // قائمة الدخل والتدفقات: فترة كاملة
                 <>
-                  {[
+                  {([
                     { val: 'yoy',    label: 'نفس الفترة — العام السابق' },
                     { val: 'prev',   label: 'الفترة السابقة مباشرة' },
                     { val: 'custom', label: 'فترة مخصصة' },
-                  ].map(opt => (
+                  ] as const).map(opt => (
                     <button key={opt.val}
-                      onClick={() => setCompareType(opt.val as any)}
+                      onClick={() => setCompareType(opt.val)}
                       style={{
                         fontSize: '0.78rem', padding: '5px 12px', borderRadius: '20px', cursor: 'pointer',
                         border: `1px solid ${compareType === opt.val ? '#1a56db' : '#bfdbfe'}`,
@@ -1238,9 +1298,9 @@ export default function ReportsFinancePage() {
                             )}
                           </div>
                           {section === INCOME_ACCOUNT_TYPES[1] && summary.grossProfit !== undefined && (
-                            <div style={{ padding: '10px 16px', display: 'grid', gridTemplateColumns: showCompare && compareResults.length ? '2fr 1fr 1fr 1fr' : '1fr auto', fontWeight: 700, background: summary.grossProfit >= 0 ? '#ecfdf5' : '#fef2f2', borderBottom: '1px solid #e5e7eb', alignItems: 'center' }}>
+                            <div style={{ padding: '10px 16px', display: 'grid', gridTemplateColumns: showCompare && compareResults.length ? '2fr 1fr 1fr 1fr' : '1fr auto', fontWeight: 700, background: Number(summary.grossProfit) >= 0 ? '#ecfdf5' : '#fef2f2', borderBottom: '1px solid #e5e7eb', alignItems: 'center' }}>
                               <span>مجمل الربح</span>
-                              <span style={{ fontFamily: 'monospace', color: summary.grossProfit >= 0 ? '#0ea77b' : '#c81e1e', textAlign: 'center' }}>{fmt(summary.grossProfit)}</span>
+                              <span style={{ fontFamily: 'monospace', color: Number(summary.grossProfit) >= 0 ? '#0ea77b' : '#c81e1e', textAlign: 'center' }}>{fmt(summary.grossProfit)}</span>
                               {showCompare && compareResults.length && <span style={{ fontFamily: 'monospace', color: '#9ca3af', textAlign: 'center' }}>{fmt(compareSummary?.grossProfit || 0)}</span>}
                             </div>
                           )}
@@ -1248,14 +1308,14 @@ export default function ReportsFinancePage() {
                       )
                     })}
                     {/* صافي الربح */}
-                    <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: showCompare && compareResults.length ? '2fr 1fr 1fr 1fr' : '1fr auto', fontWeight: 800, fontSize: '1rem', background: summary.net >= 0 ? '#ecfdf5' : '#fef2f2', borderTop: '2px solid #e5e7eb', alignItems: 'center' }}>
-                      <span>صافي {summary.net >= 0 ? 'الربح' : 'الخسارة'}</span>
-                      <span style={{ fontFamily: 'monospace', color: summary.net >= 0 ? '#0ea77b' : '#c81e1e', textAlign: 'center' }}>{fmt(Math.abs(summary.net))} ر.س</span>
+                    <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: showCompare && compareResults.length ? '2fr 1fr 1fr 1fr' : '1fr auto', fontWeight: 800, fontSize: '1rem', background: Number(summary.net) >= 0 ? '#ecfdf5' : '#fef2f2', borderTop: '2px solid #e5e7eb', alignItems: 'center' }}>
+                      <span>صافي {Number(summary.net) >= 0 ? 'الربح' : 'الخسارة'}</span>
+                      <span style={{ fontFamily: 'monospace', color: Number(summary.net) >= 0 ? '#0ea77b' : '#c81e1e', textAlign: 'center' }}>{fmt(Math.abs(Number(summary.net)))} ر.س</span>
                       {showCompare && compareResults.length && (
                         <span style={{ fontFamily: 'monospace', color: '#9ca3af', textAlign: 'center', fontWeight: 400, fontSize: '0.875rem' }}>{fmt(Math.abs(compareSummary?.net || 0))} ر.س</span>
                       )}
                       {showCompare && compareResults.length && (() => {
-                        const ch = fmtChange(summary.net, compareSummary?.net || 0)
+                        const ch = fmtChange(Number(summary.net), compareSummary?.net || 0)
                         return (
                           <span style={{ fontFamily: 'monospace', color: ch.color, textAlign: 'center', fontSize: '0.875rem' }}>
                             {ch.pct}
@@ -1279,12 +1339,12 @@ export default function ReportsFinancePage() {
                       {showCompare && compareResults.length && <span>التغيير</span>}
                     </div>
                     {[
-                      { section: 'أصول',           color: '#0ea77b', bg: '#ecfdf5', summaryKey: 'totalAssets' },
-                      { section: 'خصوم',           color: '#c81e1e', bg: '#fef2f2', summaryKey: 'totalLiabilities' },
-                      { section: 'حقوق الملكية',   color: '#7c3aed', bg: '#f5f3ff', summaryKey: 'totalEquity' },
-                    ].map(({ section, color, bg, summaryKey }) => {
+                      { section: 'أصول',           color: '#0ea77b', bg: '#ecfdf5' },
+                      { section: 'خصوم',           color: '#c81e1e', bg: '#fef2f2' },
+                      { section: 'حقوق الملكية',   color: '#7c3aed', bg: '#f5f3ff' },
+                    ].map(({ section, color, bg }) => {
                       const items  = results.filter(r => r.section === section)
-                      const total  = items.reduce((s, r) => s + r.balance, 0) + (section === 'حقوق الملكية' ? (summary?.netIncome || 0) : 0)
+                      const total  = items.reduce((s, r) => s + r.balance, 0) + (section === 'حقوق الملكية' ? Number(summary?.netIncome || 0) : 0)
                       const cMap: Record<number, number> = {}
                       compareResults.filter(r => r.section === section).forEach(r => { cMap[r.id] = r.balance })
                       const cTotal = compareResults.filter(r => r.section === section).reduce((s, r) => s + r.balance, 0) + (section === 'حقوق الملكية' ? (compareSummary?.netIncome || 0) : 0)
@@ -1304,12 +1364,12 @@ export default function ReportsFinancePage() {
                               </div>
                             )
                           })}
-                          {section === 'حقوق الملكية' && summary?.netIncome !== 0 && (
+                          {section === 'حقوق الملكية' && Number(summary?.netIncome || 0) !== 0 && (
                             <div style={{ padding: '8px 20px', display: 'grid', gridTemplateColumns: showCompare && compareResults.length ? '2fr 1fr 1fr 1fr' : '1fr auto', borderBottom: '1px solid #f9fafb', fontSize: '0.82rem', background: '#fafafa', alignItems: 'center' }}>
                               <span style={{ color: '#6b7280', fontStyle: 'italic' }}>صافي ربح الفترة</span>
-                              <span style={{ fontFamily: 'monospace', fontWeight: 600, color: summary.netIncome >= 0 ? '#0ea77b' : '#c81e1e', textAlign: 'center' }}>{fmt(summary.netIncome)}</span>
+                              <span style={{ fontFamily: 'monospace', fontWeight: 600, color: Number(summary?.netIncome || 0) >= 0 ? '#0ea77b' : '#c81e1e', textAlign: 'center' }}>{fmt(summary?.netIncome)}</span>
                               {showCompare && compareResults.length && <span style={{ fontFamily: 'monospace', textAlign: 'center', color: '#9ca3af' }}>{compareSummary?.netIncome ? fmt(compareSummary.netIncome) : '—'}</span>}
-                              {showCompare && compareResults.length && (() => { const ch = fmtChange(summary.netIncome, compareSummary?.netIncome || 0); return <span style={{ fontFamily: 'monospace', textAlign: 'center', color: ch.color, fontWeight: 600, fontSize: '0.78rem' }}>{ch.pct}</span> })()}
+                              {showCompare && compareResults.length && (() => { const ch = fmtChange(Number(summary?.netIncome || 0), compareSummary?.netIncome || 0); return <span style={{ fontFamily: 'monospace', textAlign: 'center', color: ch.color, fontWeight: 600, fontSize: '0.78rem' }}>{ch.pct}</span> })()}
                             </div>
                           )}
                           <div style={{ padding: '10px 16px', display: 'grid', gridTemplateColumns: showCompare && compareResults.length ? '2fr 1fr 1fr 1fr' : '1fr auto', fontWeight: 700, background: '#f8fafc', borderBottom: '1px solid #e5e7eb', alignItems: 'center' }}>
@@ -1390,8 +1450,8 @@ export default function ReportsFinancePage() {
                       </div>
                       {[
                         { label: 'رصيد النقد أول المدة', value: extra.openCash,  color: '#0891b2' },
-                        { label: 'صافي التغير في النقد',  value: extra.netCash,   color: extra.netCash  >= 0 ? '#0ea77b' : '#c81e1e' },
-                        { label: 'رصيد النقد آخر المدة', value: extra.closeCash, color: extra.closeCash >= 0 ? '#0ea77b' : '#c81e1e' },
+                        { label: 'صافي التغير في النقد',  value: extra.netCash,   color: (extra.netCash ?? 0) >= 0 ? '#0ea77b' : '#c81e1e' },
+                        { label: 'رصيد النقد آخر المدة', value: extra.closeCash, color: (extra.closeCash ?? 0) >= 0 ? '#0ea77b' : '#c81e1e' },
                       ].map((row, i) => (
                         <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 16px', borderBottom: i < 2 ? '1px solid #e5e7eb' : 'none', background: i === 2 ? '#ecfeff' : 'white' }}>
                           <span style={{ fontWeight: i === 2 ? 700 : 400 }}>{row.label}</span>
@@ -1423,11 +1483,11 @@ export default function ReportsFinancePage() {
                             { label: 'صافي التغير في النقد',   curr: extra?.netCash,        comp: compareSummary.netCash,   isExp: false },
                             { label: 'رصيد النقد آخر المدة',   curr: extra?.closeCash,      comp: compareSummary.closeCash, isExp: false, isTotal: true },
                           ].map((row, i) => {
-                            const ch = fmtChange(row.curr || 0, row.comp || 0, row.isExp)
+                            const ch = fmtChange(Number(row.curr || 0), row.comp || 0, row.isExp)
                             return (
                               <tr key={i} style={{ borderBottom: '1px solid #f1f5f9', background: row.isTotal ? '#ecfeff' : 'white', fontWeight: row.isTotal ? 700 : 400 }}>
                                 <td style={{ padding: '9px 14px' }}>{row.label}</td>
-                                <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: (row.curr || 0) >= 0 ? '#0ea77b' : '#c81e1e', fontWeight: 600 }}>{fmt(row.curr || 0)}</td>
+                                <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: Number(row.curr || 0) >= 0 ? '#0ea77b' : '#c81e1e', fontWeight: 600 }}>{fmt(row.curr || 0)}</td>
                                 <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#9ca3af' }}>{fmt(row.comp || 0)}</td>
                                 <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: ch.color, fontWeight: 600 }}>{ch.diff > 0 ? '+' : ''}{fmt(ch.diff)}</td>
                                 <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: ch.color, fontWeight: 700 }}>{ch.pct}</td>
@@ -1540,11 +1600,11 @@ export default function ReportsFinancePage() {
                     <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
                       <td style={{ padding: '9px 14px' }}>الإجمالي</td>
                       <td style={{ padding: '9px 14px', textAlign: 'center' }}>{results.reduce((s: number, r: any) => s + r.count, 0)}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace' }}>{fmt(results.reduce((s: number, r: any) => s + r.subtotal, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace' }}>{fmt(results.reduce((s, r) => s + r.subtotal, 0))}</td>
                       <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#6366f1' }}>{fmt(results.reduce((s: number, r: any) => s + r.vat, 0))}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(results.reduce((s: number, r: any) => s + r.total, 0))}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(results.reduce((s: number, r: any) => s + r.paid, 0))}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{fmt(results.reduce((s: number, r: any) => s + r.due, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(results.reduce((s, r) => s + r.total, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(results.reduce((s, r) => s + r.paid, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{fmt(results.reduce((s, r) => s + r.due, 0))}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1729,7 +1789,7 @@ export default function ReportsFinancePage() {
                         <td colSpan={4} style={{ padding: '9px 14px', fontWeight: 700, color: '#0891b2' }}>رصيد أول المدة — {fDateFrom}</td>
                         <td style={{ padding: '9px 14px' }} />
                         <td style={{ padding: '9px 14px' }} />
-                        <td style={{ padding: '9px 14px', fontFamily: 'monospace', fontWeight: 700, color: summary['رصيد أول المدة'] >= 0 ? '#0ea77b' : '#c81e1e' }}>{fmt(Math.abs(summary['رصيد أول المدة']))}</td>
+                        <td style={{ padding: '9px 14px', fontFamily: 'monospace', fontWeight: 700, color: Number(summary['رصيد أول المدة']) >= 0 ? '#0ea77b' : '#c81e1e' }}>{fmt(Math.abs(Number(summary['رصيد أول المدة'])))}</td>
                       </tr>
                     )}
                     {results.map((r: any, i) => (
@@ -1749,7 +1809,7 @@ export default function ReportsFinancePage() {
                         <td colSpan={4} style={{ padding: '9px 14px', color: '#0891b2' }}>رصيد آخر المدة — {fDateTo}</td>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#1a56db' }}>{fmt(summary['إجمالي المدين'])}</td>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(summary['إجمالي الدائن'])}</td>
-                        <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: summary['رصيد آخر المدة'] >= 0 ? '#0ea77b' : '#c81e1e' }}>{fmt(Math.abs(summary['رصيد آخر المدة']))}</td>
+                        <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: Number(summary['رصيد آخر المدة']) >= 0 ? '#0ea77b' : '#c81e1e' }}>{fmt(Math.abs(Number(summary['رصيد آخر المدة'])))}</td>
                       </tr>
                     )}
                   </tbody>
