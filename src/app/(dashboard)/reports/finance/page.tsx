@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import { escapeHtml } from '@/lib/escape-html'
 import { DollarSign, Search, X, Download, Printer } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { ACC } from '@/lib/account-codes'
@@ -52,6 +53,69 @@ type EquityRow = { component: string; code: string; open: number; change: number
 type TotalsByParty = { count: number; subtotal: number; vat: number; total: number }
 type SalesByClient = TotalsByParty & { client: string; paid: number; due: number }
 type PurchasesByVendor = TotalsByParty & { vendor: string }
+
+type StatementRow = AccountSummary & { debit: number; credit: number; balance: number; section: string }
+type TrialRow = AccountSummary & { debit: number; credit: number; open: number; close: number }
+type InvoiceReference = {
+  invoice_number: string | null
+  invoice_date: string
+  client_name?: string | null
+  vendor_name?: string | null
+  total_amount: LedgerMoney
+  status: string | null
+}
+type SalesInvoice = InvoiceReference & {
+  due_date: string | null
+  subtotal: LedgerMoney
+  vat_amount: LedgerMoney
+}
+type PurchaseOrder = {
+  po_number: string | null
+  po_date: string
+  vendor_name: string | null
+  status: string | null
+  subtotal: LedgerMoney
+  vat_amount: LedgerMoney
+  total_amount: LedgerMoney
+}
+type VatDocument = {
+  id?: number
+  status?: string
+  subtotal?: number | null
+  vat_amount?: number | null
+  total_amount?: number | null
+  invoice_number?: string | null
+  invoice_date?: string | null
+  po_number?: string | null
+  po_date?: string | null
+  client_name?: string | null
+  vendor_name?: string | null
+  vat_rate?: number | null
+}
+type JournalLine = LedgerLineSummary & {
+  entry_id: number
+  description: string | null
+  account?: Pick<AccountSummary, 'id' | 'code' | 'name'>
+}
+type FinanceReportRows = {
+  statements: StatementRow
+  cashflow: CashFlowRow
+  equity: EquityRow
+  salesInvoices: SalesInvoice
+  salesSummary: SalesByClient
+  aging: SalesInvoice & { days: number; bucket: string }
+  reconciliation: InvoiceReference
+  purchaseOrders: PurchaseOrder
+  purchaseSummary: PurchasesByVendor
+  vatNet: { item: string; amount: number; type: 'credit' | 'debit' | 'net' }
+  vatDocuments: VatDocument
+  trial: TrialRow
+  ledger: DrillRow & { balance: number }
+  journal: EntrySummary & { total_debit: LedgerMoney; total_credit: LedgerMoney; lines: JournalLine[] }
+}
+type FinanceReportResult = {
+  [K in keyof FinanceReportRows]: { kind: K; selection: string; rows: FinanceReportRows[K][] }
+}[keyof FinanceReportRows]
 
 type ReportExtra = {
   balanced?: boolean
@@ -314,7 +378,7 @@ export default function ReportsFinancePage() {
   const { tenant } = useStore()
   const [selected,  setSelected]  = useState<string | null>(null)
   const [loading,   setLoading]   = useState(false)
-  const [results,   setResults]   = useState<any[]>([])
+  const [storedResult, setResult]   = useState<FinanceReportResult | null>(null)
   const [accounts,  setAccounts]  = useState<AccountSummary[]>([])
   const [clients,   setClients]   = useState<{ id: number; name: string }[]>([])
   const [fDateFrom, setFDateFrom] = useState(firstOfYear)
@@ -330,11 +394,14 @@ export default function ReportsFinancePage() {
   const [compareType,    setCompareType]    = useState<'yoy' | 'prev' | 'custom'>('yoy') // yoy=نفس الفترة عام سابق، prev=الفترة السابقة، custom=مخصص
   const [cDateFrom,      setCDateFrom]      = useState('')
   const [cDateTo,        setCDateTo]        = useState('')
-  const [compareResults, setCompareResults] = useState<any[]>([])
+  const [compareResults, setCompareResults] = useState<StatementRow[]>([])
   const [compareSummary, setCompareSummary] = useState<ComparisonSummary | null>(null)
 
   // ── تفاصيل الحساب (Drill-down) ──
   const [drill, setDrill] = useState<{ acc: Pick<AccountSummary, 'id' | 'name' | 'code'>; rows: DrillRow[]; loading: boolean } | null>(null)
+
+  const result = storedResult?.selection === selected ? storedResult : null
+  const results = result?.rows ?? []
 
   // حساب تواريخ فترة المقارنة تلقائياً
   function getCompareDates(isBalanceSheet = false): { from: string; to: string; label: string } {
@@ -442,7 +509,7 @@ export default function ReportsFinancePage() {
       await calculateReport()
     } catch (error) {
       console.error('تعذر تحميل التقرير المالي', error)
-      setResults([]); setSummary(null); setExtra(null)
+      setResult(null); setSummary(null); setExtra(null)
       setCompareResults([]); setCompareSummary(null)
       toast.error('تعذر تحميل بيانات التقرير المالي. أعد المحاولة.')
     } finally {
@@ -452,7 +519,7 @@ export default function ReportsFinancePage() {
 
   async function calculateReport() {
     if (!tenant || !selected) return
-    setLoading(true); setResults([]); setSummary(null); setExtra(null)
+    setLoading(true); setResult(null); setSummary(null); setExtra(null)
     setCompareResults([]); setCompareSummary(null)
 
     // ══════════════════════════════════════════
@@ -467,11 +534,11 @@ export default function ReportsFinancePage() {
       const totRev   = revenues.reduce((s, a) => s + a.balance, 0)
       const totCost  = costs.reduce((s, a) => s + a.balance, 0)
       const totExp   = expenses.reduce((s, a) => s + a.balance, 0)
-      setResults([
+      setResult({ kind: 'statements', selection: selected, rows: [
         ...revenues.map(a => ({ ...a, section: INCOME_ACCOUNT_TYPES[0] })),
         ...costs.map(a    => ({ ...a, section: INCOME_ACCOUNT_TYPES[1] })),
         ...expenses.map(a => ({ ...a, section: INCOME_ACCOUNT_TYPES[2] })),
-      ])
+      ] })
       setSummary({ revenues: totRev, costs: totCost, grossProfit: totRev - totCost, expenses: totExp, net: totRev - totCost - totExp })
 
       // فترة المقارنة
@@ -503,11 +570,11 @@ export default function ReportsFinancePage() {
       const assets      = bsData.filter(a => a.account_type === 'أصول'         && a.balance !== 0)
       const liabilities = bsData.filter(a => a.account_type === 'خصوم'         && a.balance !== 0)
       const equity      = bsData.filter(a => a.account_type === 'حقوق ملكية'   && a.balance !== 0)
-      setResults([
+      setResult({ kind: 'statements', selection: selected, rows: [
         ...assets.map(a      => ({ ...a, section: 'أصول' })),
         ...liabilities.map(a => ({ ...a, section: 'خصوم' })),
         ...equity.map(a      => ({ ...a, section: 'حقوق الملكية' })),
-      ])
+      ] })
       const totAssets = assets.reduce((s, a) => s + a.balance, 0)
       const totLiab   = liabilities.reduce((s, a) => s + a.balance, 0)
       const totEquity = equity.reduce((s, a) => s + a.balance, 0)
@@ -578,7 +645,7 @@ export default function ReportsFinancePage() {
       }
 
       const { rows, openCash, netCash, closeCash, operating, investing, financing } = await loadPeriod(fDateFrom, fDateTo)
-      setResults(rows)
+      setResult({ kind: 'cashflow', selection: selected, rows })
       setExtra({ openCash, netCash, closeCash, cashAccounts: cashAccs.map(account => account.name).join('، ') })
       setSummary({
         'رصيد النقد أول المدة': openCash,
@@ -639,7 +706,7 @@ export default function ReportsFinancePage() {
       // سطر الإجمالي
       rows.push({ component: 'إجمالي حقوق الملكية', code: '', open: totalOpen, change: totalChange, close: totalClose, isTotal: true })
 
-      setResults(rows)
+      setResult({ kind: 'equity', selection: selected, rows })
       setSummary({
         'إجمالي أول المدة': totalOpen,
         'صافي ربح الفترة':  currNetIncome,
@@ -653,9 +720,9 @@ export default function ReportsFinancePage() {
       let q = supabase.from('finance_invoices').select('*')
         .eq('tenant_id', tenant.id).gte('invoice_date', fDateFrom).lte('invoice_date', fDateTo)
       if (fClient) q = q.eq('client_id', Number(fClient))
-      const { data, error } = await q.order('invoice_date', { ascending: false })
+      const { data, error } = await q.order('invoice_date', { ascending: false }).overrideTypes<SalesInvoice[], { merge: false }>()
       if (error) { toast.error('خطأ: ' + error.message); setLoading(false); return }
-      setResults(data || [])
+      setResult({ kind: 'salesInvoices', selection: selected, rows: data || [] })
       setSummary({
         'عدد الفواتير': (data || []).length,
         'إجمالي قبل الضريبة': (data || []).reduce((s, r) => s + Number(r.subtotal || 0), 0),
@@ -678,7 +745,7 @@ export default function ReportsFinancePage() {
         if (r.status === 'مدفوعة') grouped[k].paid += Number(r.total_amount || 0)
         else grouped[k].due += Number(r.total_amount || 0)
       })
-      setResults(Object.values(grouped).sort((a, b) => b.total - a.total))
+      setResult({ kind: 'salesSummary', selection: selected, rows: Object.values(grouped).sort((a, b) => b.total - a.total) })
       setSummary({
         'إجمالي المبيعات': Object.values(grouped).reduce((s, r) => s + r.total, 0),
         'المحصّل': Object.values(grouped).reduce((s, r) => s + r.paid, 0),
@@ -687,7 +754,7 @@ export default function ReportsFinancePage() {
 
     } else if (selected === 'aging') {
       const { data, error } = await supabase.from('finance_invoices').select('*')
-        .eq('tenant_id', tenant.id).neq('status', 'مدفوعة').order('invoice_date')
+        .eq('tenant_id', tenant.id).neq('status', 'مدفوعة').order('invoice_date').overrideTypes<SalesInvoice[], { merge: false }>()
       if (error) { toast.error('خطأ'); setLoading(false); return }
       const now = new Date()
       const aged = (data || []).map(inv => {
@@ -697,7 +764,7 @@ export default function ReportsFinancePage() {
           bucket: days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '+90'
         }
       })
-      setResults(aged)
+      setResult({ kind: 'aging', selection: selected, rows: aged })
       const buckets: Record<string, number> = { '0-30': 0, '31-60': 0, '61-90': 0, '+90': 0 }
       aged.forEach(r => { buckets[r.bucket] = (buckets[r.bucket] || 0) + Number(r.total_amount || 0) })
       setSummary({ ...buckets, 'الإجمالي': aged.reduce((s, r) => s + Number(r.total_amount || 0), 0) })
@@ -717,7 +784,7 @@ export default function ReportsFinancePage() {
       const glAccount = glData.find(a => a.code === ACC.CUSTOMER_RECEIVABLE)
       const glBalance = glAccount?.balance || 0
       const difference = subledgerTotal - glBalance
-      setResults(openInvoices)
+      setResult({ kind: 'reconciliation', selection: selected, rows: openInvoices })
       setSummary({
         'ذمم العملاء (1210) — دفتر الأستاذ': glBalance,
         'إجمالي الفواتير المستحقة': subledgerTotal,
@@ -732,9 +799,9 @@ export default function ReportsFinancePage() {
     } else if (selected === 'purchases_detail') {
       const { data, error } = await supabase.from('finance_purchase_orders').select('*')
         .eq('tenant_id', tenant.id).gte('po_date', fDateFrom).lte('po_date', fDateTo)
-        .order('po_date', { ascending: false })
+        .order('po_date', { ascending: false }).overrideTypes<PurchaseOrder[], { merge: false }>()
       if (error) { toast.error('خطأ'); setLoading(false); return }
-      setResults(data || [])
+      setResult({ kind: 'purchaseOrders', selection: selected, rows: data || [] })
       setSummary({
         'عدد أوامر الشراء': (data || []).length,
         'إجمالي قبل الضريبة': (data || []).reduce((s, r) => s + Number(r.subtotal || 0), 0),
@@ -753,7 +820,7 @@ export default function ReportsFinancePage() {
         grouped[k].count++; grouped[k].subtotal += Number(r.subtotal || 0)
         grouped[k].vat += Number(r.vat_amount || 0); grouped[k].total += Number(r.total_amount || 0)
       })
-      setResults(Object.values(grouped).sort((a, b) => b.total - a.total))
+      setResult({ kind: 'purchaseSummary', selection: selected, rows: Object.values(grouped).sort((a, b) => b.total - a.total) })
       setSummary({ 'إجمالي المشتريات': Object.values(grouped).reduce((s, r) => s + r.total, 0) })
 
     } else if (selected === 'ap_reconcile') {
@@ -770,7 +837,7 @@ export default function ReportsFinancePage() {
       const glAccount = glData.find(a => a.code === ACC.SUPPLIER_PAYABLE)
       const glBalance = glAccount?.balance || 0
       const difference = subledgerTotal - glBalance
-      setResults(openInvoices || [])
+      setResult({ kind: 'reconciliation', selection: selected, rows: openInvoices || [] })
       setSummary({
         'ذمم الموردين (2110) — دفتر الأستاذ': glBalance,
         'إجمالي فواتير الموردين المستحقة': subledgerTotal,
@@ -786,17 +853,17 @@ export default function ReportsFinancePage() {
       // VAT report is a reconciliation preview, NOT a tax return.
       // Purchase orders do not establish input VAT entitlement.
       // Only issued sales and approved supplier invoices are considered.
-      type VatRow = { id?: number; status?: string; vat_amount?: number | null; subtotal?: number | null; total_amount?: number | null; [key: string]: unknown }
-      async function loadVatDocuments(tableName: string, dateColumn: string, statuses: string[]): Promise<VatRow[]> {
-        const allRows: VatRow[] = []
+      async function loadVatDocuments(tableName: string, dateColumn: string, statuses: string[]): Promise<VatDocument[]> {
+        const allRows: VatDocument[] = []
         const pageSize = 500
         for (let offset = 0; ; offset += pageSize) {
           const { data, error } = await supabase.from(tableName).select('*')
             .eq('tenant_id', tenant!.id).gte(dateColumn, fDateFrom).lte(dateColumn, fDateTo)
             .in('status', statuses)
             .order('id', { ascending: true }).range(offset, offset + pageSize - 1)
+            .overrideTypes<VatDocument[], { merge: false }>()
           if (error) throw new Error(`تعذر استخراج ${tableName}: ${error.message}`)
-          allRows.push(...((data || []) as VatRow[]))
+          allRows.push(...(data || []))
           if ((data || []).length < pageSize) return allRows
         }
       }
@@ -809,13 +876,13 @@ export default function ReportsFinancePage() {
         const vat = calculateVatSnapshot({ sales, purchases, creditNotes, purchaseReturns, purchaseDebitNotes })
 
         if (selected === 'tax_net') {
-          setResults([
+          setResult({ kind: 'vatNet', selection: selected, rows: [
             { item: 'ضريبة المخرجات من الفواتير الصادرة', amount: vat.outputVat, type: 'credit' },
             { item: 'مطروحًا: الإشعارات الدائنة المعتمدة', amount: -vat.creditNoteVat, type: 'credit' },
             { item: 'ضريبة المدخلات من فواتير الموردين المعتمدة (قيد التحقق)', amount: vat.purchaseVat, type: 'debit' },
             { item: 'مطروحًا: مرتجعات المشتريات والإشعارات المدينة', amount: -vat.purchaseAdjustmentsVat, type: 'debit' },
             { item: 'صافي الضريبة الأولي — ليس إقرارًا', amount: vat.netVat, type: 'net' },
-          ])
+          ] })
           setSummary({
             'ضريبة المخرجات بعد الإشعارات': vat.netOutputVat,
             'ضريبة المدخلات الأولية بعد التسويات': vat.netInputVat,
@@ -823,7 +890,7 @@ export default function ReportsFinancePage() {
           })
         } else {
           const rows = selected === 'tax_purchases' ? purchases : sales
-          setResults(rows)
+          setResult({ kind: 'vatDocuments', selection: selected, rows })
           setSummary({
             'الوعاء الضريبي الأولي': rows.reduce((sum, row) => sum + Number(row.subtotal || 0), 0),
             'الضريبة الأولية قبل التسويات': rows.reduce((sum, row) => sum + Number(row.vat_amount || 0), 0),
@@ -832,7 +899,7 @@ export default function ReportsFinancePage() {
         }
       } catch (error: unknown) {
         toast.error(error instanceof Error ? error.message : 'تعذر احتساب ضريبة القيمة المضافة')
-        setResults([])
+        setResult(null)
         setSummary(null)
       }
 
@@ -861,7 +928,7 @@ export default function ReportsFinancePage() {
         return { ...a, open, debit, credit, close }
       }).filter(a => a.open !== 0 || a.debit !== 0 || a.credit !== 0)
 
-      setResults(rows)
+      setResult({ kind: 'trial', selection: selected, rows })
       setSummary({
         'إجمالي أول المدة مدين': rows.filter(r => r.open > 0).reduce((s, r) => s + r.open, 0),
         'إجمالي أول المدة دائن': rows.filter(r => r.open < 0).reduce((s, r) => s + Math.abs(r.open), 0),
@@ -881,7 +948,7 @@ export default function ReportsFinancePage() {
       const { data: entries } = await supabase.from('finance_journal_entries')
         .select('id, entry_number, entry_date, description, reference_type')
         .eq('tenant_id', tenant.id).gte('entry_date', fDateFrom).lte('entry_date', fDateTo).order('entry_date')
-      if (!entries?.length) { setResults([]); setLoading(false); return }
+      if (!entries?.length) { setResult(null); setLoading(false); return }
       const entryIds = entries.map((e) => e.id)
       const { data: lines } = await supabase.from('finance_journal_lines')
         .select('entry_id, debit, credit, description').eq('account_id', Number(fAccount)).in('entry_id', entryIds)
@@ -903,7 +970,7 @@ export default function ReportsFinancePage() {
           balance:     runningBalance,
         }
       })
-      setResults(ledgerRows)
+      setResult({ kind: 'ledger', selection: selected, rows: ledgerRows })
       setSummary({
         'رصيد أول المدة':   openBalance,
         'إجمالي المدين':   ledgerRows.reduce((s, r) => s + r.debit,  0),
@@ -925,12 +992,12 @@ export default function ReportsFinancePage() {
       const { data: accsMap } = await supabase.from('finance_accounts').select('id, code, name').eq('tenant_id', tenant.id)
       const accById: Partial<Record<number, Pick<AccountSummary, 'id' | 'code' | 'name'>>> = {}
       ;(accsMap || []).forEach((a) => { accById[a.id] = a })
-      const linesByEntry: Record<number, (LedgerLineSummary & { entry_id: number; description: string | null; account?: Pick<AccountSummary, 'id' | 'code' | 'name'> })[]> = {}
+      const linesByEntry: Record<number, JournalLine[]> = {}
       ;(lines || []).forEach((l) => {
         if (!linesByEntry[l.entry_id]) linesByEntry[l.entry_id] = []
         linesByEntry[l.entry_id].push({ ...l, account: accById[l.account_id] })
       })
-      setResults((entries || []).map((e) => ({ ...e, lines: linesByEntry[e.id] || [] })))
+      setResult({ kind: 'journal', selection: selected, rows: (entries || []).map((e) => ({ ...e, lines: linesByEntry[e.id] || [] })) })
       setSummary({
         'عدد القيود': (entries || []).length,
         'إجمالي المدين': (entries || []).reduce((s: number, e) => s + Number(e.total_debit || 0), 0),
@@ -958,7 +1025,7 @@ export default function ReportsFinancePage() {
       days:'الأيام',bucket:'الفئة',
     }
     const arabicHeaders = headers.map((h: string) => labelMap[h] || h)
-    const rows = results.map((r: any) => headers.map((h: string) => {
+    const rows = results.map((r: Record<string, unknown>) => headers.map((h: string) => {
       const v = r[h]
       return typeof v === 'number' ? v : String(v ?? '')
     }))
@@ -987,21 +1054,21 @@ export default function ReportsFinancePage() {
       category:'الفئة',refType:'نوع التدفق',inflow:'تدفق داخل',outflow:'تدفق خارج',net:'الصافي',
     }
     const arabicHeaders = headers.map((h: string) => labelMap[h] || h)
-    const rowsHtml = results.map((r: any, i: number) => {
+    const rowsHtml = results.map((r: Record<string, unknown>, i) => {
       const cells = headers.map((h: string) => {
         const v = r[h]
         const isNum = typeof v === 'number' && h !== 'count'
         const val = isNum ? Number(v).toLocaleString('ar-SA', { minimumFractionDigits: 2 }) : String(v ?? '—')
-        return '<td style="padding:6px 10px;border:1px solid #e5e7eb' + (isNum ? ';text-align:center;font-family:monospace' : '') + '">' + val + '</td>'
+        return '<td style="padding:6px 10px;border:1px solid #e5e7eb' + (isNum ? ';text-align:center;font-family:monospace' : '') + '">' + escapeHtml(val) + '</td>'
       }).join('')
       return '<tr style="background:' + (i % 2 === 0 ? 'white' : '#f8fafc') + '">' + cells + '</tr>'
     }).join('')
     const headersHtml = arabicHeaders.map((h: string) =>
-      '<th style="padding:8px 10px;background:#1a56db;color:white;border:1px solid #1a56db;font-weight:600">' + h + '</th>'
+      '<th style="padding:8px 10px;background:#1a56db;color:white;border:1px solid #1a56db;font-weight:600">' + escapeHtml(h) + '</th>'
     ).join('')
     const sumHtml = summary ? Object.entries(summary).map(([k, v]) =>
-      '<div><div style="color:#9ca3af;font-size:11px">' + k + '</div><div style="font-weight:700">' +
-      (typeof v === 'number' ? Number(v).toLocaleString('ar-SA', { minimumFractionDigits: 2 }) + ' ر.س' : String(v)) +
+      '<div><div style="color:#9ca3af;font-size:11px">' + escapeHtml(k) + '</div><div style="font-weight:700">' +
+      (typeof v === 'number' ? Number(v).toLocaleString('ar-SA', { minimumFractionDigits: 2 }) + ' ر.س' : escapeHtml(v)) +
       '</div></div>'
     ).join('') : ''
     const summaryBlock = summary ? '<div style="margin-bottom:16px;display:flex;gap:20px;flex-wrap:wrap;background:#f8fafc;padding:12px;border-radius:8px">' + sumHtml + '</div>' : ''
@@ -1046,7 +1113,7 @@ export default function ReportsFinancePage() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '10px' }}>
             {group.reports.map(r => (
-              <button key={r.id} onClick={() => { setSelected(r.id); setResults([]); setSummary(null); setExtra(null) }}
+              <button key={r.id} onClick={() => { setSelected(r.id); setResult(null); setSummary(null); setExtra(null) }}
                 style={{ textAlign: 'right', padding: '14px', borderRadius: '10px', border: `2px solid ${selected === r.id ? group.color : group.border}`, background: selected === r.id ? group.bg : 'white', cursor: 'pointer', transition: 'all 0.15s' }}>
                 <div style={{ fontSize: '1.2rem', marginBottom: '4px' }}>{r.icon}</div>
                 <div style={{ fontWeight: 700, fontSize: '0.82rem', color: selected === r.id ? group.color : '#1a1a2e', marginBottom: '3px' }}>{r.title}</div>
@@ -1067,7 +1134,7 @@ export default function ReportsFinancePage() {
               {report.icon} {report.title}
               {extra?.accountName && <span style={{ fontWeight: 400, color: '#6b7280', marginRight: '8px' }}>— {extra.accountName}</span>}
             </div>
-            <button onClick={() => { setSelected(null); setResults([]); setSummary(null) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
+            <button onClick={() => { setSelected(null); setResult(null); setSummary(null) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
               <X style={{ width: '16px', height: '16px' }} />
             </button>
           </div>
@@ -1240,7 +1307,7 @@ export default function ReportsFinancePage() {
             <div style={{ overflowX: 'auto' }}>
 
               {/* ══ قائمة الدخل ══ */}
-              {selected === 'income' && summary && (
+              {result?.kind === 'statements' && selected === 'income' && summary && (
                 <div style={{ padding: '20px', maxWidth: showCompare && compareResults.length ? '900px' : '680px', margin: '0 auto' }}>
                   <div style={{ border: '1px solid #bfdbfe', borderRadius: '12px', overflow: 'hidden' }}>
                     {/* رأس */}
@@ -1252,7 +1319,7 @@ export default function ReportsFinancePage() {
                     </div>
                     {INCOME_ACCOUNT_TYPES.map(section => {
                       const isExp  = section === 'مصروفات' || section === 'تكلفة'
-                      const items  = results.filter(r => r.section === section)
+                      const items  = result.rows.filter(r => r.section === section)
                       const total  = items.reduce((s, r) => s + r.balance, 0)
                       const color  = isExp ? '#c81e1e' : '#0ea77b'
                       const bg     = isExp ? '#fef2f2' : '#ecfdf5'
@@ -1329,7 +1396,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ قائمة المركز المالي ══ */}
-              {selected === 'balance_sheet' && (
+              {result?.kind === 'statements' && selected === 'balance_sheet' && (
                 <div style={{ padding: '20px', maxWidth: showCompare && compareResults.length ? '900px' : '700px', margin: '0 auto' }}>
                   <div style={{ border: '1px solid #bfdbfe', borderRadius: '12px', overflow: 'hidden' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: showCompare && compareResults.length ? '2fr 1fr 1fr 1fr' : '1fr auto', padding: '12px 16px', background: '#1a56db', color: 'white', fontWeight: 700, fontSize: '0.875rem', textAlign: 'center' }}>
@@ -1343,7 +1410,7 @@ export default function ReportsFinancePage() {
                       { section: 'خصوم',           color: '#c81e1e', bg: '#fef2f2' },
                       { section: 'حقوق الملكية',   color: '#7c3aed', bg: '#f5f3ff' },
                     ].map(({ section, color, bg }) => {
-                      const items  = results.filter(r => r.section === section)
+                      const items  = result.rows.filter(r => r.section === section)
                       const total  = items.reduce((s, r) => s + r.balance, 0) + (section === 'حقوق الملكية' ? Number(summary?.netIncome || 0) : 0)
                       const cMap: Record<number, number> = {}
                       compareResults.filter(r => r.section === section).forEach(r => { cMap[r.id] = r.balance })
@@ -1396,7 +1463,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ التدفقات النقدية ══ */}
-              {selected === 'cashflow' && (
+              {result?.kind === 'cashflow' && (
                 <div style={{ padding: '20px' }}>
                   {extra?.cashAccounts && (
                     <div style={{ marginBottom: '12px', fontSize: '0.78rem', color: '#6b7280', background: '#f8fafc', padding: '8px 12px', borderRadius: '8px' }}>
@@ -1412,7 +1479,7 @@ export default function ReportsFinancePage() {
                   )}
                   {/* التدفقات مقسمة بالفئات */}
                   {['تشغيلية', 'استثمارية', 'تمويلية'].map(category => {
-                    const catRows = results.filter((r: any) => r.category === category)
+                    const catRows = result.rows.filter(r => r.category === category)
                     if (!catRows.length) return null
                     const colorMap: Record<string, string> = { 'تشغيلية': '#0ea77b', 'استثمارية': '#1a56db', 'تمويلية': '#7c3aed' }
                     const bgMap:    Record<string, string> = { 'تشغيلية': '#ecfdf5', 'استثمارية': '#eff6ff', 'تمويلية': '#f5f3ff' }
@@ -1429,7 +1496,7 @@ export default function ReportsFinancePage() {
                             ))}
                           </tr></thead>
                           <tbody>
-                            {catRows.map((r: any, i) => (
+                            {catRows.map((r, i) => (
                               <tr key={i} style={{ borderBottom: '1px solid #f9fafb', background: r.isTotal ? bg : 'white' }}>
                                 <td style={{ padding: '8px 14px', fontWeight: r.isTotal ? 700 : 400, color: r.isTotal ? color : '#374151', paddingRight: r.isTotal ? '14px' : '24px' }}>{r.refType}</td>
                                 <td style={{ padding: '8px 14px', fontFamily: 'monospace', color: '#0ea77b', fontWeight: r.isTotal ? 700 : 400 }}>{!r.isTotal && r.inflow > 0 ? fmt(r.inflow) : ''}</td>
@@ -1500,7 +1567,7 @@ export default function ReportsFinancePage() {
                   )}
                 </div>
               )}
-              {selected === 'equity' && (
+              {result?.kind === 'equity' && (
                 <div style={{ padding: '20px' }}>
                   <div style={{ border: '1px solid #ddd6fe', borderRadius: '12px', overflow: 'hidden' }}>
                     <div style={{ padding: '12px 16px', background: '#7c3aed', color: 'white', textAlign: 'center', fontWeight: 700 }}>
@@ -1513,7 +1580,7 @@ export default function ReportsFinancePage() {
                       <span style={{ textAlign: 'center' }}>التغير خلال الفترة</span>
                       <span style={{ textAlign: 'center' }}>رصيد آخر المدة</span>
                     </div>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', padding: '10px 16px', borderBottom: '1px solid #f3f4f6', background: r.isTotal ? '#f5f3ff' : r.isRetained ? '#fafafa' : 'white', fontWeight: r.isTotal ? 700 : 400, fontSize: '0.82rem' }}>
                         <span style={{ color: r.isTotal ? '#7c3aed' : r.isRetained ? '#0ea77b' : '#374151' }}>
                           {r.code ? `${r.code} — ` : ''}{r.component}
@@ -1534,13 +1601,13 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ صافي الضريبة ══ */}
-              {selected === 'tax_net' && (
+              {result?.kind === 'vatNet' && (
                 <div style={{ padding: '20px', maxWidth: '500px', margin: '0 auto' }}>
                   <div style={{ border: '1px solid #c7d2fe', borderRadius: '12px', overflow: 'hidden' }}>
                     <div style={{ padding: '12px 16px', background: '#6366f1', color: 'white', textAlign: 'center', fontWeight: 700 }}>
                       صافي الضريبة المستحقة — من {fDateFrom} إلى {fDateTo}
                     </div>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <div key={i} style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f3f4f6', background: r.type === 'net' ? '#eef2ff' : 'white', fontWeight: r.type === 'net' ? 800 : 400 }}>
                         <span>{r.item}</span>
                         <span style={{ fontFamily: 'monospace', color: r.type === 'net' ? (r.amount >= 0 ? '#c81e1e' : '#0ea77b') : '#374151', fontWeight: 700 }}>{fmt(r.amount)} ر.س</span>
@@ -1551,7 +1618,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ فواتير المبيعات ══ */}
-              {(selected === 'sales_detail' || selected === 'statement') && (
+              {result?.kind === 'salesInvoices' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['رقم الفاتورة', 'التاريخ', 'الاستحقاق', 'العميل', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'الحالة'].map(h => (
@@ -1559,11 +1626,11 @@ export default function ReportsFinancePage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', fontWeight: 700, color: '#1a56db' }}>{r.invoice_number}</td>
                         <td style={{ padding: '9px 14px', color: '#6b7280' }}>{r.invoice_date}</td>
-                        <td style={{ padding: '9px 14px', color: r.due_date < today && r.status !== 'مدفوعة' ? '#c81e1e' : '#6b7280' }}>{r.due_date || '—'}</td>
+                        <td style={{ padding: '9px 14px', color: r.due_date && r.due_date < today && r.status !== 'مدفوعة' ? '#c81e1e' : '#6b7280' }}>{r.due_date || '—'}</td>
                         <td style={{ padding: '9px 14px', fontWeight: 600 }}>{r.client_name || '—'}</td>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace' }}>{fmt(r.subtotal)}</td>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#6366f1' }}>{fmt(r.vat_amount)}</td>
@@ -1578,7 +1645,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ ملخص مبيعات حسب العميل ══ */}
-              {selected === 'sales_summary' && (
+              {result?.kind === 'salesSummary' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#ecfdf5' }}>
                     {['العميل', 'عدد الفواتير', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'المحصّل', 'المستحق'].map(h => (
@@ -1586,7 +1653,7 @@ export default function ReportsFinancePage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', fontWeight: 700 }}>{r.client}</td>
                         <td style={{ padding: '9px 14px', textAlign: 'center' }}>{r.count}</td>
@@ -1599,12 +1666,12 @@ export default function ReportsFinancePage() {
                     ))}
                     <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
                       <td style={{ padding: '9px 14px' }}>الإجمالي</td>
-                      <td style={{ padding: '9px 14px', textAlign: 'center' }}>{results.reduce((s: number, r: any) => s + r.count, 0)}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace' }}>{fmt(results.reduce((s, r) => s + r.subtotal, 0))}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#6366f1' }}>{fmt(results.reduce((s: number, r: any) => s + r.vat, 0))}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(results.reduce((s, r) => s + r.total, 0))}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(results.reduce((s, r) => s + r.paid, 0))}</td>
-                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{fmt(results.reduce((s, r) => s + r.due, 0))}</td>
+                      <td style={{ padding: '9px 14px', textAlign: 'center' }}>{result.rows.reduce((s: number, r) => s + r.count, 0)}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace' }}>{fmt(result.rows.reduce((s, r) => s + r.subtotal, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#6366f1' }}>{fmt(result.rows.reduce((s: number, r) => s + r.vat, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(result.rows.reduce((s, r) => s + r.total, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(result.rows.reduce((s, r) => s + r.paid, 0))}</td>
+                      <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{fmt(result.rows.reduce((s, r) => s + r.due, 0))}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1612,7 +1679,7 @@ export default function ReportsFinancePage() {
 
               
               {/* ══ مطابقة الذمم ══ */}
-              {(selected === 'ar_reconcile' || selected === 'ap_reconcile') && (
+              {result?.kind === 'reconciliation' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#eff6ff' }}>
                     {['الرقم', 'التاريخ', selected === 'ap_reconcile' ? 'المورد' : 'العميل', 'المبلغ', 'الحالة'].map(h => (
@@ -1620,7 +1687,7 @@ export default function ReportsFinancePage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i: number) => (
+                    {result.rows.map((r, i: number) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace' }}>{r.invoice_number}</td>
                         <td style={{ padding: '9px 14px' }}>{r.invoice_date}</td>
@@ -1634,7 +1701,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ أعمار الديون ══ */}
-              {selected === 'aging' && (
+              {result?.kind === 'aging' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#fef2f2' }}>
                     {['رقم الفاتورة', 'تاريخ الفاتورة', 'تاريخ الاستحقاق', 'العميل', 'المبلغ', 'الأيام', 'الفئة'].map(h => (
@@ -1642,7 +1709,7 @@ export default function ReportsFinancePage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', fontWeight: 700 }}>{r.invoice_number}</td>
                         <td style={{ padding: '9px 14px', color: '#6b7280' }}>{r.invoice_date}</td>
@@ -1660,7 +1727,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ المشتريات التفصيلية ══ */}
-              {selected === 'purchases_detail' && (
+              {result?.kind === 'purchaseOrders' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f5f3ff' }}>
                     {['رقم أمر الشراء', 'التاريخ', 'المورد', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'الحالة'].map(h => (
@@ -1668,7 +1735,7 @@ export default function ReportsFinancePage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', fontWeight: 700, color: '#7c3aed' }}>{r.po_number}</td>
                         <td style={{ padding: '9px 14px', color: '#6b7280' }}>{r.po_date}</td>
@@ -1684,7 +1751,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ ملخص مشتريات حسب المورد ══ */}
-              {selected === 'purchases_summary' && (
+              {result?.kind === 'purchaseSummary' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f5f3ff' }}>
                     {['المورد', 'عدد الأوامر', 'قبل الضريبة', 'الضريبة', 'الإجمالي'].map(h => (
@@ -1692,7 +1759,7 @@ export default function ReportsFinancePage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', fontWeight: 700 }}>{r.vendor}</td>
                         <td style={{ padding: '9px 14px', textAlign: 'center' }}>{r.count}</td>
@@ -1706,7 +1773,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ الضريبة (مبيعات أو مشتريات) ══ */}
-              {(selected === 'tax_sales' || selected === 'tax_purchases') && (
+              {result?.kind === 'vatDocuments' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#eef2ff' }}>
                     {['الرقم', 'التاريخ', selected === 'tax_purchases' ? 'المورد' : 'العميل', 'الوعاء الضريبي', 'النسبة', 'الضريبة', 'الإجمالي'].map(h => (
@@ -1714,7 +1781,7 @@ export default function ReportsFinancePage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', fontWeight: 700 }}>{r.invoice_number || r.po_number}</td>
                         <td style={{ padding: '9px 14px', color: '#6b7280' }}>{r.invoice_date || r.po_date}</td>
@@ -1730,7 +1797,7 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ ميزان المراجعة ══ */}
-              {selected === 'trial' && (
+              {result?.kind === 'trial' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#ecfeff' }}>
@@ -1748,7 +1815,7 @@ export default function ReportsFinancePage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '8px 14px', fontFamily: 'monospace', color: '#0891b2', fontWeight: 700 }}>{r.code}</td>
                         <td style={{ padding: '8px 14px', fontWeight: 600 }}>{r.name}</td>
@@ -1763,19 +1830,19 @@ export default function ReportsFinancePage() {
                     ))}
                     <tr style={{ background: '#f0fafe', fontWeight: 700 }}>
                       <td colSpan={3} style={{ padding: '9px 14px' }}>الإجمالي</td>
-                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#0891b2' }}>{fmt(results.filter(r => r.open > 0).reduce((s, r) => s + r.open, 0))}</td>
-                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#0891b2' }}>{fmt(results.filter(r => r.open < 0).reduce((s, r) => s + Math.abs(r.open), 0))}</td>
-                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#7c3aed' }}>{fmt(results.reduce((s, r) => s + r.debit,  0))}</td>
-                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#7c3aed' }}>{fmt(results.reduce((s, r) => s + r.credit, 0))}</td>
-                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#0ea77b' }}>{fmt(results.filter(r => r.close > 0).reduce((s, r) => s + r.close, 0))}</td>
-                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#c81e1e' }}>{fmt(results.filter(r => r.close < 0).reduce((s, r) => s + Math.abs(r.close), 0))}</td>
+                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#0891b2' }}>{fmt(result.rows.filter(r => r.open > 0).reduce((s, r) => s + r.open, 0))}</td>
+                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#0891b2' }}>{fmt(result.rows.filter(r => r.open < 0).reduce((s, r) => s + Math.abs(r.open), 0))}</td>
+                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#7c3aed' }}>{fmt(result.rows.reduce((s, r) => s + r.debit,  0))}</td>
+                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#7c3aed' }}>{fmt(result.rows.reduce((s, r) => s + r.credit, 0))}</td>
+                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#0ea77b' }}>{fmt(result.rows.filter(r => r.close > 0).reduce((s, r) => s + r.close, 0))}</td>
+                      <td style={{ padding: '9px 10px', fontFamily: 'monospace', textAlign: 'center', color: '#c81e1e' }}>{fmt(result.rows.filter(r => r.close < 0).reduce((s, r) => s + Math.abs(r.close), 0))}</td>
                     </tr>
                   </tbody>
                 </table>
               )}
 
               {/* ══ دفتر الأستاذ ══ */}
-              {selected === 'ledger' && (
+              {result?.kind === 'ledger' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#ecfeff' }}>
                     {['التاريخ', 'رقم القيد', 'البيان', 'النوع', 'مدين', 'دائن', 'الرصيد'].map(h => (
@@ -1792,7 +1859,7 @@ export default function ReportsFinancePage() {
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', fontWeight: 700, color: Number(summary['رصيد أول المدة']) >= 0 ? '#0ea77b' : '#c81e1e' }}>{fmt(Math.abs(Number(summary['رصيد أول المدة'])))}</td>
                       </tr>
                     )}
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '9px 14px', color: '#6b7280', whiteSpace: 'nowrap' }}>{r.date}</td>
                         <td style={{ padding: '9px 14px', fontFamily: 'monospace', color: '#0891b2' }}>{r.entry_no}</td>
@@ -1817,9 +1884,9 @@ export default function ReportsFinancePage() {
               )}
 
               {/* ══ دفتر اليومية ══ */}
-              {selected === 'journal' && (
+              {result?.kind === 'journal' && (
                 <div style={{ padding: '0' }}>
-                  {results.map((entry: any, i) => (
+                  {result.rows.map((entry, i) => (
                     <div key={i} style={{ borderBottom: '2px solid #f1f5f9', padding: '12px 20px' }}>
                       {/* رأس القيد */}
                       <div style={{ display: 'flex', gap: '16px', alignItems: 'center', marginBottom: '8px', fontSize: '0.82rem' }}>
@@ -1831,16 +1898,16 @@ export default function ReportsFinancePage() {
                       {/* سطور القيد */}
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
                         <tbody>
-                          {(entry.lines || []).map((l: any, j: number) => (
+                          {(entry.lines || []).map((l, j: number) => (
                             <tr key={j} style={{ borderBottom: '1px solid #f9fafb' }}>
-                              <td style={{ padding: '5px 10px', paddingRight: l.debit > 0 ? '10px' : '30px', color: '#374151' }}>
+                              <td style={{ padding: '5px 10px', paddingRight: Number(l.debit ?? 0) > 0 ? '10px' : '30px', color: '#374151' }}>
                                 {l.account?.code} — {l.account?.name}
                               </td>
-                              <td style={{ padding: '5px 10px', textAlign: 'left', fontFamily: 'monospace', color: '#1a56db', fontWeight: l.debit > 0 ? 700 : 400, width: '140px' }}>
-                                {l.debit > 0 ? fmt(l.debit) : ''}
+                              <td style={{ padding: '5px 10px', textAlign: 'left', fontFamily: 'monospace', color: '#1a56db', fontWeight: Number(l.debit ?? 0) > 0 ? 700 : 400, width: '140px' }}>
+                                {Number(l.debit ?? 0) > 0 ? fmt(l.debit) : ''}
                               </td>
-                              <td style={{ padding: '5px 10px', textAlign: 'left', fontFamily: 'monospace', color: '#0ea77b', fontWeight: l.credit > 0 ? 700 : 400, width: '140px' }}>
-                                {l.credit > 0 ? fmt(l.credit) : ''}
+                              <td style={{ padding: '5px 10px', textAlign: 'left', fontFamily: 'monospace', color: '#0ea77b', fontWeight: Number(l.credit ?? 0) > 0 ? 700 : 400, width: '140px' }}>
+                                {Number(l.credit ?? 0) > 0 ? fmt(l.credit) : ''}
                               </td>
                             </tr>
                           ))}
