@@ -52,6 +52,7 @@ export interface Tenant {
   maintenance_mode?: boolean
   maintenance_message?: string | null
   expires_at?: string | null
+  display_settings?: { projectsView?: string }
   modules?: Record<string, boolean>
   created_at: string
 }
@@ -102,6 +103,8 @@ export interface Project {
   client_id?: number        // ربط بـ finance_clients
   client_name?: string      // اسم العميل (cached)
   value?: number
+  client?: string
+  estimated_value?: number
   start_date?: string
   end_date?: string
   location?: string

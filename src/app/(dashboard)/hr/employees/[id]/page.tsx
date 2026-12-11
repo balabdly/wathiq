@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -1070,6 +1070,7 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
   emp: HREmployee; tenantId: string
   onClose: () => void; onSave: () => void
 }) {
+  const backdropTarget = useRef<EventTarget | null>(null)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
     first_name:       emp.first_name       || '',
@@ -1136,8 +1137,8 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
 
   return (
     <div className="modal-overlay"
-      onMouseDown={(e) => { (e.currentTarget as any)._md = e.target }}
-      onClick={(e) => { if (e.target === e.currentTarget && (e.currentTarget as any)._md === e.currentTarget) onClose() }}>
+      onMouseDown={(e) => { backdropTarget.current = e.target }}
+      onClick={(e) => { if (e.target === e.currentTarget && backdropTarget.current === e.currentTarget) onClose() }}>
       <div className="modal-box" style={{ maxWidth: '700px', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
         <div className="modal-header" style={{ background: '#eff6ff', borderBottom: '2px solid #bfdbfe' }}>
           <h3 style={{ fontWeight: 700, color: '#1a56db' }}>✏️ تعديل بيانات — {emp.first_name} {emp.family_name}</h3>

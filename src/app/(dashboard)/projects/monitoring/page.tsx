@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import ProjectModal  from '@/components/projects/ProjectModal'
 import ProjectMonitoringDetail from '@/components/projects/ProjectMonitoringDetail'
@@ -24,7 +24,7 @@ import { fetchAssigneeOptions, type AssigneeOption } from '@/lib/project-teams'
 import { getMissingClosureDocs, formatMissingClosureDocs, isTaskOpen } from '@/lib/project-tasks'
 
 
-import { Plus, Search, Eye, Pencil, Trash2, FolderOpen, LayoutGrid, List, Columns, ChevronLeft, ChevronRight, MessageSquarePlus, X, Send, StickyNote, Tag, Save, ClipboardList, MapPin, ChevronDown, Circle, Clock, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { Plus, Search, Eye, Pencil, Trash2, FolderOpen, LayoutGrid, List, Columns, ChevronLeft, ChevronRight, MessageSquarePlus, X, Send, StickyNote, Save, ClipboardList, MapPin, ChevronDown, Circle, Clock, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import type { Project } from '@/types'
 type Task = {
   id?: number; tenant_id?: string; project_id?: number
@@ -128,6 +128,7 @@ function getCurrentStage(p: Project) {
 function NoteModal({ project, onClose, onSave }: {
   project: Project; onClose: () => void; onSave: (note: string) => Promise<void>
 }) {
+  const backdropTarget = useRef<EventTarget | null>(null)
   const [text, setText]   = useState('')
   const [saving, setSaving] = useState(false)
   const textRef = useRef<HTMLTextAreaElement>(null)
@@ -146,7 +147,7 @@ function NoteModal({ project, onClose, onSave }: {
   const notes = (project.history || []).filter(h => h.includes('📝')).slice(-5).reverse()
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => { (e.currentTarget as any)._md = e.target }} onClick={(e) => { if (e.target === e.currentTarget && (e.currentTarget as any)._md === e.currentTarget) onClose() }} style={{ zIndex: 60 }}>
+    <div className="modal-overlay" onMouseDown={(e) => { backdropTarget.current = e.target }} onClick={(e) => { if (e.target === e.currentTarget && backdropTarget.current === e.currentTarget) onClose() }} style={{ zIndex: 60 }}>
       <div className="modal-box" style={{ maxWidth: '480px' }} onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3 style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -354,7 +355,8 @@ function TaskModal({ task, projects, tenantId, onClose, onSave, defaultProjectId
     if (!form.title.trim())    { toast.error('عنوان المهمة مطلوب'); return }
     if (!form.project_id)      { toast.error('يجب تحديد المشروع');   return }
     setSaving(true)
-    const payload: any = {
+    const completed = form.status === 'مكتملة' && task?.status !== 'مكتملة'
+    const payload = {
       tenant_id:   tenantId,
       project_id:  Number(form.project_id),
       title:       form.title.trim(),
@@ -365,12 +367,9 @@ function TaskModal({ task, projects, tenantId, onClose, onSave, defaultProjectId
       category:    form.category    || null,
       start_date:  form.start_date  || null,
       due_date:    form.due_date    || null,
-      progress:    Number(form.progress),
+      progress:    completed ? 100 : Number(form.progress),
+      ...(completed ? { completed_at: new Date().toISOString() } : {}),
       notes:       form.notes       || null,
-    }
-    if (form.status === 'مكتملة' && (!task || task.status !== 'مكتملة')) {
-      payload.completed_at = new Date().toISOString()
-      payload.progress = 100
     }
     if (task) await supabase.from('project_tasks').update(payload).eq('id', task.id)
     else      await supabase.from('project_tasks').insert(payload)
@@ -498,142 +497,6 @@ function TaskModal({ task, projects, tenantId, onClose, onSave, defaultProjectId
   )
 }
 
-function ManageTypesModal({ tenantId, onClose }: {
-  tenantId: string; onClose: () => void
-}) {
-  const [types,   setTypes]   = useState<{ id: number; code: string; name: string }[]>([])
-  const [loading, setLoading] = useState(true)
-  const [saving,  setSaving]  = useState(false)
-  const [newName, setNewName] = useState('')
-  const [editId,  setEditId]  = useState<number | null>(null)
-  const [editName,setEditName]= useState('')
-
-  useEffect(() => { loadTypes() }, [])
-
-  async function loadTypes() {
-    setLoading(true)
-    const { data } = await supabase.from('project_types')
-      .select('id, code, name').eq('tenant_id', tenantId)
-      .eq('is_active', true).order('name')
-    setTypes(data || [])
-    setLoading(false)
-  }
-
-  async function handleAdd() {
-    if (!newName.trim()) { toast.error('اسم النوع مطلوب'); return }
-    setSaving(true)
-    const code = newName.trim().substring(0, 20)
-    const { error } = await supabase.from('project_types')
-      .insert({ tenant_id: tenantId, code, name: newName.trim() })
-    if (error) { toast.error(error.code === '23505' ? 'هذا النوع موجود مسبقاً' : 'خطأ في الحفظ'); setSaving(false); return }
-    setNewName('')
-    await loadTypes()
-    toast.success('✅ تمت الإضافة')
-    setSaving(false)
-  }
-
-  async function handleEdit(id: number) {
-    if (!editName.trim()) return
-    await supabase.from('project_types').update({ name: editName.trim(), code: editName.trim().substring(0, 20) }).eq('id', id)
-    setEditId(null); setEditName('')
-    await loadTypes()
-    toast.success('تم التعديل ✅')
-  }
-
-  async function handleDelete(id: number, name: string) {
-    if (!confirm(`حذف النوع "${name}"؟`)) return
-    await supabase.from('project_types').update({ is_active: false }).eq('id', id)
-    await loadTypes()
-    toast.success('تم الحذف')
-  }
-
-  return (
-    <div className="modal-overlay" onMouseDown={(e) => { (e.currentTarget as any)._md = e.target }} onClick={(e) => { if (e.target === e.currentTarget && (e.currentTarget as any)._md === e.currentTarget) onClose() }}>
-      <div className="modal-box" style={{ maxWidth: '480px' }} onClick={e => e.stopPropagation()}>
-        <div className="modal-header">
-          <h3 style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Tag style={{ width: '18px', height: '18px', color: '#7c3aed' }} />
-            إدارة أنواع المشاريع
-          </h3>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)' }}>
-            <X style={{ width: '18px', height: '18px' }} />
-          </button>
-        </div>
-        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-
-          {/* توضيح */}
-          <div style={{ background: '#f5f3ff', borderRadius: '10px', padding: '12px 14px', border: '1px solid #ddd6fe', fontSize: '0.82rem', color: '#5b21b6', lineHeight: 1.6 }}>
-            <div style={{ fontWeight: 700, marginBottom: '4px' }}>💡 توضيح</div>
-            أنواع المشاريع تُستخدم للتصنيف والتقارير — مثل مراكز التكلفة.
-            <br />
-            <span style={{ opacity: 0.8 }}>مثال: <strong>مشروع 405</strong> أو <strong>صيانة دورية</strong> أو <strong>توسعة شبكة</strong></span>
-          </div>
-
-          {/* إضافة نوع جديد */}
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <input
-              value={newName} onChange={e => setNewName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleAdd()}
-              className="input" placeholder="اكتب اسم النوع الجديد..." style={{ flex: 1 }} />
-            <button onClick={handleAdd} disabled={saving || !newName.trim()} className="btn btn-primary" style={{ background: '#7c3aed', whiteSpace: 'nowrap' }}>
-              {saving
-                ? <span style={{ width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.8s linear infinite' }} />
-                : <Plus style={{ width: '15px', height: '15px' }} />}
-              إضافة
-            </button>
-          </div>
-
-          {/* قائمة الأنواع */}
-          {loading ? (
-            <div style={{ textAlign: 'center', padding: '20px', color: '#9ca3af' }}>جاري التحميل...</div>
-          ) : types.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '24px', color: '#9ca3af', background: '#f9fafb', borderRadius: '10px', fontSize: '0.875rem' }}>
-              لا توجد أنواع بعد — أضف أول نوع
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '300px', overflowY: 'auto' }}>
-              {types.map(t => (
-                <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 12px', borderRadius: '8px', background: '#f9fafb', border: '1px solid var(--border)' }}>
-                  {editId === t.id ? (
-                    <>
-                      <input value={editName} onChange={e => setEditName(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && handleEdit(t.id)}
-                        className="input" style={{ flex: 1, padding: '5px 10px' }} autoFocus />
-                      <button onClick={() => handleEdit(t.id)}
-                        style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid #bbf7d0', background: '#ecfdf5', color: '#0ea77b', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}>
-                        حفظ
-                      </button>
-                      <button onClick={() => { setEditId(null); setEditName('') }}
-                        style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', color: '#9ca3af', cursor: 'pointer' }}>
-                        <X style={{ width: '13px', height: '13px' }} />
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <span style={{ flex: 1, fontWeight: 600, fontSize: '0.875rem' }}>{t.name}</span>
-                      <button onClick={() => { setEditId(t.id); setEditName(t.name) }}
-                        style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', color: '#6b7280' }}>
-                        <Pencil style={{ width: '13px', height: '13px' }} />
-                      </button>
-                      <button onClick={() => handleDelete(t.id, t.name)}
-                        style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #fecaca', background: '#fef2f2', cursor: 'pointer', color: '#c81e1e' }}>
-                        <Trash2 style={{ width: '13px', height: '13px' }} />
-                      </button>
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="modal-footer">
-          <button onClick={onClose} className="btn btn-primary" style={{ background: '#7c3aed' }}>تم</button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 
 // ══════════════════════════════════════
 // بطاقة Kanban
@@ -683,9 +546,9 @@ function KanbanCard({ p, teamName, canEdit, lockPhase, blockers, onView, onEdit,
       </div>
 
       {/* العميل */}
-      {((p as any).client_name || (p as any).client) && (
+      {(p.client_name || p.client) && (
         <div style={{ fontSize: '0.72rem', color: '#1a56db', marginBottom: '6px', fontWeight: 600 }}>
-          🏢 {(p as any).client_name || (p as any).client}
+          🏢 {p.client_name || p.client}
         </div>
       )}
 
@@ -762,12 +625,6 @@ export default function ProjectsPage() {
   const [search, setSearch]       = useState('')
   const [healthFilter, setHealthFilter] = useState('')
   const [phaseFilter, setPhaseFilter] = useState('')
-  useEffect(() => {
-    if (healthFilter && !VALID_HEALTH_FILTER_IDS.has(healthFilter)) {
-      setHealthFilter('')
-    }
-  }, [healthFilter])
-
   const activeHealthFilter = normalizeHealthFilter(healthFilter)
   // مودال QHSE السريع
   const [qhseModal, setQhseModal] = useState<{ type: QhseVisitType; projectId?: number } | null>(null)
@@ -775,30 +632,26 @@ export default function ProjectsPage() {
   const [clientFilter, setClient] = useState('')
   const [teamFilter, setTeamFilter] = useState('')
   const [myTeamOnly, setMyTeamOnly] = useState(false)
-  const [myTeamIds,  setMyTeamIds]  = useState<number[]>([])
+  const [myTeams, setMyTeams] = useState<{ key: string; ids: number[] } | null>(null)
   const { displayPrefs, updateDisplayPref } = useStore()
-  const [viewMode, setViewMode] = useState<'kanban' | 'grid' | 'list'>(
-    (displayPrefs.projects as any) || 'kanban'
-  )
+  const [viewOverride, setViewOverride] = useState<{ tenantId?: string; mode: 'kanban' | 'grid' | 'list' } | null>(null)
+  const savedView = tenant?.display_settings?.projectsView || displayPrefs.projects
+  const defaultView = savedView === 'grid' || savedView === 'cards' ? 'grid' : savedView === 'list' ? 'list' : 'kanban'
+  const viewMode = viewOverride && viewOverride.tenantId === tenant?.id ? viewOverride.mode : defaultView
   function changeView(mode: 'kanban' | 'grid' | 'list') {
-    setViewMode(mode)
-    updateDisplayPref('projects', mode as any)
+    setViewOverride({ tenantId: tenant?.id, mode })
+    updateDisplayPref('projects', mode === 'grid' ? 'cards' : mode)
     // حفظ في قاعدة البيانات
     if (tenant) {
       import('@/lib/supabase').then(({ supabase }) => {
         supabase.from('employees')
           .update({ display_preferences: { ...displayPrefs, projects: mode } })
-          .eq('id', (window as any).__userId || 0)
+          .eq('id', (window as Window & { __userId?: number }).__userId || 0)
       })
     }
   }
   const [noteProject,  setNoteProject]  = useState<Project | null>(null)
   const [taskProject,  setTaskProject]  = useState<Project | null>(null)
-
-  useEffect(() => {
-    const v = (tenant as any)?.display_settings?.projectsView
-    if (v) setViewMode(v as any)
-  }, [(tenant as any)?.display_settings?.projectsView])
 
   const [showModal,        setShowModal]        = useState(false)
   const [editProject,      setEditProject]      = useState<Project | null>(null)
@@ -809,14 +662,19 @@ export default function ProjectsPage() {
   const [projectBlockers, setProjectBlockers] = useState<Record<number, { tasks: number; ncr: number }>>({})
   const [teamNames, setTeamNames] = useState<Record<number, string>>({})
 
-  async function loadProjectBlockers(projectIds: number[]) {
-    if (!tenant || projectIds.length === 0) return
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
+  const hrEmployeeId = currentUser?.hr_employee_id
+  const teamKey = tenantId && hrEmployeeId ? `${tenantId}:${hrEmployeeId}` : null
+  const myTeamIds = myTeams && myTeams.key === teamKey ? myTeams.ids : []
+  const loadProjectBlockers = useCallback(async (projectIds: number[]) => {
+    if (!tenantId || projectIds.length === 0) return
     const [tasksRes, ncrRes] = await Promise.all([
       supabase.from('project_tasks').select('project_id, status')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .in('project_id', projectIds),
       supabase.from('visits').select('project_id')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .in('project_id', projectIds)
         .eq('specs', 'غير مطابق')
         .is('resolved_report', null),
@@ -828,29 +686,17 @@ export default function ProjectsPage() {
       map[t.project_id].tasks++
     })
     ;(ncrRes.data || []).forEach((v: { project_id: number }) => { if (!map[v.project_id]) map[v.project_id] = { tasks: 0, ncr: 0 }; map[v.project_id].ncr++ })
-    setProjectBlockers(map)
-  }
+    if (useStore.getState().tenant?.id === tenantId && useStore.getState().activeBranch?.id === branchId) setProjectBlockers(map)
+  }, [tenantId, branchId])
 
-  useEffect(() => { loadProjects() }, [tenant?.id, activeBranch?.id])
-
-  useEffect(() => {
-    if (!tenant || !currentUser?.hr_employee_id) { setMyTeamIds([]); return }
-    supabase.from('team_members')
-      .select('team_id')
-      .eq('tenant_id', tenant.id)
-      .eq('employee_id', currentUser.hr_employee_id)
-      .eq('is_active', true)
-      .then(({ data }) => setMyTeamIds((data || []).map((m: { team_id: number }) => m.team_id)))
-  }, [tenant?.id, currentUser?.hr_employee_id])
-
-
-  async function loadProjects() {
-    if (!tenant || !activeBranch) return
-    if (projects.length === 0) setLoading(true)
+  const loadProjects = useCallback(async () => {
+    if (!tenantId || !branchId) return
+    if (useStore.getState().projects.length === 0) setLoading(true)
     const [{ data }, { data: teamsData }] = await Promise.all([
-      projectsApi.getAll(tenant.id, activeBranch.id),
-      supabase.from('teams').select('id, name').eq('tenant_id', tenant.id).eq('branch_id', activeBranch.id),
+      projectsApi.getAll(tenantId, branchId),
+      supabase.from('teams').select('id, name').eq('tenant_id', tenantId).eq('branch_id', branchId),
     ])
+    if (useStore.getState().tenant?.id !== tenantId || useStore.getState().activeBranch?.id !== branchId) return
     // A read-only portfolio dashboard must never delete project records.
     // Include every returned project in the selected tenant and branch.
     const loaded = (data || []) as Project[]
@@ -861,8 +707,26 @@ export default function ProjectsPage() {
     setLoading(false)
     // تحميل موانع الإغلاق للمشاريع النشطة
     const activeIds = loaded.filter((p) => p.status !== 'مكتمل' && p.status !== 'ملغي').map((p) => p.id)
-    if (activeIds.length > 0) loadProjectBlockers(activeIds)
-  }
+    if (activeIds.length > 0) void loadProjectBlockers(activeIds)
+    else setProjectBlockers({})
+  }, [tenantId, branchId, loadProjectBlockers, setProjects])
+
+  useEffect(() => {
+    const timer = setTimeout(loadProjects, 0)
+    return () => clearTimeout(timer)
+  }, [loadProjects])
+
+  useEffect(() => {
+    if (!tenantId || !hrEmployeeId || !teamKey) return
+    const controller = new AbortController()
+    supabase.from('team_members')
+      .select('team_id').eq('tenant_id', tenantId).eq('employee_id', hrEmployeeId)
+      .eq('is_active', true).abortSignal(controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setMyTeams({ key: teamKey, ids: (data || []).map(member => member.team_id) })
+      })
+    return () => controller.abort()
+  }, [tenantId, hrEmployeeId, teamKey])
 
   // ✅ إصلاح handleSave — insert للجديد، update للتعديل
   // النسبة التلقائية حسب الحالة
@@ -876,21 +740,19 @@ export default function ProjectsPage() {
   async function handleSave(data: Partial<Project>): Promise<void> {
     if (!tenant || !activeBranch) return
 
-    if (!(data as any).id) {
+    if (!data.id) {
       toast.error('أنشئ المشروع الجديد من تبويب «مرحلة البدء»')
       return
     }
 
-    let error: any = null
-
     // ══ فحص شروط الاكتمال عند تغيير الحالة لـ "مكتمل" ══
-    const existingProject = projects.find(p => p.id === (data as any).id)
+    const existingProject = projects.find(p => p.id === data.id)
     if (data.status === 'مكتمل' && existingProject?.status !== 'مكتمل') {
       const blockers: string[] = []
 
       const { data: attachments } = await supabase
         .from('project_attachments').select('category')
-        .eq('project_id', (data as any).id).eq('tenant_id', tenant.id)
+        .eq('project_id', data.id).eq('tenant_id', tenant.id)
       const uploadedCategories = (attachments || []).map((a: { category: string }) => a.category)
       const missingDocs = getMissingClosureDocs(uploadedCategories)
       if (missingDocs.length > 0)
@@ -898,14 +760,14 @@ export default function ProjectsPage() {
 
       const { data: allTasks } = await supabase
         .from('project_tasks').select('status')
-        .eq('project_id', (data as any).id).eq('tenant_id', tenant.id)
+        .eq('project_id', data.id).eq('tenant_id', tenant.id)
       const openCount = (allTasks || []).filter(t => isTaskOpen(t.status)).length
       if (openCount > 0)
         blockers.push(`${openCount} مهمة مفتوحة لم تُغلق`)
 
       const { data: openNCR } = await supabase
         .from('visits').select('id')
-        .eq('project_id', (data as any).id).eq('tenant_id', tenant.id)
+        .eq('project_id', data.id).eq('tenant_id', tenant.id)
         .eq('specs', 'غير مطابق').is('resolved_report', null)
       if ((openNCR?.length || 0) > 0)
         blockers.push(`${openNCR!.length} زيارة غير مطابقة (NCR) مفتوحة`)
@@ -925,19 +787,10 @@ export default function ProjectsPage() {
     }
     // لا نحذف value — قيمة العقد مطلوبة
 
-    if ((payload as any).id) {
-      const { id, ...rest } = payload as any
-      const res = await supabase
-        .from('projects')
-        .update({ ...rest, updated_at: new Date().toISOString() })
-        .eq('id', id)
-      error = res.error
-    } else {
-      const res = await supabase
-        .from('projects')
-        .insert({ ...payload, tenant_id: tenant.id, branch_id: activeBranch.id })
-      error = res.error
-    }
+    const { id, ...updates } = payload
+    const { error } = await supabase.from('projects')
+      .update({ ...updates, updated_at: new Date().toISOString() })
+      .eq('tenant_id', tenant.id).eq('id', id)
 
     if (error) { toast.error('حدث خطأ في الحفظ: ' + error.message); return }
     await loadProjects()
@@ -971,14 +824,14 @@ export default function ProjectsPage() {
     toast.success('✅ تم حفظ الملاحظة')
   }
 
-  async function handleMove(_p: Project, _direction: 'prev' | 'next') {
+  function handleMove() {
     toast.error('تغيير المرحلة يتم عبر سلال البدء ← التخطيط ← التنفيذ')
   }
 
   const now = new Date(); now.setHours(0, 0, 0, 0)
 
   const existingClients = Array.from(
-    new Set(projects.map(p => (p as any).client_name || (p as any).client).filter(Boolean))
+    new Set(projects.map(p => p.client_name || p.client).filter(Boolean))
   ) as string[]
 
   const existingTypes = Array.from(new Set(projects.map(p => p.type).filter(Boolean))) as string[]
@@ -993,16 +846,16 @@ export default function ProjectsPage() {
       healthMatch &&
       (!q || p.name.toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q)) &&
       (!typeFilter   || p.type   === typeFilter)  &&
-      (!clientFilter || (p as any).client_name === clientFilter || (p as any).client === clientFilter) &&
-      (!teamFilter || String((p as any).team_id) === teamFilter) &&
-      (!myTeamOnly || (myTeamIds.length > 0 && myTeamIds.includes((p as any).team_id)))
+      (!clientFilter || p.client_name === clientFilter || p.client === clientFilter) &&
+      (!teamFilter || String(p.team_id) === teamFilter) &&
+      (!myTeamOnly || (myTeamIds.length > 0 && p.team_id != null && myTeamIds.includes(p.team_id)))
     )
   })
 
   const activeCount = projects.filter(p => p.status === 'قيد التنفيذ' && !isProjectLate(p, now)).length
   const doneCount   = projects.filter(p => p.progress >= 100 || p.status === 'مكتمل').length
   const lateCount   = projects.filter(p => isProjectLate(p, now) && p.status !== 'ملغي').length
-  const totalValue = projects.reduce((s, p) => s + (Number((p as any).estimated_value) || 0), 0)
+  const totalValue = projects.reduce((s, p) => s + (Number(p.estimated_value) || 0), 0)
 
   if (detailProject) {
     return (
@@ -1106,12 +959,12 @@ export default function ProjectsPage() {
         )}
 
         <div style={{ display: 'flex', gap: '2px', background: '#f3f4f6', padding: '3px', borderRadius: '8px', marginRight: 'auto' }}>
-          {[
+          {([
             { mode: 'kanban', icon: Columns,    title: 'Kanban' },
             { mode: 'grid',   icon: LayoutGrid, title: 'Grid' },
             { mode: 'list',   icon: List,       title: 'List' },
-          ].map(({ mode, icon: Icon, title }) => (
-            <button key={mode} onClick={() => changeView(mode as any)} title={title}
+          ] as const).map(({ mode, icon: Icon, title }) => (
+            <button key={mode} onClick={() => changeView(mode)} title={title}
               style={{ padding: '5px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', transition: 'all 0.15s',
                 background: viewMode === mode ? 'white' : 'transparent',
                 color:      viewMode === mode ? '#1a56db' : '#9ca3af',
@@ -1158,11 +1011,11 @@ export default function ProjectsPage() {
                     <div style={{ padding: '24px', textAlign: 'center', color: '#d1d5db', fontSize: '0.8rem' }}>لا توجد مشاريع</div>
                   ) : (
                     colProjects.map(p => (
-                      <KanbanCard key={p.id} p={p} teamName={(p as any).team_id ? teamNames[(p as any).team_id] : undefined} canEdit={!!canEdit} lockPhase blockers={projectBlockers[p.id]}
+                      <KanbanCard key={p.id} p={p} teamName={p.team_id ? teamNames[p.team_id] : undefined} canEdit={!!canEdit} lockPhase blockers={projectBlockers[p.id]}
                         onView={() => setDetail(p)}
                         onEdit={() => { setEditProject(p); setShowModal(true) }}
                         onDelete={() => handleDelete(p)}
-                        onMove={dir => handleMove(p, dir)}
+                        onMove={handleMove}
                         onNote={() => setNoteProject(p)}
                         onQhse={(type) => setQhseModal({ type: type as QhseVisitType, projectId: p.id })}
                         onTask={() => setTaskProject(p)} />
@@ -1191,26 +1044,26 @@ export default function ProjectsPage() {
                     <div style={{ display: 'flex', gap: '4px', marginBottom: '4px', flexWrap: 'wrap' }}>
                       {p.code && <span className="badge badge-gray" style={{ fontSize: '0.68rem' }}>{p.code}</span>}
                       {p.type && <span className="badge badge-blue" style={{ fontSize: '0.68rem' }}>{TYPE_NAME[p.type] || p.type}</span>}
-                      {(p as any).workflow_type && (
+                      {p.workflow_type && (
                         <span className="badge badge-gray" style={{ fontSize: '0.65rem' }}>
-                          {WORKFLOW_TYPES.find(w => w.id === (p as any).workflow_type)?.icon}
-                          {' '}{WORKFLOW_TYPES.find(w => w.id === (p as any).workflow_type)?.label.split(' ')[0]}
+                          {WORKFLOW_TYPES.find(w => w.id === p.workflow_type)?.icon}
+                          {' '}{WORKFLOW_TYPES.find(w => w.id === p.workflow_type)?.label.split(' ')[0]}
                         </span>
                       )}
-                      {(p as any).pmo_phase && (() => {
-                        const life = pmoPhaseToLifecycle((p as any).pmo_phase)
+                      {p.pmo_phase && (() => {
+                        const life = pmoPhaseToLifecycle(p.pmo_phase)
                         const st = lifecycleStyle(life)
                         return (
                         <span style={{ fontSize: '0.65rem', padding: '1px 6px', borderRadius: '6px', background: st.bg, color: st.color, fontWeight: 600 }}>
-                          {lifecycleForPmoLabel((p as any).pmo_phase)}
+                          {lifecycleForPmoLabel(p.pmo_phase)}
                         </span>
                         )
                       })()}
                     </div>
                     <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1a1a2e' }}>{p.name}</div>
-                    {((p as any).client_name || (p as any).client) && (
+                    {(p.client_name || p.client) && (
                       <div style={{ fontSize: '0.72rem', color: '#1a56db', marginTop: '3px', fontWeight: 600 }}>
-                        🏢 {(p as any).client_name || (p as any).client}
+                        🏢 {p.client_name || p.client}
                       </div>
                     )}
                   </div>
@@ -1228,12 +1081,12 @@ export default function ProjectsPage() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: '8px', fontSize: '0.72rem', color: '#9ca3af', flexWrap: 'wrap' }}>
-                  {(p as any).team_id && teamNames[(p as any).team_id] && (
-                    <span style={{ color: '#1a56db', fontWeight: 600 }}>👥 {teamNames[(p as any).team_id]}</span>
+                  {p.team_id && teamNames[p.team_id] && (
+                    <span style={{ color: '#1a56db', fontWeight: 600 }}>👥 {teamNames[p.team_id]}</span>
                   )}
                   {p.engineer && <span>👷 {p.engineer}</span>}
                   {p.end_date && <span>📅 {formatDate(p.end_date)}</span>}
-                  {(p as any).estimated_value   && <span>💰 {formatCurrency((p as any).estimated_value)}</span>}
+                  {p.estimated_value   && <span>💰 {formatCurrency(p.estimated_value)}</span>}
                 </div>
                 <div style={{ marginTop: '12px', display: 'flex', gap: '6px' }} onClick={e => e.stopPropagation()}>
                   <button onClick={() => setDetail(p)}
@@ -1274,7 +1127,7 @@ export default function ProjectsPage() {
               {filtered.map(p => {
                 const days   = daysUntil(p.end_date)
                 const isLate = days !== null && days < 0 && p.progress < 100
-                const phaseLife = p.status === 'مكتمل' ? null : pmoPhaseToLifecycle((p as any).pmo_phase)
+                const phaseLife = p.status === 'مكتمل' ? null : pmoPhaseToLifecycle(p.pmo_phase)
                 const phaseStyle = p.status === 'مكتمل'
                   ? { label: 'مكتمل', color: '#0ea77b', bg: '#ecfdf5' }
                   : lifecycleStyle(phaseLife)
@@ -1288,7 +1141,7 @@ export default function ProjectsPage() {
                     <td style={{ padding: '10px 12px', fontWeight: 600, maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</td>
                     <td style={{ padding: '10px 12px', fontSize: '0.75rem', color: 'var(--text3)', whiteSpace: 'nowrap' }}>{TYPE_NAME[p.type || ''] || p.type || '—'}</td>
                     <td style={{ padding: '10px 12px', fontSize: '0.75rem', color: '#1a56db', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {(p as any).client_name || (p as any).client || '—'}
+                      {p.client_name || p.client || '—'}
                     </td>
                     <td style={{ padding: '10px 12px' }}>
                       <span style={{
@@ -1314,7 +1167,7 @@ export default function ProjectsPage() {
                         <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text3)', whiteSpace: 'nowrap' }}>{p.progress}%</span>
                       </div>
                     </td>
-                    <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#e6820a', whiteSpace: 'nowrap' }}>{(p as any).estimated_value ? formatCurrency((p as any).estimated_value) : '—'}</td>
+                    <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#e6820a', whiteSpace: 'nowrap' }}>{p.estimated_value ? formatCurrency(p.estimated_value) : '—'}</td>
                     <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: isLate ? '#c81e1e' : 'var(--text3)', whiteSpace: 'nowrap' }}>{formatDate(p.end_date) || '—'}</td>
                     <td style={{ padding: '10px 8px' }} onClick={e => e.stopPropagation()}>
                       <div style={{ display: 'flex', gap: '3px' }}>
