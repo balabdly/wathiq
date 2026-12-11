@@ -31,7 +31,7 @@ export type PmoPhase =
   | '1_RECEIPT' | '2_PREP' | '3_EXEC' | '4_MEASURE' | '5_CLOSE'
   | 'O&M_OPEN' | 'O&M_EXEC' | 'O&M_CLOSED'
 
-export type VisitType = 'جودة' | 'سلامة' | 'كهربائية' | 'ميدانية'
+export type VisitType = 'جودة' | 'سلامة' | 'كهربائية' | 'ميدانية' | 'بيئة'
 export type LedgerType = 'توريد' | 'صرف' | 'إرجاع للكهرباء' | 'نقل مخزني'
 
 // ── الشركة / المستأجر ──
@@ -105,6 +105,7 @@ export interface Project {
   value?: number
   client?: string
   estimated_value?: number
+  actual_value?: number
   start_date?: string
   end_date?: string
   location?: string
