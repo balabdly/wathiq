@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency } from '@/lib/utils'
@@ -9,7 +9,7 @@ import { calcMonthlyEOSProvision } from '@/app/(dashboard)/hr/hr_utils'
 import {
   TrendingUp, TrendingDown, DollarSign, FileText,
   ShoppingCart, AlertCircle, CheckCircle2, Clock,
-  BarChart2, ArrowUpRight, ArrowDownRight, Inbox, Send
+  BarChart2, Inbox, Send
 } from 'lucide-react'
 
 const ARABIC_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']
@@ -57,12 +57,11 @@ export default function FinanceDashboard() {
   const [recentInvoices, setRecentInvoices] = useState<InvoiceRow[]>([])
   const [recentExpenses, setRecentExpenses] = useState<ExpenseRow[]>([])
 
-  useEffect(() => { if (tenant && activeBranch) loadAll() }, [tenant?.id, activeBranch?.id])
-
-  async function loadAll() {
-    if (!tenant) return
+  const tid = tenant?.id
+  const branchId = activeBranch?.id
+  const loadAll = useCallback(async () => {
+    if (!tid) return
     setLoading(true)
-    const tid = tenant.id
 
     // ── ١ KPIs ──
     const [invRes, expRes, purRes, payrollRes, postedRes, cashRes] = await Promise.all([
@@ -76,7 +75,8 @@ export default function FinanceDashboard() {
     setPendingRuns((payrollRes.data || []) as PendingPayrollRun[])
     setPostedRuns((postedRes.data || []) as PendingPayrollRun[])
     setCashAccounts(cashRes.data || [])
-    if (cashRes.data?.length && !selectedCashId) setSelectedCashId(cashRes.data[0].id)
+    const firstCashId = cashRes.data?.[0]?.id
+    if (firstCashId) setSelectedCashId(current => current || firstCashId)
 
     const invoices  = invRes.data  || []
     const expenses  = expRes.data  || []
@@ -109,7 +109,7 @@ export default function FinanceDashboard() {
 
     // ── ٢ بيانات شهرية ──
     const monthMap: Record<string, MonthlyData> = {}
-    const addMonth = (date: string, field: 'invoices' | 'expenses' | 'purchases', amount: number) => {
+    const addMonth = (date: string | null | undefined, field: 'invoices' | 'expenses' | 'purchases', amount: number) => {
       if (!date) return
       const m = date.slice(0, 7)
       if (!monthMap[m]) monthMap[m] = { month: m, invoices: 0, expenses: 0, purchases: 0 }
@@ -117,7 +117,7 @@ export default function FinanceDashboard() {
     }
     invoices.forEach(i  => addMonth(i.invoice_date, 'invoices',  Number(i.total_amount)))
     expenses.forEach(e  => addMonth(e.expense_date, 'expenses',  Number(e.amount)))
-    purchases.forEach(p => addMonth((p as any).expense_date?.slice(0,10), 'purchases', Number(p.total_amount)))
+    purchases.forEach(p => addMonth(p.expense_date, 'purchases', Number(p.total_amount)))
 
     const sorted = Object.values(monthMap).sort((a, b) => a.month.localeCompare(b.month)).slice(-6)
     setMonthly(sorted)
@@ -135,7 +135,13 @@ export default function FinanceDashboard() {
     setRecentExpenses(exp || [])
 
     setLoading(false)
-  }
+  }, [tid])
+
+  useEffect(() => {
+    if (!branchId) return
+    const timer = setTimeout(loadAll, 0)
+    return () => clearTimeout(timer)
+  }, [branchId, loadAll])
 
   // ══ ترحيل مسير رواتب معتمد للدفاتر — حصراً لأصحاب صلاحية "finance" (فصل حقيقي عن اعتماد HR) ══
   async function handlePostPayroll(run: PendingPayrollRun) {
@@ -236,7 +242,7 @@ export default function FinanceDashboard() {
       .select('basic_salary, hire_date')
       .eq('tenant_id', tenant.id).eq('is_active', true)
 
-    const total = (emps || []).reduce((s: number, e: any) =>
+    const total = (emps || []).reduce((s, e) =>
       s + calcMonthlyEOSProvision(Number(e.basic_salary || 0), e.hire_date || ''), 0)
 
     if (total <= 0) { toast.error('لا يوجد موظفون نشطون لاحتساب المخصص'); return }

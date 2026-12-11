@@ -168,12 +168,85 @@ const OPERATING_TYPES = ['تحصيل فاتورة', 'دفع مورد', 'مصرو
 const INVESTING_TYPES = ['شراء أصل', 'بيع أصل', 'استثمار']
 const FINANCING_TYPES = ['قرض', 'سداد قرض', 'توزيعات', 'رأس مال', 'رصيد افتتاحي']
 
-function classifyFlow(refType: string | null): string {
+type CashFlowCategory = 'تشغيلية' | 'استثمارية' | 'تمويلية'
+type CashFlowAmounts = { inflow: number; outflow: number }
+type CashFlowLine = {
+  debit: number | string | null
+  credit: number | string | null
+  entry: { reference_type: string | null }
+}
+type CashFlowRow = CashFlowAmounts & {
+  category: CashFlowCategory
+  refType: string
+  net: number
+  isTotal: boolean
+}
+
+function classifyFlow(refType: string | null): CashFlowCategory {
   const t = refType || ''
   if (OPERATING_TYPES.some(x => t.includes(x))) return 'تشغيلية'
   if (INVESTING_TYPES.some(x => t.includes(x))) return 'استثمارية'
   if (FINANCING_TYPES.some(x => t.includes(x))) return 'تمويلية'
   return 'تشغيلية'
+}
+
+async function fetchCashFlow(
+  tenantId: string,
+  dateFrom: string,
+  dateTo: string,
+  cashAccountIds: number[],
+) {
+  const categories: Record<CashFlowCategory, Map<string, CashFlowAmounts>> = {
+    'تشغيلية': new Map(),
+    'استثمارية': new Map(),
+    'تمويلية': new Map(),
+  }
+  const pageSize = 500
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase.from('finance_journal_lines')
+      .select('debit, credit, entry:finance_journal_entries!inner(reference_type)')
+      .eq('entry.tenant_id', tenantId)
+      .eq('entry.status', 'معتمد')
+      .gte('entry.entry_date', dateFrom)
+      .lte('entry.entry_date', dateTo)
+      .in('account_id', cashAccountIds)
+      .order('id')
+      .range(offset, offset + pageSize - 1)
+      .overrideTypes<CashFlowLine[], { merge: false }>()
+    if (error) throw error
+
+    for (const line of data) {
+      const reference = line.entry.reference_type
+      if (reference === 'تحويل') continue
+      const byReference = categories[classifyFlow(reference)]
+      const label = reference || 'أخرى'
+      const amounts = byReference.get(label) ?? { inflow: 0, outflow: 0 }
+      amounts.inflow += Number(line.debit || 0)
+      amounts.outflow += Number(line.credit || 0)
+      byReference.set(label, amounts)
+    }
+    if (data.length < pageSize) break
+  }
+
+  const rows: CashFlowRow[] = []
+  const totals: Record<CashFlowCategory, number> = { 'تشغيلية': 0, 'استثمارية': 0, 'تمويلية': 0 }
+  for (const category of Object.keys(totals) as CashFlowCategory[]) {
+    for (const [refType, amounts] of categories[category]) {
+      const net = amounts.inflow - amounts.outflow
+      totals[category] += net
+      rows.push({ category, refType, ...amounts, net, isTotal: false })
+    }
+    if (categories[category].size > 0) {
+      rows.push({ category, refType: 'إجمالي ' + category, inflow: 0, outflow: 0, net: totals[category], isTotal: true })
+    }
+  }
+
+  return {
+    rows,
+    operating: totals['تشغيلية'],
+    investing: totals['استثمارية'],
+    financing: totals['تمويلية'],
+  }
 }
 
 const thisYear = new Date().getFullYear()
@@ -182,7 +255,7 @@ const today = new Date().toISOString().split('T')[0]
 const fmt = (n: number) => Number(n || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export default function ReportsFinancePage() {
-  const { tenant, activeBranch } = useStore()
+  const { tenant } = useStore()
   const [selected,  setSelected]  = useState<string | null>(null)
   const [loading,   setLoading]   = useState(false)
   const [results,   setResults]   = useState<any[]>([])
@@ -416,137 +489,47 @@ export default function ReportsFinancePage() {
 
       // جلب الحسابات النقدية — الصندوق والبنوك تحت حساب 1110
       // نجلب الحسابات غير الأب تحت نوع أصول بكود يبدأ بـ 111
-      const { data: allCashAccs } = await supabase.from('finance_accounts')
+      const { data: allCashAccs, error } = await supabase.from('finance_accounts')
         .select('id, code, name')
         .eq('tenant_id', tenant.id)
         .eq('account_type', 'أصول')
         .eq('is_parent', false)
         .like('code', '111%')
-      const cashAccs = (allCashAccs || []).filter((a: any) => {
-        const c = Number(a.code)
-        return c >= 1111 && c <= 1119
-      })
-
-      if (!cashAccs?.length) {
+      if (error) throw error
+      const cashAccs = allCashAccs.filter(account => Number(account.code) >= 1111 && Number(account.code) <= 1119)
+      if (!cashAccs.length) {
         toast.error('لم يتم العثور على حسابات نقدية — تأكد من وجود حسابات ضمن 1111-1119')
-        setLoading(false); return
+        return
+      }
+      const cashIds = new Set(cashAccs.map(account => Number(account.id)))
+
+      const loadPeriod = async (from: string, to: string) => {
+        const [openBalances, flow] = await Promise.all([
+          fetchAccountBalances(tenant.id, from, undefined, ['أصول'], true),
+          fetchCashFlow(tenant.id, from, to, Array.from(cashIds)),
+        ])
+        const openCash = openBalances.filter(account => cashIds.has(account.id))
+          .reduce((sum, account) => sum + account.balance, 0)
+        const netCash = flow.operating + flow.investing + flow.financing
+        return { ...flow, openCash, netCash, closeCash: openCash + netCash }
       }
 
-      const cashIds = new Set(cashAccs.map((a: any) => a.id))
-
-      // جلب القيود في الفترة
-      const { data: entries } = await supabase.from('finance_journal_entries')
-        .select('id, entry_date, description, reference_type')
-        .eq('tenant_id', tenant.id).gte('entry_date', fDateFrom).lte('entry_date', fDateTo)
-        .order('entry_date')
-
-      const entryIds = (entries || []).map((e: any) => e.id)
-      const entryMap: Record<number, any> = {}
-      ;(entries || []).forEach((e: any) => { entryMap[e.id] = e })
-
-      // جلب السطور المتعلقة بالحسابات النقدية
-      const { data: lines } = entryIds.length ? await supabase.from('finance_journal_lines')
-        .select('entry_id, account_id, debit, credit')
-        .in('entry_id', entryIds)
-        .in('account_id', Array.from(cashIds)) : { data: [] }
-
-      // رصيد أول المدة النقدي
-      const openCashData = await fetchAccountBalances(tenant.id, fDateFrom, undefined, ['أصول'], true)
-      const openCash = openCashData
-        .filter(a => cashIds.has(a.id))
-        .reduce((s, a) => s + a.balance, 0)
-
-      // تجميع التدفقات حسب الفئة والنوع
-      const flowMap: Record<string, Record<string, { inflow: number; outflow: number; items: any[] }>> = {
-        'تشغيلية':   {},
-        'استثمارية': {},
-        'تمويلية':   {},
-      }
-
-      ;(lines || []).forEach((l: any) => {
-        const e = entryMap[l.entry_id]
-        if (!e || e.reference_type === 'تحويل') return
-        const category = classifyFlow(e.reference_type)
-        const refType  = e.reference_type || 'أخرى'
-        if (!flowMap[category][refType]) flowMap[category][refType] = { inflow: 0, outflow: 0, items: [] }
-        flowMap[category][refType].inflow  += Number(l.debit  || 0)
-        flowMap[category][refType].outflow += Number(l.credit || 0)
-        flowMap[category][refType].items.push({ date: e.entry_date, desc: e.description, debit: Number(l.debit || 0), credit: Number(l.credit || 0) })
-      })
-
-      // بناء النتائج
-      const flowRows: any[] = []
-      const totals = { operating: 0, investing: 0, financing: 0 }
-
-      for (const [category, types] of Object.entries(flowMap)) {
-        let catTotal = 0
-        for (const [refType, data] of Object.entries(types)) {
-          const net = data.inflow - data.outflow
-          catTotal += net
-          flowRows.push({ category, refType, inflow: data.inflow, outflow: data.outflow, net, isTotal: false })
-        }
-        if (Object.keys(types).length > 0) {
-          flowRows.push({ category, refType: 'إجمالي ' + category, inflow: 0, outflow: 0, net: catTotal, isTotal: true })
-          if (category === 'تشغيلية')   totals.operating  = catTotal
-          if (category === 'استثمارية') totals.investing  = catTotal
-          if (category === 'تمويلية')   totals.financing  = catTotal
-        }
-      }
-
-      const netCash    = totals.operating + totals.investing + totals.financing
-      const closeCash  = openCash + netCash
-
-      setResults(flowRows)
-      setExtra({ openCash, netCash, closeCash, cashAccounts: cashAccs.map((a: any) => a.name).join('، ') })
+      const { rows, openCash, netCash, closeCash, operating, investing, financing } = await loadPeriod(fDateFrom, fDateTo)
+      setResults(rows)
+      setExtra({ openCash, netCash, closeCash, cashAccounts: cashAccs.map(account => account.name).join('، ') })
       setSummary({
-        'رصيد النقد أول المدة':        openCash,
-        'صافي تدفق تشغيلي':           totals.operating,
-        'صافي تدفق استثماري':          totals.investing,
-        'صافي تدفق تمويلي':            totals.financing,
-        'صافي التغير في النقد':        netCash,
-        'رصيد النقد آخر المدة':        closeCash,
+        'رصيد النقد أول المدة': openCash,
+        'صافي تدفق تشغيلي': operating,
+        'صافي تدفق استثماري': investing,
+        'صافي تدفق تمويلي': financing,
+        'صافي التغير في النقد': netCash,
+        'رصيد النقد آخر المدة': closeCash,
       })
 
-      // فترة المقارنة للتدفقات
       if (showCompare) {
         const cd = getCompareDates()
-        // رصيد نقدي أول المدة للمقارنة
-        const cOpenCashData = await fetchAccountBalances(tenant.id, cd.from, undefined, ['أصول'], true)
-        const cOpenCash = cOpenCashData.filter((a: any) => cashIds.has(a.id)).reduce((s: number, a: any) => s + a.balance, 0)
-        // قيود فترة المقارنة
-        const { data: cEntries } = await supabase.from('finance_journal_entries')
-          .select('id, entry_date, description, reference_type')
-          .eq('tenant_id', tenant.id).gte('entry_date', cd.from).lte('entry_date', cd.to).order('entry_date')
-        const cFlowMap: Record<string, Record<string, { inflow: number; outflow: number }>> = {
-          'تشغيلية': {}, 'استثمارية': {}, 'تمويلية': {},
-        }
-        const cTotals = { operating: 0, investing: 0, financing: 0 }
-        if (cEntries?.length) {
-          const cEntryIds = cEntries.map((e: any) => e.id)
-          const cEntryMap: Record<number, any> = {}
-          cEntries.forEach((e: any) => { cEntryMap[e.id] = e })
-          const { data: cLines } = await supabase.from('finance_journal_lines')
-            .select('entry_id, account_id, debit, credit').in('entry_id', cEntryIds).in('account_id', Array.from(cashIds))
-          ;(cLines || []).forEach((l: any) => {
-            const e = cEntryMap[l.entry_id]; if (!e || e.reference_type === 'تحويل') return
-            const cat = classifyFlow(e.reference_type); const ref = e.reference_type || 'أخرى'
-            if (!cFlowMap[cat][ref]) cFlowMap[cat][ref] = { inflow: 0, outflow: 0 }
-            cFlowMap[cat][ref].inflow  += Number(l.debit  || 0)
-            cFlowMap[cat][ref].outflow += Number(l.credit || 0)
-          })
-          for (const [cat, types] of Object.entries(cFlowMap)) {
-            const catNet = Object.values(types).reduce((s, t) => s + t.inflow - t.outflow, 0)
-            if (cat === 'تشغيلية')   cTotals.operating  = catNet
-            if (cat === 'استثمارية') cTotals.investing  = catNet
-            if (cat === 'تمويلية')   cTotals.financing  = catNet
-          }
-        }
-        const cNetCash   = cTotals.operating + cTotals.investing + cTotals.financing
-        const cCloseCash = cOpenCash + cNetCash
-        setCompareSummary({
-          openCash: cOpenCash, operating: cTotals.operating, investing: cTotals.investing,
-          financing: cTotals.financing, netCash: cNetCash, closeCash: cCloseCash, label: cd.label,
-        })
+        const comparison = await loadPeriod(cd.from, cd.to)
+        setCompareSummary({ ...comparison, label: cd.label })
       }
 
     } else if (selected === 'equity') {

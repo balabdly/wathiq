@@ -2,6 +2,8 @@
  * payrollAttendance.ts — ربط الحضور بالرواتب
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 export const DEFAULT_WORKING_DAYS = 26
 
 export type AttendancePayrollStats = {
@@ -101,7 +103,7 @@ export function calcAttendanceStats(
 
 /** جلب سجلات الحضور لشهر معين وتجميعها حسب الموظف */
 export async function fetchAttendanceByEmployee(
-  supabase: { from: (t: string) => any },
+  supabase: Pick<SupabaseClient, 'from'>,
   tenantId: string,
   month: number,
   year: number
