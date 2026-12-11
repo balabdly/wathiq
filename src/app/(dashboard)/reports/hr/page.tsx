@@ -1,14 +1,85 @@
 'use client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import { escapeHtml } from '@/lib/escape-html'
 import { calcGOSI } from '@/app/(dashboard)/hr/hr_utils'
 import { Users, Search, X, Printer } from 'lucide-react'
 
 // ══════════════════════════════════════
 // التقارير
 // ══════════════════════════════════════
-const REPORTS = [
+type EmployeeOption = { id: number; name: string }
+type EmployeeSummary = EmployeeOption & {
+  employee_number: string | null
+  department: string | null
+}
+type HeadcountEmployee = EmployeeSummary & {
+  job_title: string | null
+  nationality: string | null
+  hire_date: string | null
+  contract_type: string | null
+}
+type EmployeeRelation = Omit<EmployeeSummary, 'id'>
+type Summary = Record<string, number>
+type ReportRows = {
+  headcount: { dept: string; count: number; employees: HeadcountEmployee[] }
+  payroll: {
+    employee: EmployeeRelation | null
+    gross_salary: number | null
+    gosi_deduction: number | null
+    absence_deduct: number | null
+    other_deduct: number | null
+    net_salary: number | null
+    status: string | null
+  }
+  gosi: EmployeeSummary & {
+    nationality: string | null
+    basic_salary: number | null
+    housing_allow: number | null
+    gosi_base: number
+    emp_share: number
+    comp_share: number
+    total: number
+  }
+  leaves: {
+    employee: EmployeeRelation | null
+    leave_type: string | null
+    start_date: string | null
+    end_date: string | null
+    days: number | null
+    status: string | null
+    reason: string | null
+  }
+  attendance: {
+    employee: Pick<EmployeeRelation, 'name'> | null
+    date: string | null
+    check_in: string | null
+    check_out: string | null
+    hours_worked: number | null
+    overtime_hours: number | null
+    status: string | null
+  }
+  expiry: {
+    name: string | undefined
+    employee_number: string | null | undefined
+    doc_type: string | null
+    doc_number: string | null
+    expiry_date: string
+    days_left: number
+  }
+}
+type ReportId = keyof ReportRows
+type ReportResult = {
+  [K in ReportId]: { id: K; rows: ReportRows[K][]; summary: Summary }
+}[ReportId]
+type ExpiringDocument = Pick<ReportRows['expiry'], 'doc_type' | 'doc_number' | 'expiry_date'> & {
+  employee: Pick<EmployeeRelation, 'name' | 'employee_number'> | null
+}
+
+const REPORTS: {
+  id: ReportId; title: string; icon: string; color: string; bg: string; border: string; desc: string; filters: string[]
+}[] = [
   {
     id: 'headcount',
     title: 'تقرير الكوادر البشرية',
@@ -80,7 +151,7 @@ function printTable(title: string, html: string) {
     .footer { margin-top: 20px; font-size: 11px; color: #9ca3af; text-align: center }
     @media print { body { padding: 15px } }
   </style></head><body>
-  <h2>${title}</h2>
+  <h2>${escapeHtml(title)}</h2>
   <p style="font-size:11px;color:#9ca3af;margin-bottom:12px">تاريخ الطباعة: ${new Date().toLocaleDateString('ar-SA')}</p>
   ${html}
   </body></html>`)
@@ -93,11 +164,16 @@ function printTable(title: string, html: string) {
 // الصفحة الرئيسية
 // ══════════════════════════════════════
 export default function ReportsHRPage() {
-  const { tenant } = useStore()
-  const [selected,  setSelected]  = useState<string | null>(null)
+  const tenantId = useStore(state => state.tenant?.id)
+  return <ReportsHR key={tenantId} tenantId={tenantId} />
+}
+
+function ReportsHR({ tenantId }: { tenantId?: string }) {
+  const [selected,  setSelected]  = useState<ReportId | null>(null)
   const [loading,   setLoading]   = useState(false)
-  const [results,   setResults]   = useState<any[]>([])
-  const [employees, setEmployees] = useState<any[]>([])
+  const [result, setResult] = useState<ReportResult | null>(null)
+  const requestId = useRef(0)
+  const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [empLoaded, setEmpLoaded] = useState(false)
 
   // فلاتر
@@ -108,30 +184,32 @@ export default function ReportsHRPage() {
   const [fYear,       setFYear]       = useState(String(new Date().getFullYear()))
   const [fExpiryDays, setFExpiryDays] = useState('60')
 
-  // ملخص للطباعة
-  const [summary, setSummary] = useState<Record<string, number>>({})
+  const reportResult = result?.id === selected ? result : null
+  const rowCount = reportResult?.rows.length ?? 0
+  const summary = reportResult?.summary ?? {}
 
   const report = REPORTS.find(r => r.id === selected)
-  const fmt = (n: number) => Number(n || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2 })
+  const fmt = (n: number | null) => Number(n || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2 })
   const currentYear = new Date().getFullYear()
   const years = Array.from({ length: 5 }, (_, i) => currentYear - i)
 
   async function loadEmployees() {
-    if (empLoaded || !tenant) return
+    if (empLoaded || !tenantId) return
     const { data } = await supabase
       .from('hr_employees')
       .select('id, name')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('is_active', true)
       .order('name')
     setEmployees(data || [])
     setEmpLoaded(true)
   }
 
-  function selectReport(id: string) {
+  function selectReport(id: ReportId | null) {
+    requestId.current += 1
+    setLoading(false)
     setSelected(id)
-    setResults([])
-    setSummary({})
+    setResult(null)
     if (id === 'attendance') loadEmployees()
   }
 
@@ -139,21 +217,22 @@ export default function ReportsHRPage() {
   // تشغيل التقارير
   // ══════════════════════════════════════
   async function runReport() {
-    if (!tenant || !selected) return
+    if (!tenantId || !selected) return
+    const activeRequest = ++requestId.current
     setLoading(true)
-    setResults([])
-    setSummary({})
+    setResult(null)
 
     // ── تقرير الكوادر ──
     if (selected === 'headcount') {
       const { data } = await supabase
         .from('hr_employees')
         .select('id, name, employee_number, job_title, department, nationality, hire_date, gender, contract_type, is_active')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .order('department')
+        .overrideTypes<HeadcountEmployee[], { merge: false }>()
 
-      const byDept: Record<string, any[]> = {}
+      const byDept: Record<string, HeadcountEmployee[]> = {}
       ;(data || []).forEach(e => {
         const d = e.department || 'غير محدد'
         if (!byDept[d]) byDept[d] = []
@@ -163,8 +242,8 @@ export default function ReportsHRPage() {
       // إحصائيات
       const total = data?.length || 0
       const saudis = data?.filter(e => e.nationality === 'سعودي').length || 0
-      setSummary({ 'إجمالي الموظفين': total, 'سعوديون': saudis, 'غير سعوديين': total - saudis, 'نسبة السعودة': Math.round(saudis / total * 100) })
-      setResults(Object.entries(byDept).map(([dept, emps]) => ({ dept, count: emps.length, employees: emps })))
+      const summary = { 'إجمالي الموظفين': total, 'سعوديون': saudis, 'غير سعوديين': total - saudis, 'نسبة السعودة': total ? Math.round(saudis / total * 100) : 0 }
+      if (activeRequest === requestId.current) setResult({ id: selected, rows: Object.entries(byDept).map(([dept, emps]) => ({ dept, count: emps.length, employees: emps })), summary })
     }
 
     // ── تقرير الرواتب ──
@@ -172,17 +251,18 @@ export default function ReportsHRPage() {
       const { data } = await supabase
         .from('hr_payroll')
         .select('*, employee:hr_employees!hr_payroll_employee_id_fkey(name, employee_number, job_title, department)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('month', Number(fMonth))
         .eq('year', Number(fYear))
         .order('created_at')
+        .overrideTypes<ReportRows['payroll'][], { merge: false }>()
 
       const rows = data || []
-      const totalGross  = rows.reduce((s: number, r: any) => s + Number(r.gross_salary || 0), 0)
-      const totalDeduct = rows.reduce((s: number, r: any) => s + Number(r.gosi_deduction || 0) + Number(r.absence_deduct || 0) + Number(r.other_deduct || 0), 0)
-      const totalNet    = rows.reduce((s: number, r: any) => s + Number(r.net_salary || 0), 0)
-      setSummary({ 'إجمالي الرواتب': totalGross, 'إجمالي الاستقطاعات': totalDeduct, 'صافي الرواتب': totalNet, 'عدد الموظفين': rows.length })
-      setResults(rows)
+      const totalGross  = rows.reduce((s: number, r) => s + Number(r.gross_salary || 0), 0)
+      const totalDeduct = rows.reduce((s: number, r) => s + Number(r.gosi_deduction || 0) + Number(r.absence_deduct || 0) + Number(r.other_deduct || 0), 0)
+      const totalNet    = rows.reduce((s: number, r) => s + Number(r.net_salary || 0), 0)
+      const summary = { 'إجمالي الرواتب': totalGross, 'إجمالي الاستقطاعات': totalDeduct, 'صافي الرواتب': totalNet, 'عدد الموظفين': rows.length }
+      if (activeRequest === requestId.current) setResult({ id: selected, rows: rows, summary })
     }
 
     // ── تقرير GOSI ──
@@ -190,7 +270,7 @@ export default function ReportsHRPage() {
       const { data } = await supabase
         .from('hr_employees')
         .select('id, name, employee_number, department, job_title, basic_salary, housing_allow, nationality, gosi_enrolled, gosi_pct')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .eq('gosi_enrolled', true)
         .order('name')
@@ -210,8 +290,8 @@ export default function ReportsHRPage() {
       const totalEmp   = rows.reduce((s, r) => s + r.emp_share, 0)
       const totalComp  = rows.reduce((s, r) => s + r.comp_share, 0)
       const totalAll   = rows.reduce((s, r) => s + r.total, 0)
-      setSummary({ 'وعاء GOSI': totalBase, 'حصة الموظفين': totalEmp, 'حصة الشركة': totalComp, 'الإجمالي': totalAll })
-      setResults(rows)
+      const summary = { 'وعاء GOSI': totalBase, 'حصة الموظفين': totalEmp, 'حصة الشركة': totalComp, 'الإجمالي': totalAll }
+      if (activeRequest === requestId.current) setResult({ id: selected, rows: rows, summary })
     }
 
     // ── تقرير الإجازات ──
@@ -219,16 +299,16 @@ export default function ReportsHRPage() {
       let q = supabase
         .from('hr_leaves')
         .select('*, employee:hr_employees!hr_leaves_employee_id_fkey(name, employee_number, department)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
       if (fDateFrom) q = q.gte('start_date', fDateFrom)
       if (fDateTo)   q = q.lte('end_date', fDateTo)
-      const { data } = await q.order('start_date', { ascending: false })
+      const { data } = await q.order('start_date', { ascending: false }).overrideTypes<ReportRows['leaves'][], { merge: false }>()
 
       const rows = data || []
-      const totalDays    = rows.reduce((s: number, r: any) => s + Number(r.days || 0), 0)
-      const approvedDays = rows.filter((r: any) => r.status === 'موافق').reduce((s: number, r: any) => s + Number(r.days || 0), 0)
-      setSummary({ 'إجمالي الطلبات': rows.length, 'إجمالي الأيام': totalDays, 'أيام موافق عليها': approvedDays })
-      setResults(rows)
+      const totalDays    = rows.reduce((s: number, r) => s + Number(r.days || 0), 0)
+      const approvedDays = rows.filter(r => r.status === 'موافق').reduce((s: number, r) => s + Number(r.days || 0), 0)
+      const summary = { 'إجمالي الطلبات': rows.length, 'إجمالي الأيام': totalDays, 'أيام موافق عليها': approvedDays }
+      if (activeRequest === requestId.current) setResult({ id: selected, rows: rows, summary })
     }
 
     // ── تقرير الحضور ──
@@ -236,17 +316,17 @@ export default function ReportsHRPage() {
       let q = supabase
         .from('hr_attendance')
         .select('*, employee:hr_employees!hr_attendance_employee_id_fkey(name, employee_number)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
       if (fDateFrom)  q = q.gte('date', fDateFrom)
       if (fDateTo)    q = q.lte('date', fDateTo)
       if (fEmployee)  q = q.eq('employee_id', Number(fEmployee))
-      const { data } = await q.order('date', { ascending: false }).limit(500)
+      const { data } = await q.order('date', { ascending: false }).limit(500).overrideTypes<ReportRows['attendance'][], { merge: false }>()
 
       const rows    = data || []
-      const present = rows.filter((r: any) => r.status === 'حاضر').length
-      const absent  = rows.filter((r: any) => r.status === 'غائب').length
-      setSummary({ 'إجمالي السجلات': rows.length, 'حاضر': present, 'غائب': absent })
-      setResults(rows)
+      const present = rows.filter(r => r.status === 'حاضر').length
+      const absent  = rows.filter(r => r.status === 'غائب').length
+      const summary = { 'إجمالي السجلات': rows.length, 'حاضر': present, 'غائب': absent }
+      if (activeRequest === requestId.current) setResult({ id: selected, rows: rows, summary })
     }
 
     // ── تقرير المنتهيات ──
@@ -262,20 +342,21 @@ export default function ReportsHRPage() {
       const { data: empData } = await supabase
         .from('hr_employees')
         .select('id, name, employee_number, nationality, iqama_number, iqama_expiry, passport_number, passport_expiry')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
 
       // وثائق
       const { data: docData } = await supabase
         .from('hr_documents')
         .select('*, employee:hr_employees!hr_documents_employee_id_fkey(name, employee_number)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .not('expiry_date', 'is', null)
         .lte('expiry_date', limitStr)
         .gte('expiry_date', todayStr)
         .order('expiry_date')
+        .overrideTypes<ExpiringDocument[], { merge: false }>()
 
-      const rows: any[] = []
+      const rows: ReportRows['expiry'][] = []
 
       // معالجة الإقامات والجوازات
       ;(empData || []).forEach(e => {
@@ -326,45 +407,45 @@ export default function ReportsHRPage() {
       const expired  = rows.filter(r => r.days_left <= 0).length
       const critical = rows.filter(r => r.days_left > 0 && r.days_left <= 30).length
       const warning  = rows.filter(r => r.days_left > 30).length
-      setSummary({ 'منتهية': expired, 'حرجة (30 يوم)': critical, 'تحذير': warning })
-      setResults(rows)
+      const summary = { 'منتهية': expired, 'حرجة (30 يوم)': critical, 'تحذير': warning }
+      if (activeRequest === requestId.current) setResult({ id: selected, rows: rows, summary })
     }
 
-    setLoading(false)
+    if (activeRequest === requestId.current) setLoading(false)
   }
 
   // ══════════════════════════════════════
   // بناء HTML للطباعة
   // ══════════════════════════════════════
   function buildPrintHTML(): string {
-    if (selected === 'headcount') {
-      return results.map(g => `
-        <h3 style="margin:16px 0 8px;font-size:13px">${g.dept} — ${g.count} موظف</h3>
+    if (reportResult?.id === 'headcount') {
+      return reportResult.rows.map(g => `
+        <h3 style="margin:16px 0 8px;font-size:13px">${escapeHtml(g.dept)} — ${escapeHtml(g.count)} موظف</h3>
         <table><thead><tr><th>الرقم</th><th>الاسم</th><th>الوظيفة</th><th>الجنسية</th><th>تاريخ التعيين</th></tr></thead>
-        <tbody>${g.employees.map((e: any) => `<tr><td>${e.employee_number || '—'}</td><td>${e.name}</td><td>${e.job_title || '—'}</td><td>${e.nationality || '—'}</td><td>${e.hire_date || '—'}</td></tr>`).join('')}</tbody></table>
+        <tbody>${g.employees.map(e => `<tr><td>${escapeHtml(e.employee_number || '—')}</td><td>${escapeHtml(e.name)}</td><td>${escapeHtml(e.job_title || '—')}</td><td>${escapeHtml(e.nationality || '—')}</td><td>${escapeHtml(e.hire_date || '—')}</td></tr>`).join('')}</tbody></table>
       `).join('')
     }
-    if (selected === 'payroll') {
+    if (reportResult?.id === 'payroll') {
       return `<table><thead><tr><th>الموظف</th><th>القسم</th><th>الإجمالي</th><th>GOSI</th><th>غياب</th><th>خصومات أخرى</th><th>الصافي</th><th>الحالة</th></tr></thead>
-      <tbody>${results.map(r => `<tr><td>${r.employee?.name || '—'}</td><td>${r.employee?.department || '—'}</td><td>${fmt(r.gross_salary)}</td><td>${fmt(r.gosi_deduction)}</td><td>${fmt(r.absence_deduct)}</td><td>${fmt(r.other_deduct)}</td><td>${fmt(r.net_salary)}</td><td>${r.status}</td></tr>`).join('')}
+      <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.employee?.name || '—')}</td><td>${escapeHtml(r.employee?.department || '—')}</td><td>${fmt(r.gross_salary)}</td><td>${fmt(r.gosi_deduction)}</td><td>${fmt(r.absence_deduct)}</td><td>${fmt(r.other_deduct)}</td><td>${fmt(r.net_salary)}</td><td>${escapeHtml(r.status)}</td></tr>`).join('')}
       <tr class="total-row"><td colspan="2">الإجمالي</td><td>${fmt(summary['إجمالي الرواتب'])}</td><td colspan="3">${fmt(summary['إجمالي الاستقطاعات'])}</td><td>${fmt(summary['صافي الرواتب'])}</td><td></td></tr></tbody></table>`
     }
-    if (selected === 'gosi') {
+    if (reportResult?.id === 'gosi') {
       return `<table><thead><tr><th>الرقم</th><th>الموظف</th><th>القسم</th><th>وعاء GOSI</th><th>حصة الموظف حسب الفئة</th><th>حصة الشركة حسب الفئة</th><th>الإجمالي</th></tr></thead>
-      <tbody>${results.map(r => `<tr><td>${r.employee_number || '—'}</td><td>${r.name}</td><td>${r.department || '—'}</td><td>${fmt(r.gosi_base)}</td><td>${fmt(r.emp_share)}</td><td>${fmt(r.comp_share)}</td><td>${fmt(r.total)}</td></tr>`).join('')}
+      <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.employee_number || '—')}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.department || '—')}</td><td>${fmt(r.gosi_base)}</td><td>${fmt(r.emp_share)}</td><td>${fmt(r.comp_share)}</td><td>${fmt(r.total)}</td></tr>`).join('')}
       <tr class="total-row"><td colspan="3">الإجمالي</td><td>${fmt(summary['وعاء GOSI'])}</td><td>${fmt(summary['حصة الموظفين'])}</td><td>${fmt(summary['حصة الشركة'])}</td><td>${fmt(summary['الإجمالي'])}</td></tr></tbody></table>`
     }
-    if (selected === 'leaves') {
+    if (reportResult?.id === 'leaves') {
       return `<table><thead><tr><th>الموظف</th><th>القسم</th><th>نوع الإجازة</th><th>من</th><th>إلى</th><th>الأيام</th><th>الحالة</th></tr></thead>
-      <tbody>${results.map(r => `<tr><td>${r.employee?.name || '—'}</td><td>${r.employee?.department || '—'}</td><td>${r.leave_type}</td><td>${r.start_date}</td><td>${r.end_date}</td><td>${r.days}</td><td>${r.status}</td></tr>`).join('')}</tbody></table>`
+      <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.employee?.name || '—')}</td><td>${escapeHtml(r.employee?.department || '—')}</td><td>${escapeHtml(r.leave_type)}</td><td>${escapeHtml(r.start_date)}</td><td>${escapeHtml(r.end_date)}</td><td>${escapeHtml(r.days)}</td><td>${escapeHtml(r.status)}</td></tr>`).join('')}</tbody></table>`
     }
-    if (selected === 'attendance') {
+    if (reportResult?.id === 'attendance') {
       return `<table><thead><tr><th>التاريخ</th><th>الموظف</th><th>دخول</th><th>خروج</th><th>ساعات</th><th>الحالة</th></tr></thead>
-      <tbody>${results.map(r => `<tr><td>${r.date}</td><td>${r.employee?.name || '—'}</td><td>${r.check_in || '—'}</td><td>${r.check_out || '—'}</td><td>${r.hours_worked || '—'}</td><td>${r.status}</td></tr>`).join('')}</tbody></table>`
+      <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.employee?.name || '—')}</td><td>${escapeHtml(r.check_in || '—')}</td><td>${escapeHtml(r.check_out || '—')}</td><td>${escapeHtml(r.hours_worked || '—')}</td><td>${escapeHtml(r.status)}</td></tr>`).join('')}</tbody></table>`
     }
-    if (selected === 'expiry') {
+    if (reportResult?.id === 'expiry') {
       return `<table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>نوع الوثيقة</th><th>رقم الوثيقة</th><th>تاريخ الانتهاء</th><th>الأيام المتبقية</th></tr></thead>
-      <tbody>${results.map(r => `<tr><td>${r.name || '—'}</td><td>${r.employee_number || '—'}</td><td>${r.doc_type}</td><td>${r.doc_number || '—'}</td><td>${r.expiry_date}</td><td style="color:${r.days_left <= 0 ? '#c81e1e' : r.days_left <= 30 ? '#e6820a' : '#1a56db'};font-weight:700">${r.days_left <= 0 ? 'منتهية' : r.days_left + ' يوم'}</td></tr>`).join('')}</tbody></table>`
+      <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.name || '—')}</td><td>${escapeHtml(r.employee_number || '—')}</td><td>${escapeHtml(r.doc_type)}</td><td>${escapeHtml(r.doc_number || '—')}</td><td>${escapeHtml(r.expiry_date)}</td><td style="color:${r.days_left <= 0 ? '#c81e1e' : r.days_left <= 30 ? '#e6820a' : '#1a56db'};font-weight:700">${r.days_left <= 0 ? 'منتهية' : r.days_left + ' يوم'}</td></tr>`).join('')}</tbody></table>`
     }
     return ''
   }
@@ -411,14 +492,14 @@ export default function ReportsHRPage() {
           <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', background: report.bg, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ fontWeight: 700, color: report.color, fontSize: '0.95rem' }}>{report.icon} {report.title}</div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              {results.length > 0 && (
+              {rowCount > 0 && (
                 <button
                   onClick={() => printTable(report.title, buildPrintHTML())}
                   style={{ background: 'none', border: `1px solid ${report.color}`, color: report.color, borderRadius: '8px', padding: '5px 12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.78rem', fontWeight: 600 }}>
                   <Printer style={{ width: '13px', height: '13px' }} /> طباعة
                 </button>
               )}
-              <button onClick={() => { setSelected(null); setResults([]); setSummary({}) }}
+              <button onClick={() => selectReport(null)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', padding: '4px' }}>
                 <X style={{ width: '16px', height: '16px' }} />
               </button>
@@ -503,13 +584,13 @@ export default function ReportsHRPage() {
           )}
 
           {/* النتائج */}
-          {results.length > 0 && (
+          {rowCount > 0 && (
             <div style={{ overflowX: 'auto' }}>
 
               {/* ── الكوادر ── */}
-              {selected === 'headcount' && (
+              {reportResult?.id === 'headcount' && (
                 <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {results.map((g, i) => (
+                  {reportResult.rows.map((g, i) => (
                     <div key={i} style={{ border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden' }}>
                       <div style={{ padding: '10px 16px', background: 'var(--bg2, #f8fafc)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontWeight: 700, fontSize: '0.875rem' }}>{g.dept}</span>
@@ -524,7 +605,7 @@ export default function ReportsHRPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {g.employees.map((e: any, j: number) => (
+                          {g.employees.map((e, j) => (
                             <tr key={j} style={{ borderBottom: '1px solid var(--bg2, #f8fafc)' }}>
                               <td style={{ padding: '8px 14px', fontFamily: 'monospace', color: '#1a56db', fontSize: '0.8rem' }}>{e.employee_number || '—'}</td>
                               <td style={{ padding: '8px 14px', fontWeight: 600 }}>{e.name}</td>
@@ -546,7 +627,7 @@ export default function ReportsHRPage() {
               )}
 
               {/* ── الرواتب ── */}
-              {selected === 'payroll' && (
+              {reportResult?.id === 'payroll' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#f5f3ff' }}>
@@ -556,16 +637,16 @@ export default function ReportsHRPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {results.map((r, i) => {
-                      const totalDeduct = Number(r.gosi_deduction || 0) + Number(r.absence_deduct || 0) + Number(r.other_deduct || 0)
+                    {reportResult.rows.map((r, i) => {
+
                       return (
                         <tr key={i} style={{ borderBottom: '1px solid var(--bg2, #f8fafc)' }}>
                           <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.employee?.name || '—'}</td>
                           <td style={{ padding: '10px 14px', color: 'var(--text3)', fontSize: '0.78rem' }}>{r.employee?.department || '—'}</td>
                           <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#1a56db', fontWeight: 700 }}>{fmt(r.gross_salary)}</td>
-                          <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{r.gosi_deduction > 0 ? fmt(r.gosi_deduction) : '—'}</td>
-                          <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{r.absence_deduct > 0 ? fmt(r.absence_deduct) : '—'}</td>
-                          <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{r.other_deduct > 0 ? fmt(r.other_deduct) : '—'}</td>
+                          <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{(r.gosi_deduction ?? 0) > 0 ? fmt(r.gosi_deduction) : '—'}</td>
+                          <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{(r.absence_deduct ?? 0) > 0 ? fmt(r.absence_deduct) : '—'}</td>
+                          <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{(r.other_deduct ?? 0) > 0 ? fmt(r.other_deduct) : '—'}</td>
                           <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontWeight: 700, color: '#0ea77b' }}>{fmt(r.net_salary)}</td>
                           <td style={{ padding: '10px 14px' }}>
                             <span className={`badge ${r.status === 'مدفوع' ? 'badge-green' : r.status === 'معتمد' ? 'badge-blue' : 'badge-gray'}`} style={{ fontSize: '0.68rem' }}>{r.status}</span>
@@ -575,7 +656,7 @@ export default function ReportsHRPage() {
                     })}
                     {/* سطر الإجمالي */}
                     <tr style={{ background: '#f5f3ff', fontWeight: 700 }}>
-                      <td colSpan={2} style={{ padding: '10px 14px', color: '#7c3aed' }}>الإجمالي — {results.length} موظف</td>
+                      <td colSpan={2} style={{ padding: '10px 14px', color: '#7c3aed' }}>الإجمالي — {rowCount} موظف</td>
                       <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#1a56db' }}>{fmt(summary['إجمالي الرواتب'])}</td>
                       <td colSpan={3} style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#c81e1e' }}>{fmt(summary['إجمالي الاستقطاعات'])}</td>
                       <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(summary['صافي الرواتب'])}</td>
@@ -586,7 +667,7 @@ export default function ReportsHRPage() {
               )}
 
               {/* ── GOSI ── */}
-              {selected === 'gosi' && (
+              {reportResult?.id === 'gosi' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#ecfeff' }}>
@@ -596,7 +677,7 @@ export default function ReportsHRPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {reportResult.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid var(--bg2, #f8fafc)' }}>
                         <td style={{ padding: '9px 12px', fontFamily: 'monospace', color: '#0891b2', fontSize: '0.78rem' }}>{r.employee_number || '—'}</td>
                         <td style={{ padding: '9px 12px', fontWeight: 600 }}>{r.name}</td>
@@ -610,7 +691,7 @@ export default function ReportsHRPage() {
                       </tr>
                     ))}
                     <tr style={{ background: '#ecfeff', fontWeight: 700 }}>
-                      <td colSpan={5} style={{ padding: '10px 12px', color: '#0891b2' }}>الإجمالي — {results.length} موظف</td>
+                      <td colSpan={5} style={{ padding: '10px 12px', color: '#0891b2' }}>الإجمالي — {rowCount} موظف</td>
                       <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#0891b2' }}>{fmt(summary['وعاء GOSI'])}</td>
                       <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#c81e1e' }}>{fmt(summary['حصة الموظفين'])}</td>
                       <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#1a56db' }}>{fmt(summary['حصة الشركة'])}</td>
@@ -621,7 +702,7 @@ export default function ReportsHRPage() {
               )}
 
               {/* ── الإجازات ── */}
-              {selected === 'leaves' && (
+              {reportResult?.id === 'leaves' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#fffbeb' }}>
@@ -631,7 +712,7 @@ export default function ReportsHRPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {reportResult.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid var(--bg2, #f8fafc)' }}>
                         <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.employee?.name || '—'}</td>
                         <td style={{ padding: '10px 14px', color: 'var(--text3)', fontSize: '0.78rem' }}>{r.employee?.department || '—'}</td>
@@ -652,7 +733,7 @@ export default function ReportsHRPage() {
               )}
 
               {/* ── الحضور ── */}
-              {selected === 'attendance' && (
+              {reportResult?.id === 'attendance' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#ecfdf5' }}>
@@ -662,14 +743,14 @@ export default function ReportsHRPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {reportResult.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid var(--bg2, #f8fafc)', background: r.status === 'غائب' ? '#fff5f5' : 'transparent' }}>
                         <td style={{ padding: '10px 14px', color: 'var(--text3)', fontFamily: 'monospace', fontSize: '0.8rem' }}>{r.date}</td>
                         <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.employee?.name || '—'}</td>
                         <td style={{ padding: '10px 14px', fontFamily: 'monospace' }}>{r.check_in || '—'}</td>
                         <td style={{ padding: '10px 14px', fontFamily: 'monospace' }}>{r.check_out || '—'}</td>
                         <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#0ea77b', fontWeight: 600 }}>{r.hours_worked ? `${r.hours_worked} س` : '—'}</td>
-                        <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#7c3aed' }}>{r.overtime_hours > 0 ? `${r.overtime_hours} س` : '—'}</td>
+                        <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#7c3aed' }}>{(r.overtime_hours ?? 0) > 0 ? `${r.overtime_hours} س` : '—'}</td>
                         <td style={{ padding: '10px 14px' }}>
                           <span className={`badge ${r.status === 'حاضر' ? 'badge-green' : r.status === 'غائب' ? 'badge-red' : 'badge-amber'}`} style={{ fontSize: '0.68rem' }}>{r.status}</span>
                         </td>
@@ -680,7 +761,7 @@ export default function ReportsHRPage() {
               )}
 
               {/* ── المنتهيات ── */}
-              {selected === 'expiry' && (
+              {reportResult?.id === 'expiry' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#fef2f2' }}>
@@ -690,10 +771,9 @@ export default function ReportsHRPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {results.map((r, i) => {
+                    {reportResult.rows.map((r, i) => {
                       const isExpired  = r.days_left <= 0
                       const isCritical = r.days_left > 0 && r.days_left <= 30
-                      const isWarning  = r.days_left > 30 && r.days_left <= 60
                       return (
                         <tr key={i} style={{ borderBottom: '1px solid var(--bg2)', background: isExpired ? '#fff0f0' : isCritical ? '#fffbeb' : 'transparent' }}>
                           <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.name || '—'}</td>
@@ -722,7 +802,7 @@ export default function ReportsHRPage() {
           )}
 
           {/* حالة فارغة */}
-          {results.length === 0 && !loading && (
+          {rowCount === 0 && !loading && (
             <div style={{ padding: '50px', textAlign: 'center', color: 'var(--text3)' }}>
               <div style={{ fontSize: '2.5rem', marginBottom: '8px' }}>{report.icon}</div>
               <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>اضغط &quot;عرض التقرير&quot; لتحميل البيانات</div>
