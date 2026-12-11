@@ -80,7 +80,7 @@ function AttachmentsTab({ project, tenant }: { project: Project; tenant: Pick<Te
   const tenantId = tenant?.id
   const projectId = project.id
 
-  const loadAttachments = useCallback(async (isCurrent = () => true) => {
+  const loadAttachments = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId) return
     const { data } = await supabase
       .from('project_attachments')
@@ -451,7 +451,7 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
 
   const tenantId = tenant?.id
   const teamId = project.team_id
-  const loadTeam = useCallback(async (isCurrent = () => true) => {
+  const loadTeam = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId || !teamId) {
       setTeamData(null)
       setLoadingTeam(false)
