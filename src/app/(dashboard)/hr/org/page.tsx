@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, Pencil, Trash2, X, Save, Download, ZoomIn, ZoomOut, Maximize2, Building2, Briefcase } from 'lucide-react'
@@ -8,19 +8,18 @@ import toast from 'react-hot-toast'
 // ══════════════════════════════════════
 // Types
 // ══════════════════════════════════════
-type Branch = { id: number; name: string; manager_id?: number; manager?: any }
 type Division = {
   id: number; name: string; branch_id: number | null; manager_id: number | null
-  color: string; manager?: { name: string }
+  color: string; manager?: { name: string } | null
   departments?: Department[]
 }
 type Department = {
   id: number; name: string; division_id: number | null; manager_id: number | null
-  manager?: { name: string }; job_titles?: JobTitle[]
+  manager?: { name: string } | null; job_titles?: JobTitle[]
 }
 type JobTitle = {
   id: number; name: string; department_id: number | null; grade_id: number | null
-  grade?: { grade_code: string; grade_name: string }
+  grade?: { grade_code: string; grade_name: string } | null
   employee_count?: number
 }
 type JobGrade = {
@@ -30,9 +29,20 @@ type JobGrade = {
 type JobDescription = {
   id: number; job_title_id: number; grade_id: number | null
   description: string; responsibilities: string; qualifications: string
-  job_title?: { name: string }; grade?: { grade_code: string; grade_name: string }
+  job_title?: { name: string }; grade?: { grade_code: string; grade_name: string } | null
 }
 type Employee = { id: number; name: string; role: string }
+
+type DivisionForm = { name: string; manager_id: string; color: string }
+type GradeForm = { grade_code: string; grade_name: string; salary_min: string; salary_mid: string; salary_max: string }
+type DescriptionForm = {
+  job_title_id: string
+  grade_id: string
+  description: string
+  responsibilities: string
+  qualifications: string
+}
+type EditModal<T> = { onClose: () => void; onSave: (form: T) => Promise<void> }
 
 const DIVISION_COLORS = ['#1a56db','#0ea77b','#e6820a','#c81e1e','#7c3aed','#0891b2','#be185d']
 
@@ -145,7 +155,7 @@ function OrgStructureView({ divisions, ceoId, allEmployees }: {
                             </div>
                           </td>
                           <td style={{ padding: '12px 16px', color: 'var(--text3)' }}>
-                            {(dept.manager as any)?.name || '—'}
+                            {dept.manager?.name || '—'}
                           </td>
                           <td style={{ padding: '12px 16px' }}>
                             {titles.length === 0 ? (
@@ -351,7 +361,6 @@ export default function OrgStructurePage() {
   const { tenant } = useStore()
   const [ceoId, setCeoId] = useState<number | null>(null)
   const [activeTab, setActiveTab] = useState<'chart'|'ceo'|'divisions'|'departments'|'jobtitles'|'grades'|'descriptions'>('chart')
-  const [, setBranches] = useState<Branch[]>([])
   const [divisions, setDivisions] = useState<Division[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [jobTitles, setJobTitles] = useState<JobTitle[]>([])
@@ -368,54 +377,63 @@ export default function OrgStructurePage() {
   const [descModal, setDescModal] = useState(false)
   const [editDesc, setEditDesc]   = useState<JobDescription | null>(null)
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
-
-  async function loadAll() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [divRes, deptRes, titleRes, gradeRes, descRes, empRes] = await Promise.all([
-      supabase.from('org_divisions').select('*, manager:employees!org_divisions_manager_id_fkey(name)').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_departments').select('*, manager:employees!hr_departments_manager_id_fkey(name)').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_job_titles').select('*, grade:org_job_grades(grade_code, grade_name)').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('org_job_grades').select('*').eq('tenant_id', tenant.id).order('grade_code'),
-      supabase.from('org_job_descriptions').select('*, job_title:hr_job_titles(name), grade:org_job_grades(grade_code, grade_name)').eq('tenant_id', tenant.id),
-      supabase.from('employees').select('id, name, role').eq('tenant_id', tenant.id).eq('is_active', true),
+      supabase.from('org_divisions').select('*, manager:employees!org_divisions_manager_id_fkey(name)').eq('tenant_id', tenantId).order('name').overrideTypes<Division[], { merge: false }>(),
+      supabase.from('hr_departments').select('*, manager:employees!hr_departments_manager_id_fkey(name)').eq('tenant_id', tenantId).order('name').overrideTypes<Department[], { merge: false }>(),
+      supabase.from('hr_job_titles').select('*, grade:org_job_grades(grade_code, grade_name)').eq('tenant_id', tenantId).order('name').overrideTypes<JobTitle[], { merge: false }>(),
+      supabase.from('org_job_grades').select('*').eq('tenant_id', tenantId).order('grade_code'),
+      supabase.from('org_job_descriptions').select('*, job_title:hr_job_titles(name), grade:org_job_grades(grade_code, grade_name)').eq('tenant_id', tenantId).overrideTypes<JobDescription[], { merge: false }>(),
+      supabase.from('employees').select('id, name, role').eq('tenant_id', tenantId).eq('is_active', true),
     ])
 
     const divs = divRes.data || []
     const depts = deptRes.data || []
     const titles = titleRes.data || []
 
-    const { data: hrEmps } = await supabase.from('hr_employees').select('job_title').eq('tenant_id', tenant.id).eq('is_active', true)
+    const { data: hrEmps } = await supabase.from('hr_employees').select('job_title').eq('tenant_id', tenantId).eq('is_active', true)
     const countMap: Record<string, number> = {}
     ;(hrEmps || []).forEach((e) => { if (e.job_title) countMap[e.job_title] = (countMap[e.job_title] || 0) + 1 })
 
-    const divsWithDepts = divs.map((div: any) => ({
+    const divsWithDepts = divs.map(div => ({
       ...div,
       departments: depts
-        .filter((d: any) => d.division_id === div.id)
-        .map((d: any) => ({
+        .filter(d => d.division_id === div.id)
+        .map(d => ({
           ...d,
-          job_titles: titles.filter((t: any) => t.department_id === d.id).map((t: any) => ({ ...t, employee_count: countMap[t.name] || 0 })),
+          job_titles: titles.filter(t => t.department_id === d.id).map(t => ({ ...t, employee_count: countMap[t.name] || 0 })),
         })),
     }))
 
+    const { data: tenantData } = await supabase.from('tenants').select('ceo_id').eq('id', tenantId).single()
+    if (!isCurrent()) return
     setDivisions(divsWithDepts)
     setDepartments(depts)
-    setJobTitles(titles.map((t: any) => ({ ...t, employee_count: countMap[t.name] || 0 })))
+    setJobTitles(titles.map(t => ({ ...t, employee_count: countMap[t.name] || 0 })))
     setGrades(gradeRes.data || [])
     setDescriptions(descRes.data || [])
     setEmployees(empRes.data || [])
     setManagers((empRes.data || []).filter((e) => ['مدير عام','مدير مشروع','مدير قسم'].includes(e.role)))
 
-    const { data: tenantData } = await supabase.from('tenants').select('ceo_id').eq('id', tenant.id).single()
-    if (tenantData?.ceo_id) setCeoId(tenantData.ceo_id)
+    setCeoId(tenantData?.ceo_id ?? null)
 
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function saveDivision(form: any) {
-    const payload = { tenant_id: tenant?.id, name: form.name, manager_id: form.manager_id || null, color: form.color }
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadAll])
+
+  async function saveDivision(form: DivisionForm) {
+    const payload = { tenant_id: tenant?.id, name: form.name, manager_id: form.manager_id ? Number(form.manager_id) : null, color: form.color }
     if (editDiv) await supabase.from('org_divisions').update(payload).eq('id', editDiv.id)
     else await supabase.from('org_divisions').insert(payload)
     await loadAll(); setDivModal(false); setEditDiv(null); toast.success('تم الحفظ ✅')
@@ -426,7 +444,7 @@ export default function OrgStructurePage() {
     await loadAll(); toast.success('تم الحذف')
   }
 
-  async function saveGrade(form: any) {
+  async function saveGrade(form: GradeForm) {
     const payload = { tenant_id: tenant?.id, grade_code: form.grade_code, grade_name: form.grade_name, salary_min: Number(form.salary_min), salary_mid: Number(form.salary_mid), salary_max: Number(form.salary_max) }
     if (editGrade) await supabase.from('org_job_grades').update(payload).eq('id', editGrade.id)
     else await supabase.from('org_job_grades').insert(payload)
@@ -438,8 +456,8 @@ export default function OrgStructurePage() {
     await loadAll(); toast.success('تم الحذف')
   }
 
-  async function saveDesc(form: any) {
-    const payload = { tenant_id: tenant?.id, job_title_id: Number(form.job_title_id), grade_id: form.grade_id || null, description: form.description, responsibilities: form.responsibilities, qualifications: form.qualifications }
+  async function saveDesc(form: DescriptionForm) {
+    const payload = { tenant_id: tenant?.id, job_title_id: Number(form.job_title_id), grade_id: form.grade_id ? Number(form.grade_id) : null, description: form.description, responsibilities: form.responsibilities, qualifications: form.qualifications }
     if (editDesc) await supabase.from('org_job_descriptions').update(payload).eq('id', editDesc.id)
     else await supabase.from('org_job_descriptions').insert(payload)
     await loadAll(); setDescModal(false); setEditDesc(null); toast.success('تم الحفظ ✅')
@@ -453,7 +471,7 @@ export default function OrgStructurePage() {
     { id: 'jobtitles',    label: '💼 المسميات' },
     { id: 'grades',       label: '📊 الدرجات الوظيفية' },
     { id: 'descriptions', label: '📄 الأوصاف الوظيفية' },
-  ]
+  ] as const
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -488,7 +506,7 @@ export default function OrgStructurePage() {
       {/* التابات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '5px', borderRadius: '12px', width: 'fit-content', flexWrap: 'wrap' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{
               padding: '7px 16px', borderRadius: '9px', fontSize: '0.85rem', fontWeight: 600,
               border: 'none', cursor: 'pointer', transition: 'all 0.2s',
@@ -621,7 +639,7 @@ export default function OrgStructurePage() {
 
           {/* المسميات الوظيفية */}
           {activeTab === 'jobtitles' && tenant && (
-            <JobTitlesTab tenantId={tenant.id} grades={grades} />
+            <JobTitlesTab tenantId={tenant.id} />
           )}
 
           {/* الدرجات الوظيفية */}
@@ -760,9 +778,9 @@ export default function OrgStructurePage() {
 // ══════════════════════════════════════
 // Modal: إدارة
 // ══════════════════════════════════════
-function DivisionModal({ div, employees, onClose, onSave }: any) {
+function DivisionModal({ div, employees, onClose, onSave }: EditModal<DivisionForm> & { div: Division | null; employees: Employee[] }) {
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState({ name: div?.name || '', manager_id: div?.manager_id || '', color: div?.color || '#1a56db' })
+  const [form, setForm] = useState<DivisionForm>({ name: div?.name || '', manager_id: div?.manager_id ? String(div.manager_id) : '', color: div?.color || '#1a56db' })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
   async function submit(e: React.FormEvent) {
@@ -789,7 +807,7 @@ function DivisionModal({ div, employees, onClose, onSave }: any) {
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>مدير الإدارة</label>
               <select value={form.manager_id} onChange={e => set('manager_id', e.target.value)} className="select">
                 <option value="">— بدون مدير —</option>
-                {employees.map((e: any) => <option key={e.id} value={e.id}>{e.name} — {e.role}</option>)}
+                {employees.map(e => <option key={e.id} value={e.id}>{e.name} — {e.role}</option>)}
               </select>
             </div>
             <div>
@@ -818,9 +836,9 @@ function DivisionModal({ div, employees, onClose, onSave }: any) {
 // ══════════════════════════════════════
 // Modal: درجة وظيفية
 // ══════════════════════════════════════
-function GradeModal({ grade, onClose, onSave }: any) {
+function GradeModal({ grade, onClose, onSave }: EditModal<GradeForm> & { grade: JobGrade | null }) {
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState({ grade_code: grade?.grade_code || '', grade_name: grade?.grade_name || '', salary_min: grade?.salary_min || 0, salary_mid: grade?.salary_mid || 0, salary_max: grade?.salary_max || 0 })
+  const [form, setForm] = useState({ grade_code: grade?.grade_code || '', grade_name: grade?.grade_name || '', salary_min: String(grade?.salary_min ?? 0), salary_mid: String(grade?.salary_mid ?? 0), salary_max: String(grade?.salary_max ?? 0) })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
   async function submit(e: React.FormEvent) {
@@ -881,9 +899,9 @@ function GradeModal({ grade, onClose, onSave }: any) {
 // ══════════════════════════════════════
 // Modal: وصف وظيفي
 // ══════════════════════════════════════
-function DescriptionModal({ desc, jobTitles, grades, onClose, onSave }: any) {
+function DescriptionModal({ desc, jobTitles, grades, onClose, onSave }: EditModal<DescriptionForm> & { desc: JobDescription | null; jobTitles: JobTitle[]; grades: JobGrade[] }) {
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState({ job_title_id: desc?.job_title_id || '', grade_id: desc?.grade_id || '', description: desc?.description || '', responsibilities: desc?.responsibilities || '', qualifications: desc?.qualifications || '' })
+  const [form, setForm] = useState({ job_title_id: desc?.job_title_id ? String(desc.job_title_id) : '', grade_id: desc?.grade_id ? String(desc.grade_id) : '', description: desc?.description || '', responsibilities: desc?.responsibilities || '', qualifications: desc?.qualifications || '' })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
   async function submit(e: React.FormEvent) {
@@ -905,14 +923,14 @@ function DescriptionModal({ desc, jobTitles, grades, onClose, onSave }: any) {
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>المسمى الوظيفي *</label>
                 <select value={form.job_title_id} onChange={e => set('job_title_id', e.target.value)} className="select">
                   <option value="">— اختر المسمى —</option>
-                  {jobTitles.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  {jobTitles.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>الدرجة الوظيفية</label>
                 <select value={form.grade_id} onChange={e => set('grade_id', e.target.value)} className="select">
                   <option value="">— بدون درجة —</option>
-                  {grades.map((g: any) => <option key={g.id} value={g.id}>{g.grade_code} — {g.grade_name}</option>)}
+                  {grades.map(g => <option key={g.id} value={g.id}>{g.grade_code} — {g.grade_name}</option>)}
                 </select>
               </div>
             </div>
@@ -947,7 +965,7 @@ function DescriptionModal({ desc, jobTitles, grades, onClose, onSave }: any) {
 // ══════════════════════════════════════
 function DepartmentsTab({ tenantId, managers, divisions, onUpdate }: {
   tenantId: string
-  managers: any[]
+  managers: Employee[]
   divisions: Division[]
   onUpdate?: () => void
 }) {
@@ -957,24 +975,33 @@ function DepartmentsTab({ tenantId, managers, divisions, onUpdate }: {
   const [editId, setEditId] = useState<number | null>(null)
   const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
 
-  useEffect(() => { load() }, [])
-
-  async function load() {
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const { data } = await supabase
       .from('hr_departments')
       .select('*, manager:employees(name, role)')
       .eq('tenant_id', tenantId)
       .order('name')
+      .overrideTypes<Department[], { merge: false }>()
+    if (!isCurrent()) return
     setDepts(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [load])
 
   async function save() {
     if (!form.name.trim()) { toast.error('أدخل اسم القسم'); return }
     if (!form.division_id) { toast.error('يجب تحديد الإدارة أولاً'); return }
     if (!form.manager_id) { toast.error('اختر مدير القسم'); return }
-    const payload: any = {
+    const payload = {
       tenant_id: tenantId,
       name: form.name.trim(),
       manager_id: Number(form.manager_id),
@@ -1078,8 +1105,8 @@ function DepartmentsTab({ tenantId, managers, divisions, onUpdate }: {
                 <div>
                   <div style={{ fontWeight: 700 }}>{d.name}</div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text3)' }}>
-                    {(d.manager as any)
-                      ? `👤 ${(d.manager as any).name}`
+                    {d.manager
+                      ? `👤 ${d.manager.name}`
                       : <span style={{ color: '#c81e1e' }}>⚠️ لا يوجد مدير</span>}
                   </div>
                 </div>
@@ -1090,7 +1117,7 @@ function DepartmentsTab({ tenantId, managers, divisions, onUpdate }: {
                     setForm({
                       name: d.name,
                       manager_id: d.manager_id ? String(d.manager_id) : '',
-                      division_id: (d as any).division_id ? String((d as any).division_id) : '',
+                      division_id: d.division_id ? String(d.division_id) : '',
                     })
                     setEditId(d.id)
                   }}
@@ -1112,26 +1139,34 @@ function DepartmentsTab({ tenantId, managers, divisions, onUpdate }: {
 // ══════════════════════════════════════
 // تاب المسميات الوظيفية
 // ══════════════════════════════════════
-function JobTitlesTab({ tenantId, grades }: { tenantId: string; grades: JobGrade[] }) {
+function JobTitlesTab({ tenantId }: { tenantId: string }) {
   const [titles, setTitles] = useState<JobTitle[]>([])
-  const [depts, setDepts] = useState<Department[]>([])
+  const [depts, setDepts] = useState<Pick<Department, 'id' | 'name'>[]>([])
   const [loading, setLoading] = useState(false)
   const [form, setForm] = useState({ name: '', department_id: '', grade_id: '' })
   const [editId, setEditId] = useState<number | null>(null)
   const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
 
-  useEffect(() => { load() }, [])
-
-  async function load() {
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const [tRes, dRes] = await Promise.all([
-      supabase.from('hr_job_titles').select('*, department:hr_departments(name)').eq('tenant_id', tenantId).order('name'),
+      supabase.from('hr_job_titles').select('*').eq('tenant_id', tenantId).order('name').overrideTypes<JobTitle[], { merge: false }>(),
       supabase.from('hr_departments').select('id, name').eq('tenant_id', tenantId).order('name'),
     ])
-    setTitles((tRes.data || []) as JobTitle[])
-    setDepts((dRes.data || []) as Department[])
+    if (!isCurrent()) return
+    setTitles(tRes.data || [])
+    setDepts(dRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [load])
 
   async function save() {
     if (!form.department_id) { toast.error('يجب تحديد القسم أولاً'); return }
@@ -1243,9 +1278,9 @@ function JobTitlesTab({ tenantId, grades }: { tenantId: string; grades: JobGrade
                     </div>
                     <div>
                       <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{t.name}</span>
-                      {(t as any).grade && (
+                      {t.grade && (
                         <div style={{ fontSize: '0.72rem', color: 'var(--primary)', marginTop: '1px' }}>
-                          {(t as any).grade.grade_code} — {(t as any).grade.grade_name}
+                          {t.grade.grade_code} — {t.grade.grade_name}
                         </div>
                       )}
                     </div>
