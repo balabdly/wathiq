@@ -67,15 +67,6 @@ function TotalsBox({ subtotal, vatRate, vatAmount, total }: { subtotal: number; 
   )
 }
 
-function generateZATCAQR(company: Company, doc: { invoice_date?: string; total_amount?: number; vat_amount?: number }): string {
-  const encode = (tag: number, value: string): string => {
-    const bytes = new TextEncoder().encode(value)
-    let result = String.fromCharCode(tag) + String.fromCharCode(bytes.length)
-    for (let i = 0; i < bytes.length; i++) result += String.fromCharCode(bytes[i])
-    return result
-  }
-  return btoa(unescape(encodeURIComponent(encode(1, company.name || '') + encode(2, company.vat_number || '') + encode(3, doc.invoice_date || new Date().toISOString()) + encode(4, String(doc.total_amount || 0)) + encode(5, String(doc.vat_amount || 0)))))
-}
 
 function printQuotation(doc: any, items: any[], company: Company, client?: Client | null) {
   const color = '#7c3aed'
@@ -107,7 +98,8 @@ function QuotationModal({ quote, clients, projects, tenantId, onClose, onSave }:
     client_id: quote?.client_id ? String(quote.client_id) : '', project_id: quote?.project_id ? String(quote.project_id) : '',
     vat_rate: quote?.vat_rate ?? 15, notes: quote?.notes || '', terms: quote?.terms || '', status: quote?.status || 'مسودة',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   useEffect(() => {
     if (quote) {

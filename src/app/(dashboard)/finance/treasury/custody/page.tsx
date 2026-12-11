@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/treasury/custody/page.tsx
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Users, Wallet } from 'lucide-react'
@@ -28,7 +29,8 @@ function CustodyModal({ employees, projects, cashAccounts, tenantId, onClose, on
     cash_account_id: cashAccounts[0]?.id ? String(cashAccounts[0].id) : '',
     notes:           '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.employee_name.trim()) { toast.error('اسم الموظف مطلوب'); return }
@@ -111,7 +113,7 @@ function CustodyModal({ employees, projects, cashAccounts, tenantId, onClose, on
       }
       toast.success('✅ تم إصدار العهدة وتسجيل القيد')
       onSave()
-    } catch (err: any) { toast.error('خطأ: ' + err.message) }
+    } catch (err) { toast.error('خطأ: ' + getErrorMessage(err)) }
     finally { setSaving(false) }
   }
 
@@ -208,7 +210,8 @@ function LoanModal({ employees, cashAccounts, tenantId, onClose, onSave }: {
     cash_account_id: cashAccounts[0]?.id ? String(cashAccounts[0].id) : '',
     notes:           '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const amount = Number(form.amount) || 0
   const installAmt = Number(form.installments) > 0 ? Math.ceil(amount / Number(form.installments)) : amount
@@ -288,7 +291,7 @@ ${form.notes}` : `طريقة السداد: ${form.repay_method} | عدد الأ�
       }
       toast.success('✅ تم تسجيل السلفة والقيد المحاسبي')
       onSave()
-    } catch (err: any) { toast.error('خطأ: ' + err.message) }
+    } catch (err) { toast.error('خطأ: ' + getErrorMessage(err)) }
     finally { setSaving(false) }
   }
 
@@ -387,7 +390,8 @@ function SettleCustodyModal({ custody, cashAccounts, tenantId, onClose, onSave }
     cash_account_id: cashAccounts[0]?.id ? String(cashAccounts[0].id) : '',
     notes:           '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const settledAmt = Number(form.settled_amount) || 0
   const returnAmt  = remaining - settledAmt

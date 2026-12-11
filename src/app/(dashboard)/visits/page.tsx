@@ -4,12 +4,8 @@ import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { visitsApi, projectsApi } from '@/lib/db'
-import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
-import {
-  Plus, Search, Eye, Filter, ExternalLink,
-  Shield, CheckCircle, Zap, Hammer, Leaf, X
-} from 'lucide-react'
+import { Plus, Search, Eye, ExternalLink, Shield, CheckCircle, Zap, Hammer, Leaf, X } from 'lucide-react'
 import type { Visit } from '@/types'
 import toast from 'react-hot-toast'
 

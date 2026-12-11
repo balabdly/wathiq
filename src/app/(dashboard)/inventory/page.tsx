@@ -99,7 +99,7 @@ export default function InventoryOverviewPage() {
       const key = d.toLocaleDateString('ar-SA', { weekday: 'short' })
       days[key] = { in: 0, out: 0 }
     }
-    ;(chartRes.data || []).forEach((m: any) => {
+    ;(chartRes.data || []).forEach((m) => {
       const key = new Date(m.created_at).toLocaleDateString('ar-SA', { weekday: 'short' })
       if (!days[key]) return
       if (m.type === 'استلام') days[key].in += Number(m.qty)
@@ -110,7 +110,7 @@ export default function InventoryOverviewPage() {
     const mov7 = (chartRes.data || []).length
 
     // المشاريع الفريدة
-    const uniqueProjects = new Set((projRes.data || []).map((p: any) => p.project_id)).size
+    const uniqueProjects = new Set((projRes.data || []).map((p) => p.project_id)).size
 
     setKpis({ total: allMats.length, low: lowItems.length, out: outItems.length, warehouses: whList.length, movements: mov7, projects: uniqueProjects })
     setAlertItems([...outItems.slice(0, 4).map(m => ({ ...m, isOut: true })), ...lowItems.slice(0, 4).map(m => ({ ...m, isOut: false }))])

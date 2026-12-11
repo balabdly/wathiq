@@ -65,11 +65,12 @@ function DisciplinaryModal({ record, employees, violationTypes, onClose, onSave 
     penalty_degree:    record?.penalty_degree    || 1,
     penalty_type:      record?.penalty_type      || '',
     penalty_details:   record?.penalty_details   || '',
-    salary_deduct_days: record?.salary_deduct_days || 0,
+    salary_deduct_days: (record?.salary_deduct_days || 0) as number | string,
     notes:             record?.notes             || '',
     status:            record?.status            || 'نافذ',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
 
   // عند اختيار نوع المخالفة — تعبئة تلقائية
@@ -274,7 +275,8 @@ function ViolationTypesModal({ tenantId, types, onClose, onRefresh }: {
 }) {
   const [form, setForm] = useState({ name:'', category:'متوسطة', first_penalty:'', second_penalty:'', third_penalty:'', notes:'' })
   const [saving, setSaving] = useState(false)
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
 
   async function handleAdd(e: React.FormEvent) {
@@ -533,7 +535,7 @@ export default function DisciplinaryPage() {
         .order('name'),
     ])
     setRecords(recRes.data || [])
-    setEmployees((empRes.data || []).map((e: any) => ({
+    setEmployees((empRes.data || []).map((e) => ({
       employee_id: e.id,
       name: e.name || '—',
       role: '',

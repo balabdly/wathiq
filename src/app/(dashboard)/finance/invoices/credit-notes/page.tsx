@@ -120,7 +120,8 @@ function CreditNoteModal({ invoice, clients, invoices, tenantId, onClose, onSave
     original_invoice_id: invoice?.id ? String(invoice.id) : '', client_id: invoice?.client_id ? String(invoice.client_id) : '',
     vat_rate: invoice?.vat_rate ?? 15, reason: '', status: 'مسودة', notes: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const clientInvoices = invoices.filter(inv => inv.client_id === Number(form.client_id) && (inv.status === 'مرسلة' || inv.status === 'مدفوعة' || inv.status === 'متأخرة'))
   const selectedInvoice = clientInvoices.find(inv => inv.id === Number(form.original_invoice_id))
@@ -159,7 +160,7 @@ function CreditNoteModal({ invoice, clients, invoices, tenantId, onClose, onSave
 
     if (selectedInvoice) {
       const { data: prevNotes } = await supabase.from('finance_credit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', Number(form.original_invoice_id))
-      const prevTotal = (prevNotes || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const prevTotal = (prevNotes || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       const invTotal  = Number(selectedInvoice.total_amount)
       const available = invTotal - prevTotal
       if (total > available + 0.01) {

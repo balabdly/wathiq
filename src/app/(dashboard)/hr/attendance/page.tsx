@@ -493,7 +493,8 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
     notes: record?.notes || '',
   })
   const [timeError, setTimeError] = useState('')
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const isPresent = form.status === 'حضور'
 

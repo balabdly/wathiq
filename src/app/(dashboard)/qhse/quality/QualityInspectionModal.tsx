@@ -1,4 +1,6 @@
 'use client'
+import NextImage from 'next/image'
+import { getErrorMessage } from '@/lib/utils'
 import { useState } from 'react'
 import { X, Save } from 'lucide-react'
 import { useStore } from '@/hooks/useStore'
@@ -92,7 +94,8 @@ export default function QualityInspectionModal({ projects, employees, onClose, o
     work_order_receiver:  '',
     general_notes:        '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const [checklist, setChecklist] = useState<CheckResult[]>(
     Array(CHECKLIST_ITEMS.length).fill('')
@@ -155,8 +158,8 @@ export default function QualityInspectionModal({ projects, employees, onClose, o
 
       toast.success(`✅ تم تسجيل زيارة الجودة — ${totalYes} مطابق / ${totalNo} غير مطابق`)
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 
@@ -311,7 +314,7 @@ export default function QualityInspectionModal({ projects, employees, onClose, o
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '8px' }}>
                 {photos.map((p, i) => (
                   <div key={i} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', aspectRatio: '1' }}>
-                    <img src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <NextImage unoptimized width={96} height={96} src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     <button type="button" onClick={() => setPhotos(ph => ph.filter((_, idx) => idx !== i))}
                       style={{ position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', background: '#c81e1e', color: 'white', border: 'none', cursor: 'pointer', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
                   </div>

@@ -1,11 +1,12 @@
 // src/app/(dashboard)/finance/expenses/list/page.tsx
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Pencil, Trash2, Search, Receipt } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { usePagination } from '@/hooks/usePagination'
-import { createJournalEntry, getCashAccountCode, journalExpense, nextDocNumber, confirmCashSpendById } from '@/lib/journal'
+import { getCashAccountCode, journalExpense, nextDocNumber, confirmCashSpendById } from '@/lib/journal'
 import { useExpenses } from '../ExpensesContext'
 import type { Expense, Account, CostCenter, Project, Vendor } from '@/lib/expenses-types'
 import { CATEGORIES, STATUS_COLOR, TYPE_COLOR, fmt } from '@/lib/expenses-types'
@@ -160,7 +161,8 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
     status:          expense?.status          || 'مدفوع',
     notes:           expense?.notes           || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // هل النوع مشاريع؟
   const isProject = form.expense_type === 'مشاريع'
@@ -282,8 +284,8 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
       }
       toast.success(expense ? 'تم التعديل ✅' : 'تم الحفظ ✅')
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 

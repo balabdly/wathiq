@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/invoices/list/page.tsx
 'use client'
+import NextImage from 'next/image'
 import { escapeHtml } from '@/lib/escape-html'
 import { qrImageDataUrl } from '@/lib/qr-image'
 import { useEffect, useState } from 'react'
@@ -228,7 +229,8 @@ function CatalogModal({ tenantId, onClose }: { tenantId: string; onClose: () => 
   const [editItem, setEditItem] = useState<CatalogItem | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ name: '', item_type: 'خدمة', unit: 'وحدة', unit_price: '0', is_active: true })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   useEffect(() => { loadItems() }, [])
 
@@ -349,7 +351,8 @@ function InvoiceModal({ invoice, clients, projects, company, tenantId, catalogIt
     project_id: invoice?.project_id ? String(invoice.project_id) : '', extract_ref: invoice?.extract_ref || '',
     vat_rate: invoice?.vat_rate ?? 15, notes: invoice?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   useEffect(() => {
     if (invoice) { loadItems(); loadAttachments(tenantId, 'فاتورة مبيعات', invoice.id).then(setAttachments) }
@@ -549,7 +552,7 @@ function InvoiceViewModal({ invoice, items, company, client, onClose, onPrint }:
             <TotalsBox subtotal={Number(invoice.subtotal)} vatRate={invoice.vat_rate} vatAmount={Number(invoice.vat_amount)} total={Number(invoice.total_amount)} />
             {qr && (
               <div style={{ textAlign: 'center', marginTop: '12px' }}>
-                <img src={qrImageDataUrl(qr)} width={100} height={100} alt="QR ZATCA" />
+                <NextImage unoptimized src={qrImageDataUrl(qr)} width={100} height={100} alt="QR ZATCA" />
                 <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: '4px' }}>ZATCA QR — المرحلة الأولى</div>
               </div>
             )}
@@ -571,14 +574,15 @@ function PaymentModal({ invoice, tenantId, onClose, onSave }: { invoice: Invoice
   const [cnTotal, setCnTotal]           = useState<number>(0)
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({ payment_date: today, payment_method: 'تحويل بنكي', cash_account_id: '', reference: '', notes: '' })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   useEffect(() => {
     supabase.from('finance_cash_accounts').select('*, fa:finance_accounts(code)').eq('tenant_id', tenantId).eq('is_active', true).order('name')
       .then(({ data }) => setCashAccounts((data || []).map((a: any) => ({ ...a, account_code: a.fa?.code }))))
     supabase.from('finance_credit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invoice.id)
       .then(({ data }) => {
-        const cn = (data || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+        const cn = (data || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
         setCnTotal(cn)
         setNetDue(Math.max(0, Number(invoice.total_amount) - cn))
       })
@@ -722,7 +726,7 @@ export default function SalesInvoicesListPage() {
   async function loadCreditNotesFlags() {
     if (!tenantId) return
     const { data } = await supabase.from('finance_credit_notes').select('original_invoice_id, total_amount, status').eq('tenant_id', tenantId)
-    setCreditNotes((data || []) as any)
+    setCreditNotes((data || []))
   }
 
   async function loadInvoices(page: number, status: string, q: string) {

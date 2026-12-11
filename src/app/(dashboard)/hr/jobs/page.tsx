@@ -3,12 +3,7 @@ import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
-import {
-  Briefcase, Plus, Search, Pencil, Trash2, X, Save,
-  Users, Eye, Copy, CheckCircle2, Clock, XCircle,
-  MapPin, GraduationCap, DollarSign, Calendar,
-  Phone, Mail, Star, ChevronRight, Filter,
-} from 'lucide-react'
+import { Briefcase, Plus, Search, Pencil, Trash2, X, Save, Users, Eye, Copy, CheckCircle2, MapPin, GraduationCap, DollarSign, Calendar, Phone, Mail, Star, ChevronRight } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 // ════════════════════════════════════
@@ -63,7 +58,7 @@ function JobModal({ job, tenantId, departments, onClose, onSave }: {
     department:       job?.department       || '',
     location:         job?.location         || '',
     job_type:         job?.job_type         || 'دوام كامل',
-    experience_years: job?.experience_years ?? 0,
+    experience_years: (job?.experience_years ?? 0) as number | string,
     education:        job?.education        || '',
     salary_min:       job?.salary_min       ? String(job.salary_min) : '',
     salary_max:       job?.salary_max       ? String(job.salary_max) : '',
@@ -74,7 +69,8 @@ function JobModal({ job, tenantId, departments, onClose, onSave }: {
     status:           job?.status           || 'نشط',
     deadline:         job?.deadline         || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -463,7 +459,7 @@ export default function JobsPage() {
     // جلب الأقسام
     const { data: depts } = await supabase.from('hr_departments')
       .select('name').eq('tenant_id', tenant.id).order('name')
-    setDepts((depts || []).map((d: any) => d.name))
+    setDepts((depts || []).map((d) => d.name))
     await loadJobs()
     setLoading(false)
   }

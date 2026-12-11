@@ -22,7 +22,8 @@ export default function EnvWasteModal({ editItem, onClose, onSave }: Props) {
     cost:             editItem?.cost             || 0,
     notes:            editItem?.notes            || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.waste_type || !form.quantity_ton || !form.disposal_method) {

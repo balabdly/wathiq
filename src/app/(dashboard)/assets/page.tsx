@@ -1,8 +1,9 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Pencil, Trash2, Search, Package, TrendingDown, Wrench, LogOut } from 'lucide-react'
+import { Plus, X, Save, Pencil, Search, Package } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { journalAssetPurchase, journalAssetCostAdjustment } from '@/lib/journal'
 import { ACC } from '@/lib/account-codes'
@@ -80,7 +81,8 @@ function AssetModal({ asset, accounts, projects, cashAccounts, tenantId, onClose
     expense_account_id:   asset?.expense_account_id  ? String(asset.expense_account_id)  : '',
     notes:                asset?.notes               || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // تعيين الحسابات تلقائياً حسب الفئة والشجرة الخماسية (12x / 125 / 526|5142)
   function applyCategoryAccounts(cat: string, projectId?: string) {
@@ -210,8 +212,8 @@ function AssetModal({ asset, accounts, projects, cashAccounts, tenantId, onClose
 
       toast.success(asset ? 'تم التعديل ✅' : `✅ تم تسجيل الأصل (${assetNo})`)
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 

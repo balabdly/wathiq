@@ -10,6 +10,7 @@ type Props = { editItem?: any; onClose: () => void; onSave: () => void }
 export default function EnvCertModal2({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
   const [saving, setSaving] = useState(false)
+  const [asOf] = useState(() => Date.now())
   const [form, setForm] = useState({
     title:        editItem?.title        || '',
     cert_type:    editItem?.cert_type    || 'شهادة',
@@ -21,9 +22,10 @@ export default function EnvCertModal2({ editItem, onClose, onSave }: Props) {
     standard_ref: editItem?.standard_ref || '',
     notes:        editItem?.notes        || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
-  const daysLeft = form.expiry_date ? Math.ceil((new Date(form.expiry_date).getTime() - Date.now()) / 86400000) : null
+  const daysLeft = form.expiry_date ? Math.ceil((new Date(form.expiry_date).getTime() - asOf) / 86400000) : null
 
   async function handleSave() {
     if (!form.title || !form.expiry_date) { toast.error('العنوان وتاريخ الانتهاء مطلوبان'); return }

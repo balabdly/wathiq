@@ -2,18 +2,37 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Users, Calendar, Banknote, AlertTriangle, TrendingUp, Clock, ShieldAlert } from 'lucide-react'
+import { type LucideIcon, Users, Calendar, Banknote, AlertTriangle, TrendingUp, Clock, ShieldAlert } from 'lucide-react'
 import Link from 'next/link'
+
+const KPI = ({ label, value, color, bg, icon: Icon, href }: { label: string; value: number | string; color: string; bg: string; icon: LucideIcon; href?: string }) => (
+  <Link href={href || '#'} style={{ textDecoration: 'none' }}>
+    <div className="card" style={{ padding: '18px', background: bg, cursor: 'pointer', transition: 'transform 0.15s' }}
+      onMouseEnter={e => (e.currentTarget.style.transform = 'translateY(-2px)')}
+      onMouseLeave={e => (e.currentTarget.style.transform = 'translateY(0)')}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <div style={{ fontSize: '1.8rem', fontWeight: 700, color }}>{value}</div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '4px' }}>{label}</div>
+        </div>
+        <div style={{ background: color + '22', borderRadius: '10px', padding: '8px' }}>
+          <Icon style={{ width: '20px', height: '20px', color }} />
+        </div>
+      </div>
+    </div>
+  </Link>
+)
 
 export default function HRDashboard() {
   const { tenant } = useStore()
+  const [asOf] = useState(() => Date.now())
   const [stats, setStats] = useState({
     totalActive: 0, saudiCount: 0, expatCount: 0,
     pendingLeaves: 0, approvedLeaves: 0,
     expiringIqama: 0, newThisMonth: 0,
     unpaidPayrolls: 0, notReturnedCount: 0,
   })
-  const [loading, setLoading] = useState(false)
+  const [, setLoading] = useState(false)
   const [pendingLeavesList, setPendingLeavesList] = useState<any[]>([])
   const [expiringList, setExpiringList] = useState<any[]>([])
   const [absentList, setAbsentList] = useState<any[]>([])
@@ -94,23 +113,6 @@ export default function HRDashboard() {
     setLoading(false)
   }
 
-  const KPI = ({ label, value, color, bg, icon: Icon, href }: any) => (
-    <Link href={href || '#'} style={{ textDecoration: 'none' }}>
-      <div className="card" style={{ padding: '18px', background: bg, cursor: 'pointer', transition: 'transform 0.15s' }}
-        onMouseEnter={e => (e.currentTarget.style.transform = 'translateY(-2px)')}
-        onMouseLeave={e => (e.currentTarget.style.transform = 'translateY(0)')}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <div style={{ fontSize: '1.8rem', fontWeight: 700, color }}>{value}</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '4px' }}>{label}</div>
-          </div>
-          <div style={{ background: color + '22', borderRadius: '10px', padding: '8px' }}>
-            <Icon style={{ width: '20px', height: '20px', color }} />
-          </div>
-        </div>
-      </div>
-    </Link>
-  )
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="fade-in">
@@ -221,7 +223,7 @@ export default function HRDashboard() {
           ) : (
             expiringList.slice(0, 5).map(e => {
               const days = e.iqama_expiry
-                ? Math.ceil((new Date(e.iqama_expiry).getTime() - Date.now()) / 86400000)
+                ? Math.ceil((new Date(e.iqama_expiry).getTime() - asOf) / 86400000)
                 : null
               return (
                 <div key={e.id} style={{ padding: '12px 16px', borderBottom: '1px solid var(--bg2)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

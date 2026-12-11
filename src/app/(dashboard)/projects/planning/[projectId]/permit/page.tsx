@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import { Save, Upload, Paperclip, FileText } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { isDateRangeInvalid, formatDate } from '@/lib/utils'
+import { getErrorMessage, isDateRangeInvalid, formatDate } from '@/lib/utils'
 import { useProjectPlanning } from '../ProjectPlanningContext'
 import { updateProjectPlanning, uploadPlanningFile, skipPlanningSection } from '@/lib/project-planning-service'
 import PlanningSectionSkip from '@/components/projects/PlanningSectionSkip'
@@ -107,8 +107,8 @@ export default function PermitTabPage() {
       })
       await reload()
       toast.success('تم الحفظ ✅')
-    } catch (e: any) {
-      toast.error(e.message)
+    } catch (e) {
+      toast.error(getErrorMessage(e))
     }
     setSaving(false)
   }

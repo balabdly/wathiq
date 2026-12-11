@@ -1,10 +1,11 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Save, User, Briefcase, DollarSign, Building2, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import type { HREmployee, Department, JobTitle } from '../hr_types'
+import type { Department, JobTitle } from '../hr_types'
 import { calcGOSI } from '../hr_utils'
 import { hashPassword } from '@/lib/auth'
 import { normalizeLoginUsername } from '@/lib/loginUsername'
@@ -65,7 +66,8 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
     notes: '',
   })
 
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   useEffect(() => {
     if (!tenant) return
@@ -182,8 +184,8 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
       setSaved(true)
       toast.success(`✅ تم تعيين الموظف ${fullName} برقم ${empNum}`)
       setTimeout(() => { setSaved(false); onSuccess() }, 2000)
-    } catch (err: any) {
-      toast.error('خطأ: ' + (err?.message || 'حدث خطأ'))
+    } catch (err) {
+      toast.error('خطأ: ' + (getErrorMessage(err, 'حدث خطأ')))
     } finally {
       setSaving(false)
     }

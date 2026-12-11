@@ -1,7 +1,7 @@
 'use client'
 import { useState, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
-import { MapPin, Clock, GraduationCap, Briefcase, CheckCircle2, Upload, X } from 'lucide-react'
+import { CheckCircle2, Upload, X } from 'lucide-react'
 
 export default function CareerForm({ job }: { job: any }) {
   const [submitted, setSubmitted] = useState(false)
@@ -11,10 +11,11 @@ export default function CareerForm({ job }: { job: any }) {
   const [answers, setAnswers] = useState<Record<number, string>>({})
   const [form, setForm] = useState({
     full_name: '', email: '', phone: '', nationality: '',
-    gender: 'ذكر', education: '', experience_years: 0,
+    gender: 'ذكر', education: '', experience_years: 0 as number | string,
     current_job: '', expected_salary: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]

@@ -121,9 +121,6 @@ type MaterialCatalogRow = {
   sec_number?: string | null
 }
 
-function normalizeItemCode(v: string): string {
-  return normalizeSecItemCode(v)
-}
 
 function enrichMaterialSecLookup(row: LineRow, catalog: MaterialCatalogRow[]): LineRow {
   if (row.line_category !== 'MATERIAL') return row

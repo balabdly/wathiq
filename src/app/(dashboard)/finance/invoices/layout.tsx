@@ -50,9 +50,9 @@ export default function SalesLayout({ children }: { children: React.ReactNode })
     if (!tenant) return
     const { data } = await supabase.from('finance_invoices').select('total_amount, status').eq('tenant_id', tenant.id)
     const inv = data || []
-    const totalInvoiced  = inv.reduce((s, i: any) => s + Number(i.total_amount), 0)
-    const totalCollected = inv.filter((i: any) => i.status === 'مدفوعة').reduce((s, i: any) => s + Number(i.total_amount), 0)
-    const totalPending   = inv.filter((i: any) => i.status === 'مرسلة' || i.status === 'مسودة').reduce((s, i: any) => s + Number(i.total_amount), 0)
+    const totalInvoiced  = inv.reduce((s, i) => s + Number(i.total_amount), 0)
+    const totalCollected = inv.filter((i) => i.status === 'مدفوعة').reduce((s, i) => s + Number(i.total_amount), 0)
+    const totalPending   = inv.filter((i) => i.status === 'مرسلة' || i.status === 'مسودة').reduce((s, i) => s + Number(i.total_amount), 0)
     setKpis({ totalInvoiced, totalCollected, totalPending })
   }, [tenant?.id])
 

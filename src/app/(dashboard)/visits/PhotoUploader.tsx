@@ -1,4 +1,5 @@
 'use client'
+import NextImage from 'next/image'
 import { useState, useRef } from 'react'
 import { Upload, Camera, ImageIcon, X, ZoomIn } from 'lucide-react'
 
@@ -58,7 +59,7 @@ export default function PhotoUploader({ photos, onChange, label }: {
             <div key={idx} style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', aspectRatio: '1', background: '#f8fafc' }}
               onMouseEnter={e => { const ov = (e.currentTarget as any)._ov; if (ov) ov.style.opacity = '1' }}
               onMouseLeave={e => { const ov = (e.currentTarget as any)._ov; if (ov) ov.style.opacity = '0' }}>
-              <img src={photo.data} alt={photo.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <NextImage unoptimized width={96} height={96} src={photo.data} alt={photo.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               {/* overlay */}
               <div ref={el => { if (el) (el.parentElement as any)._ov = el }}
                 style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0, transition: 'all 0.2s' }}

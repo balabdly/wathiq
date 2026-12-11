@@ -4,11 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
-import {
-  Users, ArrowRight, Pencil, FileText, Calendar, Clock,
-  ShieldAlert, Banknote, BookOpen, AlertTriangle, Plus,
-  Printer, Save, X, CheckCircle2, XCircle
-} from 'lucide-react'
+import { Users, ArrowRight, Pencil, FileText, Calendar, Clock, ShieldAlert, Banknote, BookOpen, AlertTriangle, Plus, Printer, X, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { calcAnnualLeaveBalance } from '@/lib/hrLeaveCalculations'
 
@@ -48,14 +44,15 @@ function LetterModal({ emp, tenant, onClose }: {
 }) {
   const [type, setType] = useState('work')
   const [customTitle, setCustomTitle] = useState('')
+  const [referenceSuffix] = useState(() => Date.now().toString().slice(-6))
   const [customBody, setCustomBody] = useState('')
   const [addressedTo, setAddressedTo] = useState('من يهمه الأمر')
-  const [generating, setGenerating] = useState(false)
+  const [, setGenerating] = useState(false)
 
   const empName = [emp.first_name, emp.father_name, emp.grandfather_name, emp.family_name].filter(Boolean).join(' ') || emp.first_name_en || '—'
   const totalSalary = emp.basic_salary + emp.housing_allow + emp.transport_allow + emp.other_allow
   const today = new Date().toLocaleDateString('ar-SA', { year: 'numeric', month: 'long', day: 'numeric' })
-  const refNo = `${tenant?.name?.slice(0,3) || 'HR'}-${Date.now().toString().slice(-6)}`
+  const refNo = `${tenant?.name?.slice(0,3) || 'HR'}-${referenceSuffix}`
 
   // حساب مدة الخدمة
   function serviceYears() {

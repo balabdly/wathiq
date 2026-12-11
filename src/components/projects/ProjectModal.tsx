@@ -62,7 +62,8 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
     location:        (project as any)?.location                      || '',
     description:     (project as any)?.description                   || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function handleWorkflowChange(wf: WorkflowType) {
     const phase = defaultPmoPhase(wf)
@@ -336,7 +337,7 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
             {/* الحالة */}
             <div>
               <label style={lbl}>حالة المشروع</label>
-              <select value={form.status} onChange={e => set('status', e.target.value)} className="select">
+              <select value={form.status} onChange={e => set('status', e.target.value as typeof form.status)} className="select">
                 {['تحت التخطيط', 'قيد التنفيذ', 'قيد الإغلاق', 'مكتمل', 'متأخر', 'موقوف', 'ملغي'].map(s => (
                   <option key={s}>{s}</option>
                 ))}

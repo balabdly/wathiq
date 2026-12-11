@@ -1,10 +1,9 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
-import { formatDate } from '@/lib/utils'
-import { FileText, Save, X, AlertTriangle, Plus, LogOut, Pencil, Trash2 } from 'lucide-react'
+import { Plus, LogOut, Pencil, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import type { HREmployee, Termination, GratuityResult } from '../hr_types'
+import type { HREmployee, Termination } from '../hr_types'
 import { calcGratuity } from '../hr_utils'
 
 export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: string; hrEmployees: HREmployee[] }) {
@@ -22,7 +21,8 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
     notes: '',
     status: 'نهائي',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const selectedHR = hrEmployees.find(e => e.id === Number(form.hr_employee_id))
   function calculateGratuity(article80Confirmed = false) {

@@ -1,4 +1,5 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -358,8 +359,8 @@ export default function FieldMemosPage() {
       if (error) throw error
       toast.success(`تم استيراد ${items.length} بند ✅`)
       load()
-    } catch (e: any) {
-      toast.error(e.message || 'فشل الاستيراد')
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'فشل الاستيراد'))
     }
     setImporting(false)
   }

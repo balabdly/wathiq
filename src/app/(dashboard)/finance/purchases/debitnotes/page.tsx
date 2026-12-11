@@ -79,7 +79,8 @@ function DebitNoteModal({ note, vendors, vendorInvoices, tenantId, onClose, onSa
     vendor_id: note?.vendor_id ? String(note.vendor_id) : '',
     vat_rate: note?.vat_rate ?? 15, reason: note?.reason || '', notes: note?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   useEffect(() => {
     if (note) {
@@ -125,7 +126,7 @@ function DebitNoteModal({ note, vendors, vendorInvoices, tenantId, onClose, onSa
         supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invId).eq('status', 'معتمد'),
       ])
       const origTotal = Number(origInv?.total_amount || 0)
-      const prevTotal = (prevNotes || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const prevTotal = (prevNotes || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       const available = origTotal - prevTotal
       if (origTotal > 0 && total > available + 0.01) {
         toast.error(
@@ -256,7 +257,7 @@ export default function DebitNotesPage() {
         supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', note.original_invoice_id).eq('status', 'معتمد'),
       ])
       origInv = inv
-      const prevApproved = (approved || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const prevApproved = (approved || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       const invTotal = Number(inv?.total_amount || 0)
       if (invTotal > 0 && prevApproved + Number(note.total_amount) > invTotal + 0.01) {
         toast.error(`⛔ الفاتورة ${invTotal.toLocaleString()} ر.س وعليها إشعارات معتمدة بـ ${prevApproved.toLocaleString()} ر.س — المتاح: ${Math.max(0, invTotal - prevApproved).toLocaleString()} ر.س فقط`, { duration: 7000 })
@@ -277,7 +278,7 @@ export default function DebitNotesPage() {
     await supabase.from('finance_debit_notes').update({ status: 'معتمد' }).eq('id', note.id)
     if (origInv) {
       const { data: nowApproved } = await supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', origInv.id).eq('status', 'معتمد')
-      const sumApproved = (nowApproved || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const sumApproved = (nowApproved || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       if (sumApproved >= Number(origInv.total_amount) - 0.01) {
         await supabase.from('finance_vendor_invoices').update({ status: 'مرتجعة' }).eq('id', origInv.id)
       }
@@ -310,7 +311,7 @@ export default function DebitNotesPage() {
         supabase.from('finance_vendor_invoices').select('id, total_amount, status').eq('id', note.original_invoice_id).single(),
         supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', note.original_invoice_id).eq('status', 'معتمد'),
       ])
-      const sum = (stillApproved || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const sum = (stillApproved || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       if (inv?.status === 'مرتجعة' && sum < Number(inv.total_amount) - 0.01) {
         await supabase.from('finance_vendor_invoices').update({ status: 'معتمدة' }).eq('id', inv.id)
       }

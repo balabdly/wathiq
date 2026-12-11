@@ -27,7 +27,8 @@ export default function SupplierModal({ editItem, onClose, onSave }: Props) {
     overall_rating:       editItem?.overall_rating       || '',
     notes:                editItem?.notes                || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
     'مؤهل':         { bg: '#ecfdf5', color: '#0ea77b' },

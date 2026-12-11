@@ -351,7 +351,7 @@ export default function OrgStructurePage() {
   const { tenant } = useStore()
   const [ceoId, setCeoId] = useState<number | null>(null)
   const [activeTab, setActiveTab] = useState<'chart'|'ceo'|'divisions'|'departments'|'jobtitles'|'grades'|'descriptions'>('chart')
-  const [branches, setBranches] = useState<Branch[]>([])
+  const [, setBranches] = useState<Branch[]>([])
   const [divisions, setDivisions] = useState<Division[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [jobTitles, setJobTitles] = useState<JobTitle[]>([])
@@ -388,7 +388,7 @@ export default function OrgStructurePage() {
 
     const { data: hrEmps } = await supabase.from('hr_employees').select('job_title').eq('tenant_id', tenant.id).eq('is_active', true)
     const countMap: Record<string, number> = {}
-    ;(hrEmps || []).forEach((e: any) => { if (e.job_title) countMap[e.job_title] = (countMap[e.job_title] || 0) + 1 })
+    ;(hrEmps || []).forEach((e) => { if (e.job_title) countMap[e.job_title] = (countMap[e.job_title] || 0) + 1 })
 
     const divsWithDepts = divs.map((div: any) => ({
       ...div,
@@ -406,7 +406,7 @@ export default function OrgStructurePage() {
     setGrades(gradeRes.data || [])
     setDescriptions(descRes.data || [])
     setEmployees(empRes.data || [])
-    setManagers((empRes.data || []).filter((e: any) => ['مدير عام','مدير مشروع','مدير قسم'].includes(e.role)))
+    setManagers((empRes.data || []).filter((e) => ['مدير عام','مدير مشروع','مدير قسم'].includes(e.role)))
 
     const { data: tenantData } = await supabase.from('tenants').select('ceo_id').eq('id', tenant.id).single()
     if (tenantData?.ceo_id) setCeoId(tenantData.ceo_id)
@@ -763,7 +763,8 @@ export default function OrgStructurePage() {
 function DivisionModal({ div, employees, onClose, onSave }: any) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({ name: div?.name || '', manager_id: div?.manager_id || '', color: div?.color || '#1a56db' })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.name.trim()) { toast.error('اسم الإدارة مطلوب'); return }
@@ -820,7 +821,8 @@ function DivisionModal({ div, employees, onClose, onSave }: any) {
 function GradeModal({ grade, onClose, onSave }: any) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({ grade_code: grade?.grade_code || '', grade_name: grade?.grade_name || '', salary_min: grade?.salary_min || 0, salary_mid: grade?.salary_mid || 0, salary_max: grade?.salary_max || 0 })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.grade_code || !form.grade_name) { toast.error('الكود والاسم مطلوبان'); return }
@@ -882,7 +884,8 @@ function GradeModal({ grade, onClose, onSave }: any) {
 function DescriptionModal({ desc, jobTitles, grades, onClose, onSave }: any) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({ job_title_id: desc?.job_title_id || '', grade_id: desc?.grade_id || '', description: desc?.description || '', responsibilities: desc?.responsibilities || '', qualifications: desc?.qualifications || '' })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.job_title_id) { toast.error('المسمى الوظيفي مطلوب'); return }
@@ -1010,7 +1013,7 @@ function DepartmentsTab({ tenantId, managers, divisions, onUpdate }: {
             </label>
             <select value={form.division_id} onChange={e => setForm(f => ({ ...f, division_id: e.target.value }))} className="select">
               <option value="">— اختر الإدارة أولاً —</option>
-              {divisions.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
             {divisions.length === 0 && (
               <p style={{ fontSize: '0.72rem', color: '#c81e1e', marginTop: '4px' }}>⚠️ أضف إدارات أولاً</p>

@@ -22,7 +22,8 @@ function VendorModal({ vendor, tenantId, onClose, onSave }: { vendor: Vendor | n
     city: vendor?.city || '', country: vendor?.country || 'المملكة العربية السعودية',
     iban: vendor?.iban || '', notes: vendor?.notes || '', is_active: vendor?.is_active ?? true,
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const vatValid = !form.vat_number || (form.vat_number.length === 15 && /^\d+$/.test(form.vat_number))
   async function handleSave() {
     if (!form.name.trim()) { toast.error('اسم المورد مطلوب'); return }

@@ -13,7 +13,7 @@ import {
   buildFrameworkMap,
   boqImportSummary,
 } from '@/lib/project-boq-import'
-import { Plus, Save, Tag, Trash2, FileSpreadsheet, Image, FileText } from 'lucide-react'
+import { Plus, Save, Tag, Trash2, FileSpreadsheet, Image as ImageIcon, FileText } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 type LineRow = BoqImportLine & { qty_previous?: number }
@@ -286,7 +286,7 @@ export default function ProjectQuantitiesEditor({
             <FileText style={{ width: '13px', height: '13px' }} /> PDF
           </button>
           <button type="button" onClick={() => openImport('image')} className="btn btn-ghost" style={{ fontSize: '0.78rem', border: '1px solid #ddd6fe', color: '#7c3aed' }}>
-            <Image style={{ width: '13px', height: '13px' }} /> صورة UDS
+            <ImageIcon aria-hidden="true" style={{ width: '13px', height: '13px' }} /> صورة UDS
           </button>
             </>
           )}

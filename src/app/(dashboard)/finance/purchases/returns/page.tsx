@@ -73,7 +73,8 @@ function PurchaseReturnModal({ invoice, vendors, tenantId, onClose, onSave }: { 
   const [items, setItems] = useState<POItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({ return_number: '', return_date: today, return_type: 'مرتجع مشتريات', original_invoice_id: invoice?.id ? String(invoice.id) : '', vendor_id: invoice?.vendor_id ? String(invoice.vendor_id) : '', vat_rate: invoice?.vat_rate ?? 15, reason: '', status: 'مسودة', notes: '' })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   useEffect(() => { generateNumber(); if (invoice?.id) loadInvoiceItems() }, [])
   async function generateNumber() {
     const { count } = await supabase.from('finance_purchase_returns').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
@@ -103,7 +104,7 @@ function PurchaseReturnModal({ invoice, vendors, tenantId, onClose, onSave }: { 
         supabase.from('finance_purchase_returns').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invId).eq('status', 'معتمد'),
       ])
       origInvTotal = Number(origInv?.total_amount || 0)
-      prevReturns  = (prevRets || []).reduce((s: number, r: any) => s + Number(r.total_amount), 0)
+      prevReturns  = (prevRets || []).reduce((s: number, r) => s + Number(r.total_amount), 0)
       const available = origInvTotal - prevReturns
       if (origInvTotal > 0 && total > available + 0.01) {
         toast.error(prevReturns > 0
@@ -195,8 +196,8 @@ export default function PurchaseReturnsPage() {
         supabase.from('finance_purchase_return_items').select('description, quantity, unit').eq('return_id', ret.id),
       ])
       origInv = inv
-      retItems = (items || []).map((i: any) => ({ description: i.description, quantity: Number(i.quantity), unit: i.unit || 'وحدة' }))
-      const prevApproved = (approved || []).reduce((s: number, r: any) => s + Number(r.total_amount), 0)
+      retItems = (items || []).map((i) => ({ description: i.description, quantity: Number(i.quantity), unit: i.unit || 'وحدة' }))
+      const prevApproved = (approved || []).reduce((s: number, r) => s + Number(r.total_amount), 0)
       const invTotal = Number(inv?.total_amount || 0)
       if (invTotal > 0 && prevApproved + Number(ret.total_amount) > invTotal + 0.01) {
         toast.error(`⛔ الفاتورة ${invTotal.toLocaleString()} ر.س وعليها مرتجعات معتمدة بـ ${prevApproved.toLocaleString()} ر.س — المتاح: ${Math.max(0, invTotal - prevApproved).toLocaleString()} ر.س فقط`, { duration: 7000 })
@@ -229,7 +230,7 @@ export default function PurchaseReturnsPage() {
     await supabase.from('finance_purchase_returns').update({ status: 'معتمد' }).eq('id', ret.id)
     if (origInv) {
       const { data: nowApproved } = await supabase.from('finance_purchase_returns').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', origInv.id).eq('status', 'معتمد')
-      const sumApproved = (nowApproved || []).reduce((s: number, r: any) => s + Number(r.total_amount), 0)
+      const sumApproved = (nowApproved || []).reduce((s: number, r) => s + Number(r.total_amount), 0)
       if (sumApproved >= Number(origInv.total_amount) - 0.01) {
         await supabase.from('finance_vendor_invoices').update({ status: 'مرتجعة' }).eq('id', origInv.id)
       }
@@ -262,7 +263,7 @@ export default function PurchaseReturnsPage() {
         supabase.from('finance_vendor_invoices').select('id, total_amount, status').eq('id', ret.original_invoice_id).single(),
         supabase.from('finance_purchase_returns').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', ret.original_invoice_id).eq('status', 'معتمد'),
       ])
-      const sum = (stillApproved || []).reduce((s: number, r: any) => s + Number(r.total_amount), 0)
+      const sum = (stillApproved || []).reduce((s: number, r) => s + Number(r.total_amount), 0)
       if (inv?.status === 'مرتجعة' && sum < Number(inv.total_amount) - 0.01) {
         await supabase.from('finance_vendor_invoices').update({ status: 'معتمدة' }).eq('id', inv.id)
       }

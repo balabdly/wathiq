@@ -25,7 +25,8 @@ export default function EnvIncidentModal({ editItem, onClose, onSave }: Props) {
     status:               editItem?.status               || 'مفتوح',
     notes:                editItem?.notes                || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.type || !form.date || !form.location) { toast.error('النوع والتاريخ والموقع مطلوبة'); return }

@@ -15,6 +15,7 @@ export function VisitReportsPanel({
   subtitle = 'ملخص الزيارات، NCR، وأداء المهندسين والمشاريع',
 }: Props) {
   const { tenant, activeBranch } = useStore()
+  const [asOf] = useState(() => Date.now())
   const [selected, setSelected] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<any[]>([])
@@ -42,7 +43,8 @@ export function VisitReportsPanel({
         const k = v.type || 'أخرى'
         if (!grouped[k]) grouped[k] = { type: k, total: 0, ok: 0, ncr: 0, closed_ncr: 0 }
         grouped[k].total++
-        v.specs === 'مطابق' ? grouped[k].ok++ : grouped[k].ncr++
+        if (v.specs === 'مطابق') grouped[k].ok++
+        else grouped[k].ncr++
         if (v.resolved_report) grouped[k].closed_ncr++
       })
       setResults(Object.values(grouped))
@@ -56,7 +58,8 @@ export function VisitReportsPanel({
         const k = v.engineer || 'غير محدد'
         if (!grouped[k]) grouped[k] = { engineer: k, total: 0, ok: 0, ncr: 0 }
         grouped[k].total++
-        v.specs === 'مطابق' ? grouped[k].ok++ : grouped[k].ncr++
+        if (v.specs === 'مطابق') grouped[k].ok++
+        else grouped[k].ncr++
       })
       setResults(Object.values(grouped).sort((a, b) => b.total - a.total))
     } else if (selected === 'by_project') {
@@ -65,7 +68,8 @@ export function VisitReportsPanel({
         const k = v.project_id || 'بدون مشروع'
         if (!grouped[k]) grouped[k] = { project_id: k, total: 0, ok: 0, ncr: 0 }
         grouped[k].total++
-        v.specs === 'مطابق' ? grouped[k].ok++ : grouped[k].ncr++
+        if (v.specs === 'مطابق') grouped[k].ok++
+        else grouped[k].ncr++
       })
       setResults(Object.values(grouped).sort((a, b) => b.ncr - a.ncr))
     }
@@ -173,7 +177,7 @@ export function VisitReportsPanel({
                       <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.engineer}</td>
                       <td style={{ padding: '10px 14px', color: '#6b7280' }}>{r.location || '—'}</td>
                       <td style={{ padding: '10px 14px', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.corrective || '—'}</td>
-                      {selected === 'ncr_open' && <td style={{ padding: '10px 14px', color: '#c81e1e', fontWeight: 700 }}>{Math.floor((Date.now() - new Date(r.date).getTime()) / 86400000)} يوم</td>}
+                      {selected === 'ncr_open' && <td style={{ padding: '10px 14px', color: '#c81e1e', fontWeight: 700 }}>{Math.floor((asOf - new Date(r.date).getTime()) / 86400000)} يوم</td>}
                       {selected === 'ncr_closed' && <td style={{ padding: '10px 14px', color: '#0ea77b' }}>{r.resolved_date}</td>}
                       {selected === 'ncr_closed' && <td style={{ padding: '10px 14px', color: '#6b7280' }}>{r.resolved_by}</td>}
                     </tr>

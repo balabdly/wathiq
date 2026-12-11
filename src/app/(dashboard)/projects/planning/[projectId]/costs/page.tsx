@@ -1,4 +1,5 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { Eye, Pencil, Plus, Save, Trash2, X, DollarSign } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -59,8 +60,8 @@ export default function CostsTabPage() {
       await load()
       setEditOpen(false)
       toast.success('تم حفظ خطة التكاليف ✅')
-    } catch (e: any) {
-      toast.error(e.message)
+    } catch (e) {
+      toast.error(getErrorMessage(e))
     }
     setSaving(false)
   }

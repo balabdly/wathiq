@@ -32,7 +32,8 @@ export default function CustomerFeedbackModal({ projects, employees, editItem, o
     status:           editItem?.status           || 'مفتوح',
     notes:            editItem?.notes            || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const TYPE_COLORS: Record<string, string> = {
     'شكوى':      '#dc2626',

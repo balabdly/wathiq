@@ -1,9 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { formatDate } from '@/lib/utils'
-import { X, Save, Building2, Briefcase } from 'lucide-react'
+import { X, Save } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { HREmployee, Department, JobTitle } from '../hr_types'
 import { calcGOSI } from '../hr_utils'
@@ -40,10 +38,10 @@ export default function HREmployeeModal({ emp, departments, managers, onClose, o
     department:       emp?.department       || '',
     job_title:        emp?.job_title        || '',
     direct_manager:   emp?.direct_manager   ? String(emp.direct_manager) : '',
-    basic_salary:     emp?.basic_salary     ?? 0,
-    housing_allow:    emp?.housing_allow    ?? 0,
-    transport_allow:  emp?.transport_allow  ?? 0,
-    other_allow:      emp?.other_allow      ?? 0,
+    basic_salary:     (emp?.basic_salary     ?? 0) as number | string,
+    housing_allow:    (emp?.housing_allow    ?? 0) as number | string,
+    transport_allow:  (emp?.transport_allow  ?? 0) as number | string,
+    other_allow:      (emp?.other_allow      ?? 0) as number | string,
     gosi_enrolled:    emp?.gosi_enrolled    ?? true,
     bank_name:        emp?.bank_name        || '',
     iban:             emp?.iban             || '',
@@ -51,7 +49,8 @@ export default function HREmployeeModal({ emp, departments, managers, onClose, o
     iqama_expiry:     emp?.iqama_expiry     || '',
     notes:            emp?.notes            || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
 
   function buildFullName(first: string, father: string, grandfather: string, family: string): string {

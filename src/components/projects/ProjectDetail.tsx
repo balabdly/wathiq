@@ -1,16 +1,11 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { useStore } from '@/hooks/useStore'
-import { projectsApi } from '@/lib/db'
 import { supabase } from '@/lib/supabase'
 import { formatDate, formatCurrency, daysUntil } from '@/lib/utils'
 import { fetchAssigneeOptions, fetchTeamWithMembers, formatTeamTypeLabel, TEAM_TYPE_STYLE, type AssigneeOption, type TeamMember } from '@/lib/project-teams'
 import { isTaskOpen } from '@/lib/project-tasks'
-import {
-  ArrowRight, Pencil, Upload, CheckCircle2, Clock, AlertTriangle,
-  Package, TrendingDown, TrendingUp, ArrowLeftRight,
-  Paperclip, Trash2, Download, FileText, Image, File, X, Users
-} from 'lucide-react'
+import { ArrowRight, Pencil, Upload, Package, Trash2, Download, FileText, Image as ImageIcon, File, Users } from 'lucide-react'
 import type { Project } from '@/types'
 import toast from 'react-hot-toast'
 
@@ -61,7 +56,7 @@ const PROJECT_TYPE_NAMES: Record<string, string> = {
 }
 
 function fileIcon(type: string) {
-  if (type?.startsWith('image/')) return <Image style={{ width: '16px', height: '16px', color: '#0ea77b' }} />
+  if (type?.startsWith('image/')) return <ImageIcon aria-hidden="true" style={{ width: '16px', height: '16px', color: '#0ea77b' }} />
   if (type?.includes('pdf'))      return <FileText style={{ width: '16px', height: '16px', color: '#c81e1e' }} />
   return <File style={{ width: '16px', height: '16px', color: '#1a56db' }} />
 }
@@ -78,10 +73,10 @@ function formatSize(bytes: number) {
 // ══════════════════════════════════════
 function AttachmentsTab({ project, tenant }: { project: Project; tenant: any }) {
   const [attachments, setAttachments] = useState<Attachment[]>([])
-  const [loading,    setLoading]      = useState(false)
+  const [,    setLoading]      = useState(false)
   const [uploading,  setUploading]    = useState(false)
   const [activePhase,setActivePhase]  = useState<string>('التخطيط')
-  const [dragOver,   setDragOver]     = useState(false)
+  const [,   setDragOver]     = useState(false)
 
   useEffect(() => { loadAttachments() }, [project.id])
 

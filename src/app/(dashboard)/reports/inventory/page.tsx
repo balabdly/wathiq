@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Package, Search, X, Download } from 'lucide-react'
-import toast from 'react-hot-toast'
 
 const REPORTS = [
   { id: 'movements',   title: 'تقرير حركة المواد',              icon: '🔄', color: '#1a56db', bg: '#eff6ff', border: '#bfdbfe', desc: 'جميع حركات المواد (استلام، صرف، إرجاع، تحويل) مع فلترة متقدمة', filters: ['material', 'wh', 'type', 'date_range', 'project'] },
@@ -77,8 +76,8 @@ export default function ReportsInventoryPage() {
         .eq('tenant_id', tenant.id).eq('is_active', true)
         .order('name')
       let filtered = mats || []
-      if (fWh) filtered = filtered.filter((m: any) => m.warehouse_id === Number(fWh))
-      if (fMat) filtered = filtered.filter((m: any) => m.id === Number(fMat))
+      if (fWh) filtered = filtered.filter((m) => m.warehouse_id === Number(fWh))
+      if (fMat) filtered = filtered.filter((m) => m.id === Number(fMat))
       setResults(filtered)
 
     } else if (selected === 'project_mat') {

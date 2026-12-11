@@ -1,8 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
-import { formatDate } from '@/lib/utils'
-import { Plus, FileText, Eye, Trash2, Printer, X, Save } from 'lucide-react'
+import { Plus, FileText, Trash2, Printer, X, Save } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { HREmployee } from '../hr_types'
 
@@ -35,7 +34,8 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: any; hrE
     // ملاحظات
     notes: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const totalSalary = Number(form.basic_salary) + Number(form.housing_allow) + Number(form.transport_allow) + Number(form.other_allow)
 
@@ -401,15 +401,15 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: any; hrE
             <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '12px', padding: '16px' }}>
               <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#065f46', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 الراتب والمزايا</div>
               <div className="grid grid-cols-2 gap-3">
-                {[
+                {([
                   { k: 'basic_salary',    l: 'الراتب الأساسي *' },
                   { k: 'housing_allow',   l: 'بدل السكن' },
                   { k: 'transport_allow', l: 'بدل النقل' },
                   { k: 'other_allow',     l: 'بدلات أخرى' },
-                ].map(({ k, l }) => (
+                ] as const).map(({ k, l }) => (
                   <div key={k}>
                     <label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '4px' }}>{l}</label>
-                    <input type="number" min="0" value={(form as any)[k]} onChange={e => set(k, e.target.value)} className="input" placeholder="0" />
+                    <input type="number" min="0" value={form[k]} onChange={e => set(k, e.target.value)} className="input" placeholder="0" />
                   </div>
                 ))}
               </div>

@@ -2,9 +2,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import {
-  FileSpreadsheet, FolderOpen, Info, Package, Pencil, Plus, Save, Search, Trash2, Upload, Warehouse, X
-} from 'lucide-react'
+import { FileSpreadsheet, FolderOpen, Package, Pencil, Plus, Save, Search, Trash2, Upload, Warehouse, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { UNITS, type Material } from '../materials/opsShared'
 import {
@@ -57,7 +55,8 @@ function WarehouseModal({ wh, onClose, onSave, tenantId, branchId }: {
     sections:    wh?.sections    || [] as string[],
   })
   const [sectionInput, setSectionInput] = useState('')
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.name.trim()) { toast.error('اسم المستودع مطلوب'); return }
@@ -1082,12 +1081,12 @@ export default function WarehousesPage() {
 
       {/* ══ المودالات ══ */}
       {matModal === 'define' && tenant && activeBranch && selWh && (
-        <MaterialDefineModal tenantId={tenant.id} branchId={activeBranch.id} warehouses={warehouses as any}
+        <MaterialDefineModal tenantId={tenant.id} branchId={activeBranch.id} warehouses={warehouses}
           onClose={() => setMatModal(null)}
           onSave={() => { if (selWhId) loadWhMats(selWhId); loadData() }} />
       )}
       {matModal === 'edit' && editMat && (
-        <MaterialEditModal material={editMat} warehouses={warehouses as any}
+        <MaterialEditModal material={editMat} warehouses={warehouses}
           onClose={() => { setMatModal(null); setEditMat(null) }}
           onSave={() => { if (selWhId) loadWhMats(selWhId); loadData() }} />
       )}

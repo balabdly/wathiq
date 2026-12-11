@@ -19,7 +19,7 @@ import { formatDate, formatCurrency } from '@/lib/utils'
 import { attachmentsForPhase, categorizeMonitoringAttachment } from '@/lib/monitoring-attachments'
 import type { ProjectClosure } from '@/lib/project-close-service'
 import {
-  ArrowRight, Download, FileText, Image, File, ClipboardList, HardHat, Archive, Rocket, Clock,
+  ArrowRight, Download, FileText, Image as ImageIcon, File, ClipboardList, HardHat, Archive, Rocket, Clock,
 } from 'lucide-react'
 import { formatTeamTypeLabel, ASSIGNMENT_STATUS_LABEL, ASSIGNMENT_STATUS_STYLE } from '@/lib/project-teams'
 import type { ProjectTeamAssignment } from '@/lib/project-teams'
@@ -86,7 +86,7 @@ function PhaseTimingBlock({ rows, lifecycle, fallbackExit }: {
 }
 
 function fileIcon(type?: string) {
-  if (type?.startsWith('image/')) return <Image style={{ width: '16px', height: '16px', color: '#0ea77b' }} />
+  if (type?.startsWith('image/')) return <ImageIcon aria-hidden="true" style={{ width: '16px', height: '16px', color: '#0ea77b' }} />
   if (type?.includes('pdf')) return <FileText style={{ width: '16px', height: '16px', color: '#c81e1e' }} />
   return <File style={{ width: '16px', height: '16px', color: '#1a56db' }} />
 }

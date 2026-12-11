@@ -1,11 +1,9 @@
 'use client'
+import NextImage from 'next/image'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import {
-  Plus, X, Save, Search, CheckCircle2, AlertTriangle,
-  ClipboardCheck, RefreshCw, Award, FileSearch
-} from 'lucide-react'
+import { Plus, X, Save, Search, CheckCircle2, ClipboardCheck, RefreshCw, Award, FileSearch } from 'lucide-react'
 import QualityInspectionModal from './QualityInspectionModal'
 import QualityObservationModal from './QualityObservationModal'
 import CustomerFeedbackModal from './CustomerFeedbackModal'
@@ -77,7 +75,8 @@ function AuditModal({ projects, tenantId, editItem, onClose, onSave }: {
     project_id:   editItem?.project_id   || '',
     notes:        editItem?.notes        || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function addFinding() { setFindings([...findings, { item: '', result: 'مطابق' }]) }
   function updateFinding(i: number, key: 'item' | 'result', val: string) {
@@ -203,7 +202,8 @@ function CapaModal({ employees, tenantId, editItem, onClose, onSave }: {
     status:              editItem?.status              || 'مفتوح',
     notes:               editItem?.notes               || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.title.trim()) { toast.error('عنوان الإجراء مطلوب'); return }
@@ -310,7 +310,8 @@ function TrainingModal({ employees, tenantId, editItem, onClose, onSave }: {
     content:        editItem?.content        || '',
     status:         editItem?.status         || 'مجدول',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.title.trim()) { toast.error('عنوان التدريب مطلوب'); return }
@@ -412,7 +413,8 @@ function CertModal({ employees, tenantId, editItem, onClose, onSave }: {
     expiry_date: editItem?.expiry_date || '',
     notes:       editItem?.notes       || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const today = new Date()
   const daysLeft = form.expiry_date ? Math.round((new Date(form.expiry_date).getTime() - today.getTime()) / 86400000) : null
 
@@ -690,7 +692,7 @@ function CorrectionModal({ visit, attemptNo, onClose, onSubmit }: {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '8px' }}>
                 {photos.map((p, i) => (
                   <div key={i} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', aspectRatio: '1' }}>
-                    <img src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <NextImage unoptimized width={96} height={96} src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     <button type="button" onClick={() => setPhotos(ph => ph.filter((_, idx) => idx !== i))}
                       style={{ position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', background: '#c81e1e', color: 'white', border: 'none', cursor: 'pointer', fontSize: '11px' }}>×</button>
                   </div>
@@ -755,7 +757,7 @@ function ReviewModal({ visit, lastAttempt, onClose, onDecide }: {
                 <div style={{ display: 'flex', gap: '6px', marginTop: '10px', flexWrap: 'wrap' }}>
                   {lastAttempt.correction_files.map((f: any, i: number) => (
                     <a key={i} href={f.data} target="_blank" style={{ width: '64px', height: '64px', borderRadius: '8px', overflow: 'hidden', display: 'block' }}>
-                      <img src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </a>
                   ))}
                 </div>
@@ -820,7 +822,7 @@ export default function QualityPage() {
   const [suppliers,  setSuppliers]  = useState<any[]>([])
   const [supplierEvals, setSupplierEvals] = useState<any[]>([])
   const [kpis,       setKpis]       = useState<any[]>([])
-  const [loading,   setLoading]   = useState(true)
+  const [,   setLoading]   = useState(true)
   const [search,    setSearch]    = useState('')
   const [showModal, setShowModal] = useState<string | null>(null)
   const [visitSubTab,  setVisitSubTab]  = useState<'inspection' | 'observation' | 'ncr'>('inspection')
@@ -1799,7 +1801,7 @@ export default function QualityPage() {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
                     {detailVisit.attachments.map((a: any, i: number) => (
                       <a key={i} href={a.data} target="_blank" style={{ borderRadius: '8px', overflow: 'hidden', aspectRatio: '1', display: 'block' }}>
-                        <img src={a.data} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <NextImage unoptimized width={96} height={96} src={a.data} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       </a>
                     ))}
                   </div>
@@ -1847,7 +1849,7 @@ export default function QualityPage() {
                               <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                                 {c.correction_files.map((f: any, i: number) => (
                                   <a key={i} href={f.data} target="_blank" style={{ width: '50px', height: '50px', borderRadius: '6px', overflow: 'hidden', display: 'block' }}>
-                                    <img src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                   </a>
                                 ))}
                               </div>

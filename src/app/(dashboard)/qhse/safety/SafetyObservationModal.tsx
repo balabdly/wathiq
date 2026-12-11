@@ -1,4 +1,6 @@
 'use client'
+import NextImage from 'next/image'
+import { getErrorMessage } from '@/lib/utils'
 import { useState } from 'react'
 import { X, Save, AlertTriangle, Camera } from 'lucide-react'
 import { useStore } from '@/hooks/useStore'
@@ -56,7 +58,8 @@ export default function SafetyObservationModal({ projects, employees, onClose, o
     severity:         'متوسط',
     corrective:       '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function handlePhotos(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || [])
@@ -98,8 +101,8 @@ export default function SafetyObservationModal({ projects, employees, onClose, o
 
       toast.success('✅ تم تسجيل الملاحظة')
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 
@@ -207,7 +210,7 @@ export default function SafetyObservationModal({ projects, employees, onClose, o
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginTop: '8px' }}>
                 {photos.map((p, i) => (
                   <div key={i} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', aspectRatio: '1' }}>
-                    <img src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <NextImage unoptimized width={96} height={96} src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     <button type="button" onClick={() => setPhotos(ph => ph.filter((_, idx) => idx !== i))}
                       style={{ position: 'absolute', top: '4px', left: '4px', width: '20px', height: '20px', borderRadius: '50%', background: '#c81e1e', color: 'white', border: 'none', cursor: 'pointer', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
                   </div>

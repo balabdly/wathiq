@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 /** إدارة فرق المشاريع — أنواع وأدوار مشتركة */
 
 export const TEAM_TYPES = ['ميداني', 'كهربائي', 'سلامة', 'جودة'] as const
@@ -154,21 +156,24 @@ export function getHrEmployeeName(e: {
 
 /** أعضاء الفريق للإسناد — أو مهندسين الفرع إن لم يُحدَّد فريق */
 export async function fetchAssigneeOptions(
-  supabase: { from: (t: string) => any },
+  supabase: Pick<SupabaseClient, 'from'>,
   tenantId: string,
   teamId?: number | null,
 ): Promise<AssigneeOption[]> {
   if (teamId) {
+    type MemberEmployee = Parameters<typeof getHrEmployeeName>[0] & { id: number; job_title?: string }
+    type TeamMember = { role_in_team: string; employee: MemberEmployee | MemberEmployee[] | null }
     const { data: members } = await supabase
       .from('team_members')
       .select('role_in_team, employee:hr_employees(id, name, first_name, father_name, grandfather_name, family_name, job_title)')
       .eq('tenant_id', tenantId)
       .eq('team_id', teamId)
       .eq('is_active', true)
+      .overrideTypes<TeamMember[], { merge: false }>()
     const opts = (members || [])
-      .map((m: { role_in_team: string; employee: Record<string, unknown> | null }) => {
-        if (!m.employee) return null
-        const emp = m.employee as { id: number; name?: string; job_title?: string; first_name?: string; father_name?: string; grandfather_name?: string; family_name?: string }
+      .map(m => {
+        const emp = Array.isArray(m.employee) ? m.employee[0] : m.employee
+        if (!emp) return null
         return {
           id: emp.id,
           name: getHrEmployeeName(emp),
@@ -198,7 +203,7 @@ export async function fetchAssigneeOptions(
 
 /** بيانات الفريق الكاملة لعرض تبويب الفريق */
 export async function fetchTeamWithMembers(
-  supabase: { from: (t: string) => any },
+  supabase: Pick<SupabaseClient, 'from'>,
   tenantId: string,
   teamId: number,
 ): Promise<{ team: ProjectTeam | null; members: TeamMember[] }> {

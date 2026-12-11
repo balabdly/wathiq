@@ -351,15 +351,15 @@ export default function ReportsFinancePage() {
       .gte('entry_date', fDateFrom).lte('entry_date', fDateTo)
 
     const entryMap: Record<number, any> = {}
-    ;(entries || []).forEach((e: any) => { entryMap[e.id] = e })
-    const ids = (entries || []).map((e: any) => e.id)
+    ;(entries || []).forEach((e) => { entryMap[e.id] = e })
+    const ids = (entries || []).map((e) => e.id)
 
     let rows: any[] = []
     if (ids.length) {
       const { data: lines } = await supabase.from('finance_journal_lines')
         .select('entry_id, debit, credit, description')
         .eq('account_id', acc.id).in('entry_id', ids)
-      rows = (lines || []).map((l: any) => {
+      rows = (lines || []).map((l) => {
         const e = entryMap[l.entry_id]
         return {
           date:        e?.entry_date,
@@ -605,14 +605,15 @@ export default function ReportsFinancePage() {
         .eq('tenant_id', tenant.id).gte('invoice_date', fDateFrom).lte('invoice_date', fDateTo)
       if (error) { toast.error('خطأ'); setLoading(false); return }
       const grouped: Record<string, any> = {}
-      ;(data || []).forEach((r: any) => {
+      ;(data || []).forEach((r) => {
         const k = r.client_name || 'غير محدد'
         if (!grouped[k]) grouped[k] = { client: k, count: 0, subtotal: 0, vat: 0, total: 0, paid: 0, due: 0 }
         grouped[k].count++
         grouped[k].subtotal += Number(r.subtotal || 0)
         grouped[k].vat      += Number(r.vat_amount || 0)
         grouped[k].total    += Number(r.total_amount || 0)
-        r.status === 'مدفوعة' ? grouped[k].paid += Number(r.total_amount || 0) : grouped[k].due += Number(r.total_amount || 0)
+        if (r.status === 'مدفوعة') grouped[k].paid += Number(r.total_amount || 0)
+        else grouped[k].due += Number(r.total_amount || 0)
       })
       setResults(Object.values(grouped).sort((a, b) => b.total - a.total))
       setSummary({
@@ -645,8 +646,8 @@ export default function ReportsFinancePage() {
         fetchAccountBalances(tenant.id, fDateTo, undefined, ['أصول']),
         fetchSubledgerPayments(tenant.id, 'تحصيل فاتورة', '1210', 'credit'),
       ])
-      const openInvoices = (allInvoices || []).filter((r: any) => !['مدفوعة', 'ملغاة', 'مسودة'].includes(r.status))
-      const subledgerTotal = openInvoices.reduce((s: number, r: any) => {
+      const openInvoices = (allInvoices || []).filter((r) => !['مدفوعة', 'ملغاة', 'مسودة'].includes(r.status))
+      const subledgerTotal = openInvoices.reduce((s: number, r) => {
         const paid = collections[r.id] || 0
         return s + Math.max(0, Number(r.total_amount || 0) - paid)
       }, 0)
@@ -683,7 +684,7 @@ export default function ReportsFinancePage() {
         .eq('tenant_id', tenant.id).gte('po_date', fDateFrom).lte('po_date', fDateTo)
       if (error) { toast.error('خطأ'); setLoading(false); return }
       const grouped: Record<string, any> = {}
-      ;(data || []).forEach((r: any) => {
+      ;(data || []).forEach((r) => {
         const k = r.vendor_name || 'غير محدد'
         if (!grouped[k]) grouped[k] = { vendor: k, count: 0, subtotal: 0, vat: 0, total: 0 }
         grouped[k].count++; grouped[k].subtotal += Number(r.subtotal || 0)
@@ -699,7 +700,7 @@ export default function ReportsFinancePage() {
         fetchAccountBalances(tenant.id, fDateTo, undefined, ['خصوم']),
         fetchSubledgerPayments(tenant.id, 'دفع مورد', '2110', 'debit'),
       ])
-      const subledgerTotal = (openInvoices || []).reduce((s: number, r: any) => {
+      const subledgerTotal = (openInvoices || []).reduce((s: number, r) => {
         const paid = payments[r.id] || 0
         return s + Math.max(0, Number(r.total_amount || 0) - paid)
       }, 0)
@@ -792,7 +793,7 @@ export default function ReportsFinancePage() {
       const { data: allAccs } = await supabase.from('finance_accounts')
         .select('id, code, name, account_type').eq('tenant_id', tenant.id).eq('is_active', true).order('code')
 
-      const rows = (allAccs || []).map((a: any) => {
+      const rows = (allAccs || []).map((a) => {
         const open   = openMap[a.id] || 0
         const debit  = periodMap[a.id]?.debit  || 0
         const credit = periodMap[a.id]?.credit || 0
@@ -821,14 +822,14 @@ export default function ReportsFinancePage() {
         .select('id, entry_number, entry_date, description, reference_type')
         .eq('tenant_id', tenant.id).gte('entry_date', fDateFrom).lte('entry_date', fDateTo).order('entry_date')
       if (!entries?.length) { setResults([]); setLoading(false); return }
-      const entryIds = entries.map((e: any) => e.id)
+      const entryIds = entries.map((e) => e.id)
       const { data: lines } = await supabase.from('finance_journal_lines')
         .select('entry_id, debit, credit, description').eq('account_id', Number(fAccount)).in('entry_id', entryIds)
       const entryMap: Record<number, any> = {}
-      entries.forEach((e: any) => { entryMap[e.id] = e })
+      entries.forEach((e) => { entryMap[e.id] = e })
       // بناء الأستاذ مع رصيد متراكم
       let runningBalance = openBalance
-      const ledgerRows = (lines || []).map((l: any) => {
+      const ledgerRows = (lines || []).map((l) => {
         const e = entryMap[l.entry_id]
         const lineBalance = calcBalance(acc?.account_type || 'أصول', Number(l.debit || 0), Number(l.credit || 0))
         runningBalance += lineBalance
@@ -857,23 +858,23 @@ export default function ReportsFinancePage() {
         .eq('tenant_id', tenant.id).gte('entry_date', fDateFrom).lte('entry_date', fDateTo).order('entry_date')
       if (error) { toast.error('خطأ'); setLoading(false); return }
       // جلب سطور كل قيد
-      const entryIds = (entries || []).map((e: any) => e.id)
+      const entryIds = (entries || []).map((e) => e.id)
       const { data: lines } = entryIds.length
         ? await supabase.from('finance_journal_lines').select('entry_id, account_id, debit, credit, description').in('entry_id', entryIds)
         : { data: [] }
       const { data: accsMap } = await supabase.from('finance_accounts').select('id, code, name').eq('tenant_id', tenant.id)
       const accById: Record<number, any> = {}
-      ;(accsMap || []).forEach((a: any) => { accById[a.id] = a })
+      ;(accsMap || []).forEach((a) => { accById[a.id] = a })
       const linesByEntry: Record<number, any[]> = {}
-      ;(lines || []).forEach((l: any) => {
+      ;(lines || []).forEach((l) => {
         if (!linesByEntry[l.entry_id]) linesByEntry[l.entry_id] = []
         linesByEntry[l.entry_id].push({ ...l, account: accById[l.account_id] })
       })
-      setResults((entries || []).map((e: any) => ({ ...e, lines: linesByEntry[e.id] || [] })))
+      setResults((entries || []).map((e) => ({ ...e, lines: linesByEntry[e.id] || [] })))
       setSummary({
         'عدد القيود': (entries || []).length,
-        'إجمالي المدين': (entries || []).reduce((s: number, e: any) => s + Number(e.total_debit || 0), 0),
-        'إجمالي الدائن': (entries || []).reduce((s: number, e: any) => s + Number(e.total_credit || 0), 0),
+        'إجمالي المدين': (entries || []).reduce((s: number, e) => s + Number(e.total_debit || 0), 0),
+        'إجمالي الدائن': (entries || []).reduce((s: number, e) => s + Number(e.total_credit || 0), 0),
       })
     }
 
@@ -961,16 +962,6 @@ export default function ReportsFinancePage() {
     win.document.close()
   }
 
-  function exportCSV() {
-    if (!results.length) return
-    const skip = ['tenant_id', 'branch_id', 'lines']
-    const headers = Object.keys(results[0]).filter(k => !skip.includes(k))
-    const rows = results.map(r => headers.map(h => String((r as any)[h] ?? '')).join(','))
-    const NL2 = String.fromCharCode(10)
-    const blob = new Blob([String.fromCharCode(0xFEFF) + [headers.join(','), ...rows].join(NL2)], { type: 'text/csv;charset=utf-8' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
-    a.download = (report?.title || 'تقرير') + '.csv'; a.click()
-  }
 
   const showClientFilter  = ['sales_detail', 'statement', 'sales_summary', 'aging'].includes(selected || '')
   const showAccountFilter = ['ledger'].includes(selected || '')

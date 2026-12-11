@@ -1,4 +1,5 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { parseSecBoqCsv } from '@/lib/sec-boq-csv'
@@ -54,8 +55,8 @@ export default function FrameworkCatalogPage() {
       if (error) throw error
       toast.success(`تم استيراد ${items.length} بند من العقد ${DEFAULT_SEC_CONTRACT}`)
       load()
-    } catch (e: any) {
-      toast.error(e.message || 'فشل الاستيراد')
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'فشل الاستيراد'))
     }
     setImporting(false)
   }

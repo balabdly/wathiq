@@ -32,7 +32,8 @@ export default function EnvInspectionModal({ editItem, onClose, onSave }: Props)
     inspector_name: editItem?.inspector_name || '',
     notes:          editItem?.notes          || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const violations = Object.values(checklist).filter(v => v === 'غير مطابق').length
   const answered   = Object.keys(checklist).length

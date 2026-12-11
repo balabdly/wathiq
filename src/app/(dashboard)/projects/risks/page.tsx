@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Pencil, Trash2, Search, ShieldAlert, Shield } from 'lucide-react'
+import { Plus, X, Save, Pencil, Trash2, Search } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 type Risk = {
@@ -52,7 +52,8 @@ function RiskModal({ risk, projects, tenantId, onClose, onSave }: {
     due_date:      risk?.due_date      || '',
     notes:         risk?.notes         || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const score = PROB_SCORE[form.probability] * PROB_SCORE[form.impact]
   const level = RISK_LEVEL(score)

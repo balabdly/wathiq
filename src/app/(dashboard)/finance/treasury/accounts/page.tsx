@@ -1,10 +1,11 @@
 // src/app/(dashboard)/finance/treasury/accounts/page.tsx
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Pencil, Building2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { nextDocNumber, createJournalEntry } from '@/lib/journal'
+import { createJournalEntry } from '@/lib/journal'
 import { ACC } from '@/lib/account-codes'
 import { useTreasury } from '../TreasuryContext'
 import type { CashAccount } from '@/lib/treasury-types'
@@ -26,7 +27,8 @@ function CashAccountModal({ account, tenantId, onClose, onSave }: {
     is_active:       account?.is_active       ?? true,
     notes:           account?.notes           || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.name.trim()) { toast.error('اسم الحساب مطلوب'); return }
@@ -120,8 +122,8 @@ function CashAccountModal({ account, tenantId, onClose, onSave }: {
       }
 
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     }
     setSaving(false)
   }

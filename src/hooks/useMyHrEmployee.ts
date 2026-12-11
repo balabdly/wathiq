@@ -34,7 +34,7 @@ export function useMyHrEmployee() {
       if (cancelled) return
 
       const employees = (data || []) as HrEmployeeProfile[]
-      const hrId = resolveHrEmployeeId(currentUser as any, employees)
+      const hrId = resolveHrEmployeeId(currentUser, employees)
       const mine = employees.find(e => e.id === hrId) || null
       setProfile(mine)
       setLoading(false)

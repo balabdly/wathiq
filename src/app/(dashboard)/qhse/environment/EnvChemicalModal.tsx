@@ -27,7 +27,8 @@ export default function EnvChemicalModal({ editItem, onClose, onSave }: Props) {
     status:            editItem?.status            || 'آمن',
     notes:             editItem?.notes             || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.name || !form.quantity) { toast.error('اسم المادة والكمية مطلوبان'); return }

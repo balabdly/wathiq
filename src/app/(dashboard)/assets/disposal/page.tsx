@@ -1,8 +1,9 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, LogOut, TrendingUp, TrendingDown } from 'lucide-react'
+import { Plus, X, LogOut, TrendingUp, TrendingDown } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { journalAssetDisposal } from '@/lib/journal'
 
@@ -39,7 +40,8 @@ function DisposalModal({ assets, accounts, cashAccounts, tenantId, onClose, onSa
     cash_account_id: '',
     notes:          '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const selectedAsset  = assets.find(a => a.id === Number(form.asset_id))
   const bookValue      = selectedAsset ? Number(selectedAsset.book_value) : 0
@@ -115,8 +117,8 @@ function DisposalModal({ assets, accounts, cashAccounts, tenantId, onClose, onSa
 
       toast.success(`✅ تم استبعاد الأصل — ${gainLossAmt > 0 ? 'ربح' : gainLossAmt < 0 ? 'خسارة' : 'بدون ربح أو خسارة'}: ${fmt(Math.abs(gainLossAmt))} ر.س`)
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 

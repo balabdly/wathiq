@@ -199,29 +199,6 @@ function NavSection({ label, icon, isActive, isOpen, onToggle, children }: {
   )
 }
 
-function StandaloneLink({ href, label, icon, active }: {
-  href: string; label: string; icon: string; active: boolean
-}) {
-  return (
-    <Link href={href} style={{ textDecoration: 'none', display: 'block', borderBottom: '1px solid ' + C.border }}>
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: '10px',
-        padding: '12px 16px',
-        background: active ? C.activeLight : 'transparent',
-        color: active ? C.textPrimary : C.textSecondary,
-        // ── التعديل: العنوان دائماً Bold ──
-        fontSize: '0.95rem', fontWeight: 700,
-        cursor: 'pointer', transition: 'background 0.1s',
-      }}
-        onMouseEnter={e => { if (!active) { const el = e.currentTarget as HTMLElement; el.style.background = C.hoverBg } }}
-        onMouseLeave={e => { if (!active) { const el = e.currentTarget as HTMLElement; el.style.background = 'transparent' } }}
-      >
-        <span style={{ flex: 1 }}>{label}</span>
-        <Icon d={icon} size={18} />
-      </div>
-    </Link>
-  )
-}
 
 function Divider() {
   return <div style={{ height: '1px', background: C.border }} />

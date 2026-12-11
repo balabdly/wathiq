@@ -54,3 +54,11 @@ export const ROLES_PERMISSIONS: Record<string, string[]> = {
   'مهندس مدني':    ['dashboard','projects_view','visits_field','reports'],
   'أمين مستودع':   ['dashboard','projects_view','inventory','reports'],
 }
+
+export function getErrorMessage(error: unknown, fallback = 'تعذر إكمال العملية'): string {
+  if (typeof error === 'string') return error
+  if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') {
+    return error.message
+  }
+  return fallback
+}

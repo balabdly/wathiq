@@ -154,7 +154,8 @@ function POModal({ po, vendors, projects, warehouses, tenantId, onClose, onSave 
     delivery_to: po?.delivery_to || 'مستودع', warehouse_id: po?.warehouse_id ? String(po.warehouse_id) : '',
     vat_rate: po?.vat_rate ?? 15, status: po?.status || 'مسودة', notes: po?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   useEffect(() => { if (po) loadItems(); else generateNumber() }, [])
   async function loadItems() {
     const { data } = await supabase.from('finance_purchase_order_items').select('*').eq('po_id', po!.id).order('id')

@@ -35,7 +35,8 @@ export default function QualityKpiModal({ projects, editItem, onClose, onSave }:
     actual:       editItem?.actual       || '',
     notes:        editItem?.notes        || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function applyTemplate(tpl: typeof KPI_TEMPLATES[0]) {
     setForm(f => ({ ...f, kpi_name: tpl.name, kpi_category: tpl.category, unit: tpl.unit, target: tpl.target, source_table: tpl.source }))

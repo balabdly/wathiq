@@ -33,22 +33,23 @@ export default function TreasuryLayout({ children }: { children: React.ReactNode
       supabase.from('finance_employee_custody').select('*, project:projects(name)').eq('tenant_id', tenant.id).order('custody_date', { ascending: false }),
       supabase.from('finance_cash_accounts').select('*').eq('tenant_id', tenant.id).order('is_active', { ascending: false }).order('name'),
       supabase.from('projects').select('id,name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_employees').select('id, employee_id, employee:employees!hr_employees_employee_id_fkey(name)').eq('tenant_id', tenant.id).eq('is_active', true),
+      supabase.from('hr_employees').select('id, employee_id, employee:employees!hr_employees_employee_id_fkey(name)').eq('tenant_id', tenant.id).eq('is_active', true)
+        .overrideTypes<{ id: number; employee: { name: string } | { name: string }[] | null }[], { merge: false }>(),
     ])
     setCustodies(cusRes.data || [])
     // ══ الرصيد من دفتر الأستاذ (القيود المعتمدة) — مصدر الحقيقة الوحيد ══
     // أي صرف/قبض من أي صفحة (مشتريات، مصروفات، تحصيل، تحويلات...) ينشئ قيداً
     // فينعكس تلقائياً على الرصيد هنا — بدون الاعتماد على سجلات finance_treasury
     const balMap = new Map<number, number>(
-      ((balRes.data || []) as any[]).map(b => [Number(b.cash_account_id), Number(b.ledger_balance)])
+      ((balRes.data || []) as { cash_account_id: number | string; ledger_balance: number | string | null }[]).map(b => [Number(b.cash_account_id), Number(b.ledger_balance)])
     )
     const caData = (caRes.data || []).map((ca: CashAccount) => ({ ...ca, balance: balMap.get(ca.id) ?? 0 }))
     setCashAccounts(caData)
     setProjects(projRes.data || [])
-    setEmployees((empRes.data || []).map((e: any) => ({
+    setEmployees((empRes.data || []).map((e) => ({
       id: e.id,
       name: Array.isArray(e.employee) ? e.employee[0]?.name : e.employee?.name || '—',
-    })).filter((e: any) => e.name !== '—'))
+    })).filter((e) => e.name !== '—'))
     setLoading(false)
   }, [tenant?.id])
 

@@ -105,7 +105,7 @@ export const useStore = create<AppState>()(
       setStockLedger: (stockLedger) => set({ stockLedger }),
       setPurchases: (purchases) => set({ purchases }),
       setEmployees: (employees) => set({ employees }),
-      setHREmployees: (employees: any[]) => set({ employees: employees as any }),
+      setHREmployees: (employees: any[]) => set({ employees: employees }),
       setClients: (clients) => set({ clients }),
       // UI
       isLoading: false,

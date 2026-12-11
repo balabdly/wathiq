@@ -1,5 +1,5 @@
 'use client'
-import { X, AlertTriangle, CheckCircle2, Clock, Shield } from 'lucide-react'
+import { X, AlertTriangle, CheckCircle2, Shield } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
 import type { Visit } from '@/types'
 import PhotoUploader from './PhotoUploader'
@@ -120,7 +120,7 @@ export default function VisitDetail({ visit, onClose, onEdit }: {
           {/* صور الزيارة */}
           {visit.attachments && visit.attachments.length > 0 && (
             <PhotoUploader
-              photos={visit.attachments.map((a: any) => ({ name: a.name, data: a.data || a.url || '' }))}
+              photos={visit.attachments.map((a) => ({ name: a.name, data: a.data || a.url || '' }))}
               onChange={() => {}}
               label={`📷 صور الزيارة (${visit.attachments.length})`}
             />

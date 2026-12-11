@@ -51,11 +51,11 @@ export default function PurchasesLayout({ children }: { children: React.ReactNod
       supabase.from('finance_purchase_orders').select('total_amount').eq('tenant_id', tenant.id),
       supabase.from('finance_vendor_invoices').select('total_amount, status').eq('tenant_id', tenant.id),
     ])
-    const totalPO  = (poRes.data || []).reduce((s, p: any) => s + Number(p.total_amount), 0)
+    const totalPO  = (poRes.data || []).reduce((s, p) => s + Number(p.total_amount), 0)
     const invData  = invRes.data || []
-    const totalInv = invData.reduce((s, i: any) => s + Number(i.total_amount), 0)
-    const totalPaid= invData.filter((i: any) => i.status === 'مدفوعة').reduce((s, i: any) => s + Number(i.total_amount), 0)
-    const totalDue = invData.filter((i: any) => i.status !== 'مدفوعة' && i.status !== 'ملغاة' && i.status !== 'مرتجعة').reduce((s, i: any) => s + Number(i.total_amount), 0)
+    const totalInv = invData.reduce((s, i) => s + Number(i.total_amount), 0)
+    const totalPaid= invData.filter((i) => i.status === 'مدفوعة').reduce((s, i) => s + Number(i.total_amount), 0)
+    const totalDue = invData.filter((i) => i.status !== 'مدفوعة' && i.status !== 'ملغاة' && i.status !== 'مرتجعة').reduce((s, i) => s + Number(i.total_amount), 0)
     setKpis({ totalPO, totalInv, totalPaid, totalDue })
   }, [tenant?.id])
 

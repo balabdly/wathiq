@@ -23,7 +23,8 @@ export default function EnvTrainingModal({ employees, editItem, onClose, onSave 
     cert_number:   editItem?.cert_number   || '',
     notes:         editItem?.notes         || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const COURSES = [
     { name: 'التوعية البيئية ISO 14001', ref: 'ISO 14001:2015 — الفقرة 7.2' },

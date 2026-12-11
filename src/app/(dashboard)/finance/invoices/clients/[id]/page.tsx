@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { useRouter, useParams } from 'next/navigation'
-import { ArrowRight, Users, FileText, RotateCcw, ClipboardList, TrendingUp, Eye, Printer } from 'lucide-react'
+import { ArrowRight, TrendingUp } from 'lucide-react'
 
 type Client = {
   id: number; name: string; name_en?: string

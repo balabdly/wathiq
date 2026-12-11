@@ -1,4 +1,5 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -96,8 +97,8 @@ export default function HRPage() {
       }
       await loadStats()
       setShowModal(false); setEditEmp(null)
-    } catch (err: any) {
-      toast.error('خطأ: ' + (err?.message || 'حدث خطأ'))
+    } catch (err) {
+      toast.error('خطأ: ' + (getErrorMessage(err, 'حدث خطأ')))
     }
   }
 

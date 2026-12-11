@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
-import { Calendar, Plus, Pencil, Trash2, X, Save, Clock, CheckCircle2, XCircle, AlertTriangle, Info, Search, ChevronDown, ChevronUp, FileText, Eye } from 'lucide-react'
+import { Calendar, Plus, Pencil, Trash2, X, Save, Clock, CheckCircle2, XCircle, AlertTriangle, Info, Eye } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import toast from 'react-hot-toast'
 import { calcAnnualLeaveBalance } from '@/lib/hrLeaveCalculations'
@@ -82,7 +82,8 @@ function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChange
     reason:      leave?.reason      || '',
     status:      leave?.status      || 'بانتظار الموافقة',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const days = form.start_date && form.end_date
     ? Math.max(0, Math.ceil((new Date(form.end_date).getTime() - new Date(form.start_date).getTime()) / 86400000) + 1)
@@ -419,7 +420,7 @@ export default function LeavesPage() {
     supabase.from('employees').select('id, name').eq('tenant_id', tenant.id)
       .then(({ data }) => {
         const map: Record<number, string> = {}
-        ;(data || []).forEach((e: any) => { map[e.id] = e.name })
+        ;(data || []).forEach((e) => { map[e.id] = e.name })
         setManagerNames(map)
       })
   }, [tenant?.id])

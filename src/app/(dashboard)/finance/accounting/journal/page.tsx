@@ -298,7 +298,7 @@ function JournalEntriesTab({ tenantId }: { tenantId: string }) {
                               </tr>
                             </thead>
                             <tbody>
-                              {entry.lines.map((line: any, i: number) => (
+                              {entry.lines.map((line, i: number) => (
                                 <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
                                   <td style={{ padding: '7px 14px', color: 'var(--primary)', fontFamily: 'monospace', fontSize: '0.8rem' }}>
                                     {line.account?.code} — {line.account?.name}

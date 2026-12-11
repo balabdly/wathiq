@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowRight, ClipboardList, FileText, HardHat, Image, Paperclip, Undo2, Send, Upload, Users, Flag, ArrowLeft } from 'lucide-react'
+import { ArrowRight, ClipboardList, FileText, HardHat, Image as ImageIcon, Paperclip, Undo2, Send, Upload, Users, Flag, ArrowLeft } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useStore } from '@/hooks/useStore'
 import { reopenProjectPlanning } from '@/lib/project-planning-service'
@@ -570,7 +570,7 @@ function DailyLogEntry({ log }: { log: TeamProjectLog & { team_name?: string; te
                 border: '1px solid #e5e7eb', fontSize: '0.72rem', color: '#1a56db', textDecoration: 'none',
               }}
             >
-              {f.file_type?.startsWith('image/') ? <Image style={{ width: '12px', height: '12px' }} /> : f.file_type?.includes('pdf') ? <FileText style={{ width: '12px', height: '12px' }} /> : <Paperclip style={{ width: '12px', height: '12px' }} />}
+              {f.file_type?.startsWith('image/') ? <ImageIcon aria-hidden="true" style={{ width: '12px', height: '12px' }} /> : f.file_type?.includes('pdf') ? <FileText style={{ width: '12px', height: '12px' }} /> : <Paperclip style={{ width: '12px', height: '12px' }} />}
               {f.file_name}
             </a>
           ))}

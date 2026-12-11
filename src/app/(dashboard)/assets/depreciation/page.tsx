@@ -81,7 +81,7 @@ export default function DepreciationPage() {
       pending.flatMap(p => [p.asset.expense_account_id, p.asset.accum_account_id].filter((id): id is number => Boolean(id)))
     ))
     const { data: accRows } = await supabase.from('finance_accounts').select('id, code').in('id', accountIds)
-    const codeMap = Object.fromEntries((accRows || []).map((a: any) => [a.id, a.code]))
+    const codeMap = Object.fromEntries((accRows || []).map((a) => [a.id, a.code]))
 
     const depLines = (
       await Promise.all(

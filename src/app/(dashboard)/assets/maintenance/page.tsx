@@ -1,4 +1,5 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -40,7 +41,8 @@ function MaintenanceModal({ assets, accounts, cashAccounts, tenantId, onClose, o
     cash_account_id:   '',
     notes:             '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // تعيين حساب المصروف تلقائياً
   useEffect(() => {
@@ -93,8 +95,8 @@ function MaintenanceModal({ assets, accounts, cashAccounts, tenantId, onClose, o
 
       toast.success('✅ تم تسجيل الصيانة والقيد المحاسبي')
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 

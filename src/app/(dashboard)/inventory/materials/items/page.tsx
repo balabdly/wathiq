@@ -1,7 +1,7 @@
 // src/app/(dashboard)/inventory/materials/items/page.tsx
 // تبويب: الأرصدة — متابعة تشغيلية (أرصدة + جرد + تصدير) — تعريف الأصناف من صفحة المستودعات والأصناف
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import {
@@ -62,7 +62,7 @@ export default function MaterialsItemsPage() {
       const { data } = await supabase.from('project_materials')
         .select('*, material:materials(id, name, unit, catalog_no, sec_number, mat_code), warehouse:warehouses(name)')
         .eq('tenant_id', tenant.id).eq('project_id', Number(projectId))
-      const proj = projects.find((p: any) => p.id === Number(projectId))
+      const proj = projects.find((p) => p.id === Number(projectId))
       const mapped = (data || []).map((pm: any) => ({
         id: pm.material?.id, name: pm.material?.name || '—', unit: pm.material?.unit || '—',
         catalog_no: pm.material?.catalog_no, sec_number: pm.material?.sec_number,
@@ -71,8 +71,8 @@ export default function MaterialsItemsPage() {
         reorder: 0, warehouse_id: pm.warehouse_id,
         warehouse: { name: pm.warehouse?.name || '—' }, project_name: proj?.name || '',
       }))
-      const filtered = search ? mapped.filter((m: any) => m.name?.includes(search)) : mapped
-      setMaterials(filtered as any); setMatTotal(filtered.length); setMatPage(1)
+      const filtered = search ? mapped.filter((m) => m.name?.includes(search)) : mapped
+      setMaterials(filtered); setMatTotal(filtered.length); setMatPage(1)
       setLoading(false); return
     }
 
@@ -177,7 +177,7 @@ export default function MaterialsItemsPage() {
         {viewMode === 'project' ? (
           <select value={projectId} onChange={e => setProjectId(e.target.value)} className="select" style={{ minWidth: '200px', fontSize: '0.82rem' }}>
             <option value="">— اختر المشروع —</option>
-            {projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         ) : (<>
           <div style={{ position: 'relative' }}>

@@ -19,7 +19,8 @@ function ClientModal({ client, tenantId, onClose, onSave }: { client: Client | n
     postal_code: client?.postal_code || '', country: client?.country || 'SA', phone: client?.phone || '', email: client?.email || '',
     contact_person: client?.contact_person || '', is_active: client?.is_active ?? true, notes: client?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.name.trim()) { toast.error('اسم العميل مطلوب'); return }

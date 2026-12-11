@@ -9,11 +9,7 @@
 import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
-import {
-  Plus, X, Save, Search, Trash2,
-  ArrowDownToLine, ArrowUpFromLine, RotateCcw, ArrowLeftRight,
-  Paperclip,
-} from 'lucide-react'
+import { Plus, X, Save, Trash2, ArrowDownToLine, ArrowUpFromLine, RotateCcw, ArrowLeftRight, Paperclip } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { ensureReservationByNumber, fetchProjectIssueVouchers, fetchIssueVoucherReturnLines, fetchProjectReservationContext, fetchProjectBoqReadiness } from '@/lib/pmc-service'
 import { fetchAssigneeOptions, type AssigneeOption } from '@/lib/project-teams'
@@ -257,7 +253,7 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
       .select('material_id, qty_balance')
       .eq('tenant_id', tenantId).eq('project_id', Number(form.project_id)).eq('warehouse_id', Number(form.warehouse_id))
     const map: Record<number, number> = {}
-    ;(data || []).forEach((pm: any) => { map[pm.material_id] = Number(pm.qty_balance) })
+    ;(data || []).forEach((pm) => { map[pm.material_id] = Number(pm.qty_balance) })
     setProjectBalances(map)
   }
 
@@ -1719,7 +1715,7 @@ export function SettleLoanModal({ tenantId, branchId, onClose, onSave }: {
     ])
     setLoans(loansRes.data || [])
     const map: Record<number, string> = {}
-    ;(projRes.data || []).forEach((p: any) => { map[p.id] = p.name })
+    ;(projRes.data || []).forEach((p) => { map[p.id] = p.name })
     setProjNames(map)
     setLoading(false)
   }

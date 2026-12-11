@@ -1,4 +1,5 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useRef, useState } from 'react'
 import { X, Upload, FileSpreadsheet, FileText, Image, Download, CheckCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -140,8 +141,8 @@ export default function ImportQuantitiesModal({
           toast.success(`تم استخراج ${valid.length} بند — راجع قبل التطبيق`)
         }
       }
-    } catch (err: any) {
-      toast.error(err.message || 'فشل قراءة الملف')
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'فشل قراءة الملف'))
       setPreview([])
     }
     setLoading(false)

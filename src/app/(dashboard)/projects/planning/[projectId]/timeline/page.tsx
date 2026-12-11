@@ -5,7 +5,7 @@ import toast from 'react-hot-toast'
 import { useProjectPlanning } from '../ProjectPlanningContext'
 import { updateProjectPlanning, skipPlanningSection } from '@/lib/project-planning-service'
 import PlanningSectionSkip from '@/components/projects/PlanningSectionSkip'
-import { formatDate } from '@/lib/utils'
+import { getErrorMessage, formatDate } from '@/lib/utils'
 
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px' }
 
@@ -42,8 +42,8 @@ export default function TimelineTabPage() {
       })
       await reload()
       toast.success('تم تحديث الخطة الزمنية ✅')
-    } catch (e: any) {
-      toast.error(e.message)
+    } catch (e) {
+      toast.error(getErrorMessage(e))
     }
     setSaving(false)
   }

@@ -1,11 +1,9 @@
 'use client'
+import NextImage from 'next/image'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import {
-  Plus, X, Save, Search, Shield, AlertTriangle, CheckCircle2,
-  ClipboardList, Zap, BookOpen, Award, Eye, Pencil, Clock, FileText
-} from 'lucide-react'
+import { Plus, X, Save, Search, Shield, AlertTriangle, Zap, BookOpen, Award } from 'lucide-react'
 import InspectionVisitModal from './InspectionVisitModal'
 import SafetyObservationModal from './SafetyObservationModal'
 import toast from 'react-hot-toast'
@@ -93,7 +91,8 @@ function IncidentModal({ projects, employees, tenantId, onClose, onSave }: {
     injury_type: '', injury_part: '', lost_time_days: '0',
     immediate_action: '', root_cause: '', reported_by: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.title.trim()) { toast.error('عنوان الحادث مطلوب'); return }
@@ -250,7 +249,8 @@ function RiskModal({ projects, employees, tenantId, onClose, onSave }: {
     control_measures: '', responsible_id: '', responsible_name: '',
     review_date: '', notes: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const score = form.likelihood * form.severity
   const rl = RISK_LEVEL(score)
 
@@ -358,7 +358,8 @@ function SWPModal({ tenantId, onClose, onSave }: { tenantId: string; onClose: ()
     title: '', work_type: '', description: '',
     hazards: '', precautions: '', approved_by: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const PPE_OPTIONS = ['خوذة','قفازات','نظارات واقية','حذاء أمان','صدرية عاكسة','حزام أمان','كمامة','سدادات أذن','واقي وجه']
 
   async function handleSave() {
@@ -461,7 +462,8 @@ function TrainingModal({ employees, tenantId, onClose, onSave }: {
     title: '', trainer: '', training_date: new Date().toISOString().split('T')[0],
     duration_hours: '', location: '', content: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.title.trim()) { toast.error('عنوان التدريب مطلوب'); return }
@@ -544,7 +546,8 @@ function CertModal({ employees, tenantId, onClose, onSave }: {
     issuer: '', issue_date: '', expiry_date: '',
     notes: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const today = new Date()
   const daysLeft = form.expiry_date ? Math.round((new Date(form.expiry_date).getTime() - today.getTime()) / 86400000) : null
@@ -644,7 +647,7 @@ export default function SafetyPage() {
   const [trainings, setTrainings] = useState<Training[]>([])
   const [projects,  setProjects]  = useState<Project[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
-  const [loading,   setLoading]   = useState(true)
+  const [,   setLoading]   = useState(true)
   const [search,    setSearch]    = useState('')
   const [showModal,      setShowModal]      = useState<string | null>(null)
   const [detailVisit,    setDetailVisit]    = useState<any | null>(null)
@@ -1482,7 +1485,7 @@ export default function SafetyPage() {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
                     {detailVisit.attachments.map((a: any, i: number) => (
                       <a key={i} href={a.data} target="_blank" style={{ borderRadius: '8px', overflow: 'hidden', aspectRatio: '1', display: 'block' }}>
-                        <img src={a.data} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <NextImage unoptimized width={96} height={96} src={a.data} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       </a>
                     ))}
                   </div>
@@ -1532,7 +1535,7 @@ export default function SafetyPage() {
                               <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
                                 {c.correction_files.map((f: any, i: number) => (
                                   <a key={i} href={f.data} target="_blank" style={{ width: '50px', height: '50px', borderRadius: '6px', overflow: 'hidden', display: 'block' }}>
-                                    <img src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                   </a>
                                 ))}
                               </div>
@@ -2146,7 +2149,7 @@ function CorrectionModal({ visit, attemptNo, onClose, onSubmit }: {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '8px' }}>
                 {photos.map((p, i) => (
                   <div key={i} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', aspectRatio: '1' }}>
-                    <img src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <NextImage unoptimized width={96} height={96} src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     <button type="button" onClick={() => setPhotos(ph => ph.filter((_, idx) => idx !== i))}
                       style={{ position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', background: '#c81e1e', color: 'white', border: 'none', cursor: 'pointer', fontSize: '11px' }}>×</button>
                   </div>
@@ -2214,7 +2217,7 @@ function ReviewModal({ visit, lastAttempt, onClose, onDecide }: {
                 <div style={{ display: 'flex', gap: '6px', marginTop: '10px', flexWrap: 'wrap' }}>
                   {lastAttempt.correction_files.map((f: any, i: number) => (
                     <a key={i} href={f.data} target="_blank" style={{ width: '64px', height: '64px', borderRadius: '8px', overflow: 'hidden', display: 'block' }}>
-                      <img src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </a>
                   ))}
                 </div>

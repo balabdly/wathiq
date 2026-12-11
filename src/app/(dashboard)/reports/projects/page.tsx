@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { BarChart2, FileText, DollarSign, Activity, ChevronDown, Search, X, Download } from 'lucide-react'
+import { BarChart2, Search, X, Download } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 // ════════════════════════════
@@ -82,7 +82,7 @@ export default function ReportsProjectsPage() {
   const [selected,    setSelected]    = useState<string | null>(null)
   const [loading,     setLoading]     = useState(false)
   const [results,     setResults]     = useState<any[]>([])
-  const [projectTypes, setProjectTypes] = useState<string[]>(PROJECT_TYPES_DEFAULT)
+  const [, setProjectTypes] = useState<string[]>(PROJECT_TYPES_DEFAULT)
 
   // فلاتر
   const [fType,      setFType]      = useState('')
@@ -91,7 +91,7 @@ export default function ReportsProjectsPage() {
   useEffect(() => {
     if (!tenant) return
     supabase.from('project_types').select('name').eq('tenant_id', tenant.id).then(({ data }) => {
-      if (data && data.length > 0) setProjTypes(data.map((t: any) => t.name))
+      if (data && data.length > 0) setProjTypes(data.map((t) => t.name))
     })
   }, [tenant?.id])
   const [fStatus,    setFStatus]    = useState('')
@@ -186,9 +186,10 @@ export default function ReportsProjectsPage() {
         .eq('tenant_id', tenant.id)
       const closedStatuses = new Set(['مغلق', 'مغلقة', 'مكتمل', 'مكتملة', 'ملغاة'])
       const taskMap: Record<number, { open: number; closed: number }> = {}
-      ;(tasks || []).forEach((t: any) => {
+      ;(tasks || []).forEach((t) => {
         if (!taskMap[t.project_id]) taskMap[t.project_id] = { open: 0, closed: 0 }
-        closedStatuses.has(t.status) ? taskMap[t.project_id].closed++ : taskMap[t.project_id].open++
+        if (closedStatuses.has(t.status)) taskMap[t.project_id].closed++
+        else taskMap[t.project_id].open++
       })
       setResults(projects.map(p => ({
         name: p.name,

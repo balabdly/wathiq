@@ -2,7 +2,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Trash2, ArrowUpRight, ArrowDownRight } from 'lucide-react'
+import { Plus, X, Trash2, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { createJournalEntry, getCashAccountCode, nextDocNumber, confirmCashSpend } from '@/lib/journal'
 import { ACC } from '@/lib/account-codes'
@@ -36,7 +36,8 @@ function VoucherModal({ type, cashAccounts, accounts, costCenters, clients, vend
     status: 'معتمد',
     notes: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const isReceipt = type === 'قبض'
 
   useEffect(() => { generateNumber() }, [])

@@ -24,7 +24,7 @@ export default function EmployeesList({
   const now        = new Date()
   const [employees, setEmployees] = useState<HREmployee[]>([])
   const [loading,   setLoading]   = useState(false)
-  const [search,    setSearch]    = useState('')
+  const [,    setSearch]    = useState('')
   const [searchInput, setSearchInput] = useState('')
   const [listMode,  setListMode]  = useState<'idle' | 'search' | 'all'>('idle')
   const [page,      setPage]      = useState(1)

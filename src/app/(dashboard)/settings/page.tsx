@@ -1,9 +1,10 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import type { DisplayView } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Save, Building2, MapPin, Shield, AlertCircle, CheckCircle, Image, Upload, X } from 'lucide-react'
+import { Save, Building2, MapPin, Shield, AlertCircle, CheckCircle, Image as ImageIcon, Upload, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 type CompanyForm = {
@@ -105,10 +106,10 @@ export default function SettingsCompanyPage() {
       setLogoUrl(publicUrl)
       setLogoPreview(null)
       setLogoFile(null)
-      if (setTenant) setTenant({ ...tenant, logo_url: publicUrl } as any)
+      if (setTenant) setTenant({ ...tenant, logo_url: publicUrl })
       toast.success('✅ تم رفع الشعار بنجاح')
-    } catch (err: any) {
-      toast.error('خطأ في رفع الشعار: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ في رفع الشعار: ' + getErrorMessage(err))
     }
     setUploadingLogo(false)
   }
@@ -359,7 +360,7 @@ export default function SettingsCompanyPage() {
       {tab === 'logo' && (
         <div className="card" style={{ padding: '24px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, marginBottom: '6px', color: '#374151' }}>
-            <Image style={{ width: '18px', height: '18px', color: '#1a56db' }} />
+            <ImageIcon aria-hidden="true" style={{ width: '18px', height: '18px', color: '#1a56db' }} />
             شعار الشركة
           </div>
           <p style={{ fontSize: '0.82rem', color: '#9ca3af', marginBottom: '20px' }}>

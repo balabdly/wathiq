@@ -52,7 +52,8 @@ function CompanyModal({ company, onClose, onSave, templates, onSaveTemplate }: {
       : defaultModulesForPlan('basic'),
   )
   const [templateName, setTemplateName] = useState('')
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function applyTemplate(t: PlanTemplate) {
     set('plan', t.plan)

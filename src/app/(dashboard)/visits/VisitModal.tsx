@@ -48,7 +48,8 @@ export default function VisitModal({ visit, projects, allowedTypes, onClose, onS
     notes:       visit?.notes      || '',
     severity: (visit as any)?.severity || 'متوسط',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // الأنواع المتاحة في هذا المودال (متابعة فقط بشكل افتراضي)
   const availableTypes = (allowedTypes && allowedTypes.length > 0

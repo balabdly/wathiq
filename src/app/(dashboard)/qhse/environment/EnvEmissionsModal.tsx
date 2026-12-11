@@ -22,7 +22,8 @@ export default function EnvEmissionsModal({ editItem, onClose, onSave }: Props) 
     target:   editItem?.target   || '',
     notes:    editItem?.notes    || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.source || !form.quantity) { toast.error('مصدر الانبعاث والكمية مطلوبان'); return }

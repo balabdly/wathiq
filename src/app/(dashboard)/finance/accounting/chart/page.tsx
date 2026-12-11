@@ -3,9 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Pencil, Trash2, ChevronDown, ChevronLeft, BookOpen, ExternalLink } from 'lucide-react'
+import { Plus, X, Save, Pencil, Trash2, BookOpen, ExternalLink } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { createJournalEntry } from '@/lib/journal'
 import { suggestChildAccountCode, suggestRootAccountCode } from '@/lib/suggest-account-code'
 import { repairChartOfAccounts, seedChartOfAccounts } from '@/lib/seed-chart-of-accounts'
 import type { Account, AccountLedgerLine } from '@/lib/accounting-types'
@@ -70,7 +69,8 @@ function AccountModal({ account, accounts, defaultParent, tenantId, onClose, onS
     is_active:  account?.is_active ?? true,
     notes:      account?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // الأب المحدد حالياً
   const selectedParent = accounts.find(a => a.id === Number(form.parent_id)) || parentAcc

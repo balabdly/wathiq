@@ -6,7 +6,7 @@ import ProjectMonitoringDetail from '@/components/projects/ProjectMonitoringDeta
 import { cancelProject } from '@/lib/project-initiation-service'
 import CancelProjectModal from '@/components/projects/CancelProjectModal'
 import { useStore } from '@/hooks/useStore'
-import { projectsApi, visitsApi } from '@/lib/db'
+import { projectsApi } from '@/lib/db'
 import type { QhseVisitType } from '@/components/projects/QuickQhseModal'
 const QuickQhseModal = dynamic(() => import('@/components/projects/QuickQhseModal'), { ssr: false })
 import { supabase } from '@/lib/supabase'
@@ -24,13 +24,8 @@ import { fetchAssigneeOptions, type AssigneeOption } from '@/lib/project-teams'
 import { getMissingClosureDocs, formatMissingClosureDocs, isTaskOpen } from '@/lib/project-tasks'
 
 
-import {
-  Plus, Search, Eye, Pencil, Trash2, FolderOpen,
-  LayoutGrid, List, Columns, ChevronLeft, ChevronRight,
-  MessageSquarePlus, X, Send, StickyNote, Building2, Tag, Save,
-  ClipboardList, MapPin, ChevronDown, Circle, Clock, AlertTriangle, CheckCircle2
-} from 'lucide-react'
-import type { Project, ProjectStatus } from '@/types'
+import { Plus, Search, Eye, Pencil, Trash2, FolderOpen, LayoutGrid, List, Columns, ChevronLeft, ChevronRight, MessageSquarePlus, X, Send, StickyNote, Tag, Save, ClipboardList, MapPin, ChevronDown, Circle, Clock, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import type { Project } from '@/types'
 type Task = {
   id?: number; tenant_id?: string; project_id?: number
   title: string; description?: string; assignee?: string
@@ -346,7 +341,8 @@ function TaskModal({ task, projects, tenantId, onClose, onSave, defaultProjectId
     progress:    task?.progress    ?? 0,
     notes:       task?.notes       || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   useEffect(() => {
     if (!tenantId) return
@@ -479,7 +475,7 @@ function TaskModal({ task, projects, tenantId, onClose, onSave, defaultProjectId
           <div>
             <label style={lbl}>نسبة الإنجاز: <strong>{form.progress}%</strong></label>
             <input type="range" min={0} max={100} step={5} value={form.progress}
-              onChange={e => set('progress', e.target.value)}
+              onChange={e => set('progress', Number(e.target.value))}
               style={{ width: '100%', accentColor: 'var(--primary)' }} />
           </div>
 
@@ -864,7 +860,7 @@ export default function ProjectsPage() {
     setProjects(loaded)
     setLoading(false)
     // تحميل موانع الإغلاق للمشاريع النشطة
-    const activeIds = loaded.filter((p: any) => p.status !== 'مكتمل' && p.status !== 'ملغي').map((p: any) => p.id)
+    const activeIds = loaded.filter((p) => p.status !== 'مكتمل' && p.status !== 'ملغي').map((p) => p.id)
     if (activeIds.length > 0) loadProjectBlockers(activeIds)
   }
 

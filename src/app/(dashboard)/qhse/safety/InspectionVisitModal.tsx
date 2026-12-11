@@ -1,5 +1,7 @@
 'use client'
-import { useState, useEffect } from 'react'
+import NextImage from 'next/image'
+import { getErrorMessage } from '@/lib/utils'
+import { useState } from 'react'
 import { X, Save, ClipboardList } from 'lucide-react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -94,7 +96,8 @@ export default function InspectionVisitModal({ projects, employees, onClose, onS
     work_order_receiver:  '',
     general_notes:        '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // نتائج الـ 21 بند
   const [checklist, setChecklist] = useState<CheckResult[]>(
@@ -162,8 +165,8 @@ export default function InspectionVisitModal({ projects, employees, onClose, onS
 
       toast.success(`✅ تم تسجيل الزيارة — ${totalYes} مطابق / ${totalNo} غير مطابق`)
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 
@@ -322,7 +325,7 @@ export default function InspectionVisitModal({ projects, employees, onClose, onS
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '8px' }}>
                 {photos.map((p, i) => (
                   <div key={i} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', aspectRatio: '1' }}>
-                    <img src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <NextImage unoptimized width={96} height={96} src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     <button type="button" onClick={() => setPhotos(ph => ph.filter((_, idx) => idx !== i))}
                       style={{ position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', background: '#c81e1e', color: 'white', border: 'none', cursor: 'pointer', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</button>
                     <div style={{ position: 'absolute', bottom: 0, right: 0, left: 0, background: 'rgba(0,0,0,0.5)', padding: '2px 4px', fontSize: '0.6rem', color: 'white', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>

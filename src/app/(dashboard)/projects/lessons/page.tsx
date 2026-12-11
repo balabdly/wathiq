@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Pencil, Trash2, Search, BookOpen, CheckCircle2 } from 'lucide-react'
+import { Plus, X, Save, Pencil, Trash2, Search } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 type Lesson = {
@@ -45,7 +45,8 @@ function LessonModal({ lesson, projects, tenantId, onClose, onSave }: {
     recorded_by:    lesson?.recorded_by    || '',
     approved:       lesson?.approved       ?? false,
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.title.trim())       { toast.error('عنوان الدرس مطلوب');  return }

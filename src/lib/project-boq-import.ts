@@ -1,4 +1,4 @@
-import { downloadExcelWorkbook, readFileAsJson } from '@/lib/excel-io'
+import { downloadExcelWorkbook } from '@/lib/excel-io'
 
 /** استيراد كميات المشروع — Excel / CSV / PDF / صورة UDS */
 
