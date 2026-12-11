@@ -25,6 +25,7 @@ export type Warehouse = {
   id: number; name: string; location?: string
   capacity?: string; sections?: string[]; tenant_id: string
   mode?: 'عام' | 'مشاريع' | 'مرن'
+  wh_category?: string | null
 }
 export type Material = {
   id: number; warehouse_id: number; catalog_no?: string
@@ -33,6 +34,25 @@ export type Material = {
   qty: number; reorder: number; source?: string
   location?: string; notes?: string; project_name?: string
   warehouse?: { name: string }
+}
+
+type ProjectOption = { id: number; name: string }
+type WarehouseOption = Pick<Warehouse, 'id' | 'name' | 'mode' | 'wh_category'>
+type MaterialRelation = Pick<Material, 'id' | 'name' | 'unit' | 'mat_code'>
+type StockReference = {
+  material_id: number
+  warehouse_id: number
+  material: MaterialRelation | null
+  warehouse: Pick<Warehouse, 'name'> | null
+}
+type ProjectCustody = StockReference & { id: number; qty_balance: number }
+type ProjectMaterialLoan = StockReference & {
+  id: string
+  from_project_id: number
+  to_project_id: number
+  qty_loaned: number
+  qty_returned: number
+  loan_date: string
 }
 
 export const UNITS = ['قطعة', 'متر', 'كجم', 'لتر', 'علبة', 'رول', 'طن', 'م²', 'م³', 'كيس', 'برميل', 'أمبير', 'متر كيبل']
@@ -133,7 +153,7 @@ export function printOperationReceipt({ type, warehouseName, projectName, date, 
 export function OperationModal({ type, tenantId, branchId, warehouses, projects, onClose, onSave }: {
   type: 'استلام' | 'صرف' | 'إرجاع' | 'تحويل'
   tenantId: string; branchId: number
-  warehouses: Warehouse[]; projects: any[]
+  warehouses: Warehouse[]; projects: ProjectOption[]
   onClose: () => void; onSave: () => void
 }) {
   const [saving,          setSaving]          = useState(false)
@@ -183,42 +203,60 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
   }
 
   const selectedWh               = warehouses.find(w => w.id === Number(form.warehouse_id))
-  const isProjectWh              = (selectedWh as any)?.wh_category === 'مشاريع' || (selectedWh as any)?.mode === 'مشاريع'
+  const isProjectWh              = selectedWh?.wh_category === 'مشاريع' || selectedWh?.mode === 'مشاريع'
   const showProjectOnReceive     = isProjectWh
   const projectRequiredOnReceive = isProjectWh
 
-  useEffect(() => { if (form.warehouse_id) loadMats() }, [form.warehouse_id])
   useEffect(() => {
-    if (isProjectWh && form.project_id && (type === 'صرف' || type === 'إرجاع')) { loadProjectBalances(); setDirectQtys({}) }
-    else { setProjectBalances({}); setDirectQtys({}) }
-  }, [form.project_id, form.warehouse_id, type])
+    if (!form.warehouse_id) return
+    let current = true
+    void supabase.from('materials').select('*')
+      .eq('tenant_id', tenantId).eq('warehouse_id', Number(form.warehouse_id)).order('name')
+      .then(({ data }) => { if (current) setMaterials(data || []) })
+    return () => { current = false }
+  }, [form.warehouse_id, tenantId])
 
   useEffect(() => {
-    if (type !== 'استلام' || !isProjectWh || !form.project_id) {
-      setPlannedSummary(null)
-      setReceiveChecked({})
-      setReceiveQtys({})
-      return
-    }
+    if (!isProjectWh || !form.project_id || (type !== 'صرف' && type !== 'إرجاع')) return
+    let current = true
+    void supabase.from('project_materials')
+      .select('material_id, qty_balance')
+      .eq('tenant_id', tenantId).eq('project_id', Number(form.project_id)).eq('warehouse_id', Number(form.warehouse_id))
+      .then(({ data }) => {
+        if (!current) return
+        const balances: Record<number, number> = {}
+        for (const row of data || []) balances[row.material_id] = Number(row.qty_balance)
+        setProjectBalances(balances)
+      })
+    return () => { current = false }
+  }, [form.project_id, form.warehouse_id, isProjectWh, tenantId, type])
+
+  useEffect(() => {
+    if (type !== 'استلام' || !isProjectWh || !form.project_id) return
     let cancelled = false
-    setLoadingPlanned(true)
-    fetchPlanningMaterialsWarehouseStatus(
-      tenantId,
-      Number(form.project_id),
-      form.reservation_id ? Number(form.reservation_id) : null,
-      form.booking_no.trim() || null,
-    ).then(summary => {
-      if (cancelled) return
-      setPlannedSummary(summary)
-      setReceiveChecked({})
-      setReceiveQtys({})
-      setShowUnplannedReceive(false)
-    }).finally(() => { if (!cancelled) setLoadingPlanned(false) })
-    return () => { cancelled = true }
-  }, [type, isProjectWh, form.project_id, form.reservation_id, form.booking_no, tenantId])
+    const timer = window.setTimeout(() => {
+      setLoadingPlanned(true)
+      void fetchPlanningMaterialsWarehouseStatus(
+        tenantId,
+        Number(form.project_id),
+        form.reservation_id ? Number(form.reservation_id) : null,
+        form.booking_no.trim() || null,
+      ).then(summary => {
+        if (cancelled) return
+        setPlannedSummary(summary)
+        setReceiveChecked({})
+        setReceiveQtys({})
+        setShowUnplannedReceive(false)
+      }).finally(() => { if (!cancelled) setLoadingPlanned(false) })
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [type, isProjectWh, form.warehouse_id, form.project_id, form.reservation_id, form.booking_no, tenantId])
 
   useEffect(() => {
-    if (!form.project_id) { setReservations([]); setPlanningBookingNo(null); setProjectBoqReady(null); setTeamMembers([]); return }
+    if (!form.project_id) return
     let cancelled = false
     Promise.all([
       fetchProjectReservationContext(tenantId, Number(form.project_id)),
@@ -236,33 +274,32 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
         }))
       }
     })
-    supabase.from('projects').select('team_id').eq('id', Number(form.project_id)).single()
-      .then(({ data: proj }) => fetchAssigneeOptions(supabase, tenantId, proj?.team_id).then(setTeamMembers))
+    void supabase.from('projects').select('team_id').eq('tenant_id', tenantId).eq('id', Number(form.project_id)).single()
+      .then(({ data: proj }) => fetchAssigneeOptions(supabase, tenantId, proj?.team_id))
+      .then(options => { if (!cancelled) setTeamMembers(options) })
     return () => { cancelled = true }
   }, [form.project_id, tenantId, type])
-
-  async function loadMats() {
-    const { data } = await supabase.from('materials').select('*')
-      .eq('tenant_id', tenantId).eq('warehouse_id', Number(form.warehouse_id)).order('name')
-    setMaterials(data || [])
-  }
-
-  async function loadProjectBalances() {
-    if (!form.project_id) return
-    const { data } = await supabase.from('project_materials')
-      .select('material_id, qty_balance')
-      .eq('tenant_id', tenantId).eq('project_id', Number(form.project_id)).eq('warehouse_id', Number(form.warehouse_id))
-    const map: Record<number, number> = {}
-    ;(data || []).forEach((pm) => { map[pm.material_id] = Number(pm.qty_balance) })
-    setProjectBalances(map)
-  }
 
   function setRow(i: number, k: string, v: string) {
     setRows(prev => { const next = [...prev]; next[i] = { ...next[i], [k]: v }; return next })
   }
 
+  function resetProjectStock() {
+    setProjectBalances({})
+    setDirectQtys({})
+    setPlannedSummary(null)
+    setLoadingPlanned(false)
+    setReceiveChecked({})
+    setReceiveQtys({})
+  }
+
   function handleProjectChange(projectId: string) {
-    const proj = projects.find((p: { id: number; name: string }) => p.id === Number(projectId))
+    resetProjectStock()
+    setReservations([])
+    setPlanningBookingNo(null)
+    setProjectBoqReady(null)
+    setTeamMembers([])
+    const proj = projects.find(p => p.id === Number(projectId))
     setForm(f => ({
       ...f,
       project_id: projectId,
@@ -458,7 +495,7 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
       toast.success(`${type} تم بنجاح ✅ — إذن ${voucherNo} بعدد ${finalRows.length} صنف`)
 
       if (type === 'استلام' || type === 'صرف' || type === 'إرجاع') {
-        const proj = projects.find((p: any) => p.id === Number(form.project_id))
+        const proj = projects.find(p => p.id === Number(form.project_id))
         const printRows = validRows.map(r => {
           const mat = materials.find(m => String(m.id) === String(r.mat_id))
           return { name: mat?.name || '', unit: mat?.unit || '', qty: Number(r.qty), note: r.note }
@@ -489,8 +526,8 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
       .in('id', finalRows.map(r => r.mat_id))
       .eq('tenant_id', tenantId)
       .eq('warehouse_id', Number(form.warehouse_id))
-    const matsMap: Record<number, any> = {}
-    ;(freshMats || []).forEach((m: any) => { matsMap[m.id] = m })
+    const matsMap: Record<number, Material> = {}
+    ;(freshMats || []).forEach((m: Material) => { matsMap[m.id] = m })
 
     // ══ تحقق مسبق شامل — لا نكتب حرفاً قبل سلامة كل السطور (يمنع الحفظ الجزئي الصامت) ══
     const missingRows = finalRows.filter(r => !matsMap[Number(r.mat_id)])
@@ -619,7 +656,7 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
     // طباعة وصل واحد لكل العملية بعد الحفظ — برقم الإذن الموحد
     if (type === 'استلام' || type === 'صرف' || type === 'إرجاع') {
       const wh   = warehouses.find(w => w.id === Number(form.warehouse_id))
-      const proj = projects.find((p: any) => p.id === Number(form.project_id))
+      const proj = projects.find(p => p.id === Number(form.project_id))
       // جمع كل مواد العملية في وصل واحد
       const printRows = validRows.map(r => {
         const mat = materials.find(m => String(m.id) === String(r.mat_id))
@@ -668,7 +705,11 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
               <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '5px' }}>
                 {type === 'تحويل' ? 'من مستودع' : 'المستودع'} <span style={{ color: '#c81e1e' }}>*</span>
               </label>
-              <select value={form.warehouse_id} onChange={e => set('warehouse_id', e.target.value)} className="select">
+              <select value={form.warehouse_id} onChange={e => {
+                set('warehouse_id', e.target.value)
+                setMaterials([])
+                resetProjectStock()
+              }} className="select">
                 <option value="">— اختر —</option>
                 {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
@@ -692,7 +733,7 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
               </label>
               <select value={form.project_id} onChange={e => handleProjectChange(e.target.value)} className="select">
                 <option value="">— اختر المشروع —</option>
-                {projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
           )}
@@ -1053,7 +1094,7 @@ export function OperationModal({ type, tenantId, branchId, warehouses, projects,
 // ══════════════════════════════════════════
 export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose, onSave }: {
   tenantId: string; branchId: number
-  warehouses: any[]; projects: any[]
+  warehouses: WarehouseOption[]; projects: ProjectOption[]
   onClose: () => void; onSave: () => void
 }) {
   const [saving,         setSaving]         = useState(false)
@@ -1075,38 +1116,37 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
   const scrapWarehouses = warehouses.filter(w => w.wh_category === 'سكراب' || (w.name || '').includes('سكراب'))
   const scrapOptions    = scrapWarehouses.length > 0 ? scrapWarehouses : warehouses
 
-  async function loadIssueVouchers() {
-    if (!warehouseId || !projectId) {
-      setIssueVouchers([])
-      setIssueVoucherId('')
-      setIssueVoucherNo('')
-      setIssuedMats([])
-      setReturnQtys({})
-      return
-    }
-    const list = await fetchProjectIssueVouchers(tenantId, Number(projectId), Number(warehouseId))
-    setIssueVouchers(list)
-    setIssueVoucherId('')
+  function selectIssueVoucher(id: string) {
+    setIssueVoucherId(id)
     setIssueVoucherNo('')
     setIssuedMats([])
     setReturnQtys({})
   }
 
-  async function loadReturnLines(voucherId: string) {
-    if (!voucherId || !projectId) {
-      setIssuedMats([])
-      setReturnQtys({})
-      return
-    }
-    const { voucher_no, lines } = await fetchIssueVoucherReturnLines(tenantId, Number(projectId), Number(voucherId))
-    setIssueVoucherNo(voucher_no)
-    setIssuedMats(lines)
-    setReturnQtys({})
+  function resetIssueVouchers() {
+    setIssueVouchers([])
+    selectIssueVoucher('')
   }
 
-  useEffect(() => { loadIssueVouchers() }, [warehouseId, projectId])
+  useEffect(() => {
+    if (!warehouseId || !projectId) return
+    let current = true
+    void fetchProjectIssueVouchers(tenantId, Number(projectId), Number(warehouseId)).then(list => {
+      if (current) setIssueVouchers(list)
+    })
+    return () => { current = false }
+  }, [tenantId, warehouseId, projectId])
 
-  useEffect(() => { loadReturnLines(issueVoucherId) }, [issueVoucherId, projectId])
+  useEffect(() => {
+    if (!issueVoucherId || !projectId) return
+    let current = true
+    void fetchIssueVoucherReturnLines(tenantId, Number(projectId), Number(issueVoucherId)).then(({ voucher_no, lines }) => {
+      if (!current) return
+      setIssueVoucherNo(voucher_no)
+      setIssuedMats(lines)
+    })
+    return () => { current = false }
+  }, [tenantId, issueVoucherId, projectId])
 
   async function handleSave() {
     const validRows = Object.entries(returnQtys).filter(([, qty]) => Number(qty) > 0)
@@ -1231,7 +1271,6 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
   }
 
   const totalRemoved = removedRows.reduce((s, r) => s + Number(r.qty || 0), 0)
-  const isProjectWh = warehouses.find(w => w.id === Number(warehouseId))
   const totalReturn = Object.values(returnQtys).reduce((s, v) => s + Number(v || 0), 0)
 
   return (
@@ -1269,7 +1308,7 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
               <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '5px' }}>
                 المستودع <span style={{ color: '#c81e1e' }}>*</span>
               </label>
-              <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} className="select">
+              <select value={warehouseId} onChange={e => { setWarehouseId(e.target.value); resetIssueVouchers() }} className="select">
                 <option value="">— اختر المستودع —</option>
                 {warehouses.filter(w => w.wh_category === 'مشاريع' || w.mode === 'مشاريع').map(w => (
                   <option key={w.id} value={w.id}>{w.name}</option>
@@ -1281,12 +1320,13 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
                 المشروع <span style={{ color: '#c81e1e' }}>*</span>
               </label>
               <select value={projectId} onChange={e => {
-                const p = projects.find((p: any) => p.id === Number(e.target.value))
+                const p = projects.find(p => p.id === Number(e.target.value))
                 setProjectId(e.target.value)
+                resetIssueVouchers()
                 setProjectName(p?.name || '')
               }} className="select">
                 <option value="">— اختر المشروع —</option>
-                {projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
           </div>
@@ -1304,7 +1344,7 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
                 لا توجد أذون صرف مرحّلة لهذا المشروع في هذا المستودع
               </div>
             ) : (
-              <select value={issueVoucherId} onChange={e => setIssueVoucherId(e.target.value)} className="select" dir="ltr">
+              <select value={issueVoucherId} onChange={e => selectIssueVoucher(e.target.value)} className="select" dir="ltr">
                 <option value="">— اختر إذن الصرف —</option>
                 {issueVouchers.map(v => (
                   <option key={v.id} value={v.id}>
@@ -1399,7 +1439,7 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
               </label>
               <select value={scrapWhId} onChange={e => setScrapWhId(e.target.value)} className="select">
                 <option value="">— اختر —</option>
-                {scrapOptions.map((w: any) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                {scrapOptions.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
             <div>
@@ -1407,12 +1447,13 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
                 المشروع <span style={{ color: '#c81e1e' }}>*</span>
               </label>
               <select value={projectId} onChange={e => {
-                const p = projects.find((p: any) => p.id === Number(e.target.value))
+                const p = projects.find(p => p.id === Number(e.target.value))
                 setProjectId(e.target.value)
+                resetIssueVouchers()
                 setProjectName(p?.name || '')
               }} className="select">
                 <option value="">— اختر المشروع —</option>
-                {projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
           </div>
@@ -1490,32 +1531,33 @@ export function ReturnModal({ tenantId, branchId, warehouses, projects, onClose,
 // ══════════════════════════════════════════
 export function LoanModal({ tenantId, branchId, projects, onClose, onSave }: {
   tenantId: string; branchId: number
-  projects: any[]
+  projects: ProjectOption[]
   onClose: () => void; onSave: () => void
 }) {
   const [saving,        setSaving]        = useState(false)
   const [fromProjectId, setFromProjectId] = useState('')
   const [toProjectId,   setToProjectId]   = useState('')
-  const [custody,       setCustody]       = useState<any[]>([])
+  const [custody,       setCustody]       = useState<ProjectCustody[]>([])
   const [loanQtys,      setLoanQtys]      = useState<Record<string, string>>({})
   const [date,          setDate]          = useState(new Date().toISOString().split('T')[0])
   const [notes,         setNotes]         = useState('')
 
-  const fromName = projects.find((p: any) => p.id === Number(fromProjectId))?.name || ''
-  const toName   = projects.find((p: any) => p.id === Number(toProjectId))?.name || ''
+  const fromName = projects.find(p => p.id === Number(fromProjectId))?.name || ''
+  const toName   = projects.find(p => p.id === Number(toProjectId))?.name || ''
 
   // عهدة المُعير المتاحة (رصيد > 0) في كل مستودعات المشاريع
-  async function loadCustody() {
-    if (!fromProjectId) { setCustody([]); return }
-    const { data } = await supabase.from('project_materials')
+  useEffect(() => {
+    if (!fromProjectId) return
+    let current = true
+    void supabase.from('project_materials')
       .select('*, material:materials(id, name, unit, mat_code), warehouse:warehouses(name)')
       .eq('tenant_id', tenantId)
       .eq('project_id', Number(fromProjectId))
       .gt('qty_balance', 0)
-    setCustody(data || [])
-    setLoanQtys({})
-  }
-  useEffect(() => { loadCustody() }, [fromProjectId])
+      .overrideTypes<ProjectCustody[], { merge: false }>()
+      .then(({ data }) => { if (current) setCustody(data || []) })
+    return () => { current = false }
+  }, [fromProjectId, tenantId])
 
   const totalLoan = Object.values(loanQtys).reduce<number>((s, v) => s + Number(v || 0), 0)
 
@@ -1611,9 +1653,13 @@ export function LoanModal({ tenantId, branchId, projects, onClose, onSave }: {
               <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '5px' }}>
                 المشروع المُعير (صاحب العهدة) <span style={{ color: '#c81e1e' }}>*</span>
               </label>
-              <select value={fromProjectId} onChange={e => setFromProjectId(e.target.value)} className="select">
+              <select value={fromProjectId} onChange={e => {
+                  setFromProjectId(e.target.value)
+                  setCustody([])
+                  setLoanQtys({})
+                }} className="select">
                 <option value="">— اختر —</option>
-                {projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
             <div>
@@ -1622,7 +1668,7 @@ export function LoanModal({ tenantId, branchId, projects, onClose, onSave }: {
               </label>
               <select value={toProjectId} onChange={e => setToProjectId(e.target.value)} className="select">
                 <option value="">— اختر —</option>
-                {projects.filter((p: any) => String(p.id) !== fromProjectId).map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {projects.filter(p => String(p.id) !== fromProjectId).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
           </div>
@@ -1699,26 +1745,29 @@ export function SettleLoanModal({ tenantId, branchId, onClose, onSave }: {
   onClose: () => void; onSave: () => void
 }) {
   const [saving,     setSaving]     = useState(false)
-  const [loans,      setLoans]      = useState<any[]>([])
+  const [loans,      setLoans]      = useState<ProjectMaterialLoan[]>([])
   const [projNames,  setProjNames]  = useState<Record<number, string>>({})
   const [settleQtys, setSettleQtys] = useState<Record<string, string>>({})
   const [loading,    setLoading]    = useState(true)
 
-  useEffect(() => { load() }, [])
-  async function load() {
-    setLoading(true)
-    const [loansRes, projRes] = await Promise.all([
+  useEffect(() => {
+    let current = true
+    void Promise.all([
       supabase.from('project_material_loans')
         .select('*, material:materials(id, name, unit, mat_code), warehouse:warehouses(name)')
-        .eq('tenant_id', tenantId).neq('status', 'مُعاد كلياً').order('loan_date'),
+        .eq('tenant_id', tenantId).neq('status', 'مُعاد كلياً').order('loan_date')
+        .overrideTypes<ProjectMaterialLoan[], { merge: false }>(),
       supabase.from('projects').select('id, name').eq('tenant_id', tenantId),
-    ])
-    setLoans(loansRes.data || [])
-    const map: Record<number, string> = {}
-    ;(projRes.data || []).forEach((p) => { map[p.id] = p.name })
-    setProjNames(map)
-    setLoading(false)
-  }
+    ]).then(([loansRes, projRes]) => {
+      if (!current) return
+      setLoans(loansRes.data || [])
+      const map: Record<number, string> = {}
+      for (const project of projRes.data || []) map[project.id] = project.name
+      setProjNames(map)
+      setLoading(false)
+    })
+    return () => { current = false }
+  }, [tenantId])
 
   const totalSettle = Object.values(settleQtys).reduce<number>((s, v) => s + Number(v || 0), 0)
 
