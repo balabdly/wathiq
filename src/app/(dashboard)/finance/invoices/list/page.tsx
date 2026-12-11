@@ -1,5 +1,7 @@
 // src/app/(dashboard)/finance/invoices/list/page.tsx
 'use client'
+import { escapeHtml } from '@/lib/escape-html'
+import { qrImageDataUrl } from '@/lib/qr-image'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -145,7 +147,7 @@ function printInvoice(invoice: Invoice, items: InvoiceItem[], company: Company, 
   const title = 'فاتورة ضريبية'
   const qr = generateZATCAQR(company, invoice)
   const html = `<!DOCTYPE html><html dir="rtl" lang="ar">
-<head><meta charset="UTF-8"><title>${title} — ${invoice.invoice_number}</title>
+<head><meta charset="UTF-8"><title>${title} — ${escapeHtml(invoice.invoice_number)}</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#f1f5f9;padding:20px;color:#1e293b}
@@ -174,40 +176,40 @@ td{padding:10px 12px;font-size:13px}
 <div class="page">
 <div class="header">
   <div>
-    <div class="company-name">${company.name || ''}</div>
-    ${company.name_en ? `<div style="font-size:13px;color:#64748b;margin-bottom:4px">${company.name_en}</div>` : ''}
+    <div class="company-name">${escapeHtml(company.name || '')}</div>
+    ${company.name_en ? `<div style="font-size:13px;color:#64748b;margin-bottom:4px">${escapeHtml(company.name_en)}</div>` : ''}
     <div class="company-info">
-      ${company.vat_number ? `الرقم الضريبي: ${company.vat_number}<br>` : ''}
-      ${company.cr_number  ? `السجل التجاري: ${company.cr_number}<br>` : ''}
-      ${[company.street, company.district, company.city].filter(Boolean).join('، ')}
+      ${company.vat_number ? `الرقم الضريبي: ${escapeHtml(company.vat_number)}<br>` : ''}
+      ${company.cr_number  ? `السجل التجاري: ${escapeHtml(company.cr_number)}<br>` : ''}
+      ${escapeHtml([company.street, company.district, company.city].filter(Boolean).join('، '))}
     </div>
   </div>
   <div class="inv-badge">
     <div style="font-size:11px;opacity:0.85">${title}</div>
-    <div class="num">${invoice.invoice_number}</div>
-    <div style="font-size:11px;margin-top:4px;opacity:0.85">${invoice.invoice_date}</div>
+    <div class="num">${escapeHtml(invoice.invoice_number)}</div>
+    <div style="font-size:11px;margin-top:4px;opacity:0.85">${escapeHtml(invoice.invoice_date)}</div>
   </div>
 </div>
 <div class="info-grid">
-  <div class="info-item"><div class="info-label">العميل</div><div class="info-value">${invoice.client_name}</div>${invoice.client_vat ? `<div style="font-size:11px;color:#64748b">الرقم الضريبي: ${invoice.client_vat}</div>` : ''}${client && [client.street, client.district, client.city].filter(Boolean).length ? `<div style="font-size:11px;color:#64748b">العنوان: ${[client.street, client.district, client.city].filter(Boolean).join('، ')}</div>` : ''}${client?.phone ? `<div style="font-size:11px;color:#64748b">هاتف: ${client.phone}</div>` : ''}</div>
-  <div class="info-item"><div class="info-label">تاريخ الفاتورة</div><div class="info-value">${invoice.invoice_date}</div></div>
-  ${invoice.due_date ? `<div class="info-item"><div class="info-label">تاريخ الاستحقاق</div><div class="info-value">${invoice.due_date}</div></div>` : ''}
-  ${invoice.extract_ref ? `<div class="info-item"><div class="info-label">رقم المستخلص</div><div class="info-value">${invoice.extract_ref}</div></div>` : ''}
+  <div class="info-item"><div class="info-label">العميل</div><div class="info-value">${escapeHtml(invoice.client_name)}</div>${invoice.client_vat ? `<div style="font-size:11px;color:#64748b">الرقم الضريبي: ${escapeHtml(invoice.client_vat)}</div>` : ''}${client && [client.street, client.district, client.city].filter(Boolean).length ? `<div style="font-size:11px;color:#64748b">العنوان: ${[client.street, client.district, client.city].filter(Boolean).join('، ')}</div>` : ''}${client?.phone ? `<div style="font-size:11px;color:#64748b">هاتف: ${client.phone}</div>` : ''}</div>
+  <div class="info-item"><div class="info-label">تاريخ الفاتورة</div><div class="info-value">${escapeHtml(invoice.invoice_date)}</div></div>
+  ${invoice.due_date ? `<div class="info-item"><div class="info-label">تاريخ الاستحقاق</div><div class="info-value">${escapeHtml(invoice.due_date)}</div></div>` : ''}
+  ${invoice.extract_ref ? `<div class="info-item"><div class="info-label">رقم المستخلص</div><div class="info-value">${escapeHtml(invoice.extract_ref)}</div></div>` : ''}
 </div>
 <table>
 <thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead>
 <tbody>
-${items.map(i => `<tr><td>${i.description}</td><td>${i.quantity}</td><td>${i.unit}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}
+${items.map(i => `<tr><td>${escapeHtml(i.description)}</td><td>${escapeHtml(i.quantity)}</td><td>${escapeHtml(i.unit)}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}
 </tbody>
 </table>
 <div class="totals">
 <div class="totals-box">
   <div class="total-row"><span>المجموع قبل الضريبة</span><span>${Number(invoice.subtotal).toLocaleString()} ر.س</span></div>
-  <div class="total-row"><span>ضريبة القيمة المضافة (${invoice.vat_rate}%)</span><span>${Number(invoice.vat_amount).toLocaleString()} ر.س</span></div>
+  <div class="total-row"><span>ضريبة القيمة المضافة (${escapeHtml(invoice.vat_rate)}%)</span><span>${Number(invoice.vat_amount).toLocaleString()} ر.س</span></div>
   <div class="total-final"><span>الإجمالي</span><span>${Number(invoice.total_amount).toLocaleString()} ر.س</span></div>
 </div>
 </div>
-${qr ? `<div style="text-align:center;margin-top:16px"><img src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(qr)}" /><div style="font-size:10px;color:#94a3b8;margin-top:4px">QR Code — ZATCA Phase 1</div></div>` : ''}
+${qr ? `<div style="text-align:center;margin-top:16px"><img src="${qrImageDataUrl(qr)}" width="120" height="120" alt="QR ZATCA" /><div style="font-size:10px;color:#94a3b8;margin-top:4px">QR Code — ZATCA Phase 1</div></div>` : ''}
 </div></body></html>`
   const w = window.open('', '_blank')
   if (!w) return
@@ -547,7 +549,7 @@ function InvoiceViewModal({ invoice, items, company, client, onClose, onPrint }:
             <TotalsBox subtotal={Number(invoice.subtotal)} vatRate={invoice.vat_rate} vatAmount={Number(invoice.vat_amount)} total={Number(invoice.total_amount)} />
             {qr && (
               <div style={{ textAlign: 'center', marginTop: '12px' }}>
-                <img src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(qr)}`} alt="QR ZATCA" />
+                <img src={qrImageDataUrl(qr)} width={100} height={100} alt="QR ZATCA" />
                 <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: '4px' }}>ZATCA QR — المرحلة الأولى</div>
               </div>
             )}

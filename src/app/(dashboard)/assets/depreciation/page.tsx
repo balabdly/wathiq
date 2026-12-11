@@ -97,16 +97,16 @@ export default function DepreciationPage() {
       )
     )
 
-    if (depLines.length > 0) {
-      const result = await journalDepreciation({
-        tenantId: tenant.id, date: depDate, monthLabel, lines: depLines,
-      })
-      if (!result) { setRunning(false); return }
-    } else {
-      toast.error('لا توجد حسابات إهلاك مرتبطة بالأصول — أضف حسابات المصروف والمجمع لكل أصل')
+    if (depLines.length !== pending.length) {
+      toast.error('أضف حساب المصروف ومجمع الإهلاك لكل الأصول المحددة قبل الترحيل')
       setRunning(false)
       return
     }
+
+    const result = await journalDepreciation({
+      tenantId: tenant.id, date: depDate, monthLabel, lines: depLines,
+    })
+    if (!result) { setRunning(false); return }
 
     for (const p of pending) {
       const newAccum    = Number(p.asset.accumulated_depreciation) + p.amount

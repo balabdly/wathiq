@@ -185,6 +185,14 @@ export default function FinanceDashboard() {
     if (!ok) return
 
     setPaying(run.id)
+    const { data: linkedPayroll, error: linkError } = await supabase.from('hr_payroll').select('id')
+      .eq('tenant_id', tenant.id).eq('run_id', run.id).limit(1).maybeSingle()
+    if (linkError || !linkedPayroll) {
+      toast.error('تعذر العثور على رواتب مرتبطة بهذا المسير. تحقق من ربط المسير قبل الصرف.')
+      setPaying(null)
+      return
+    }
+
     const cashCode = await getCashAccountCode(selectedCashId)
     const result = await journalPayrollPayment({
       tenantId:        tenant.id,
@@ -197,10 +205,20 @@ export default function FinanceDashboard() {
     })
     if (!result) { setPaying(null); return }
 
-    await supabase.from('hr_payroll').update({ status: 'مدفوع' }).eq('run_id', run.id)
-    await supabase.from('hr_payroll').update({ status: 'مدفوع' })
-      .eq('tenant_id', tenant.id).eq('month', run.month).eq('year', run.year).in('status', ['معتمد', 'مرحّل للمالية'])
-    await supabase.from('hr_payroll_runs').update({ status: 'مدفوع' }).eq('id', run.id)
+    const { error: payrollError } = await supabase.from('hr_payroll').update({ status: 'مدفوع' })
+      .eq('tenant_id', tenant.id).eq('run_id', run.id)
+    if (payrollError) {
+      toast.error(`سُجّل القيد ${result.entryNumber} وتعذر تحديث الرواتب. راجع القيد قبل إعادة المحاولة.`)
+      setPaying(null)
+      return
+    }
+    const { error: runError } = await supabase.from('hr_payroll_runs').update({ status: 'مدفوع' })
+      .eq('tenant_id', tenant.id).eq('id', run.id)
+    if (runError) {
+      toast.error(`سُجّل القيد ${result.entryNumber} وتعذر تحديث المسير. راجع القيد قبل إعادة المحاولة.`)
+      setPaying(null)
+      return
+    }
 
     toast.success(`✅ تم دفع المسير — القيد ${result.entryNumber}`)
     setPostedRuns(prev => prev.filter(r => r.id !== run.id))

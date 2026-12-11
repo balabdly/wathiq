@@ -65,43 +65,50 @@ async function fetchAccountBalances(
   tenantId: string,
   dateTo: string,
   dateFrom?: string,
-  accountTypes?: string[]
+  accountTypes?: string[],
+  endExclusive = false,
 ) {
-  // جلب القيود ضمن النطاق
-  let q = supabase.from('finance_journal_entries')
-    .select('id').eq('tenant_id', tenantId).lte('entry_date', dateTo)
-  if (dateFrom) q = q.gte('entry_date', dateFrom)
-  const { data: entries } = await q
-  if (!entries?.length) return []
+  const pageSize = 500
+  const balances = new Map<number, { debit: number; credit: number }>()
+  for (let offset = 0; ; offset += pageSize) {
+    let query = supabase.from('finance_journal_lines')
+      .select('account_id, debit, credit, finance_journal_entries!inner(tenant_id, entry_date, status)')
+      .eq('finance_journal_entries.tenant_id', tenantId)
+      .eq('finance_journal_entries.status', 'معتمد')
+    query = endExclusive
+      ? query.lt('finance_journal_entries.entry_date', dateTo)
+      : query.lte('finance_journal_entries.entry_date', dateTo)
+    if (dateFrom) query = query.gte('finance_journal_entries.entry_date', dateFrom)
 
-  const entryIds = entries.map((e: any) => e.id)
+    const { data, error } = await query.order('id').range(offset, offset + pageSize - 1)
+    if (error) throw error
+    for (const line of data) {
+      const balance = balances.get(line.account_id) ?? { debit: 0, credit: 0 }
+      balance.debit += Number(line.debit || 0)
+      balance.credit += Number(line.credit || 0)
+      balances.set(line.account_id, balance)
+    }
+    if (data.length < pageSize) break
+  }
 
-  // جلب سطور القيود
-  const { data: lines } = await supabase.from('finance_journal_lines')
-    .select('account_id, debit, credit')
-    .in('entry_id', entryIds)
-  if (!lines?.length) return []
+  const accounts = []
+  for (let offset = 0; ; offset += pageSize) {
+    let query = supabase.from('finance_accounts')
+      .select('id, code, name, account_type, account_class, normal_balance, is_parent, parent_id, is_active')
+      .eq('tenant_id', tenantId)
+    if (accountTypes?.length) query = query.in('account_type', accountTypes)
 
-  // تجميع على مستوى الحساب
-  const map: Record<number, { debit: number; credit: number }> = {}
-  lines.forEach((l: any) => {
-    if (!map[l.account_id]) map[l.account_id] = { debit: 0, credit: 0 }
-    map[l.account_id].debit  += Number(l.debit  || 0)
-    map[l.account_id].credit += Number(l.credit || 0)
-  })
+    const { data, error } = await query.order('code').order('id').range(offset, offset + pageSize - 1)
+    if (error) throw error
+    accounts.push(...data.filter(account => account.is_active || balances.has(account.id)))
+    if (data.length < pageSize) break
+  }
 
-  // جلب الحسابات
-  let accQ = supabase.from('finance_accounts')
-    .select('id, code, name, account_type, account_class, normal_balance, is_parent, parent_id')
-    .eq('tenant_id', tenantId).eq('is_active', true).order('code')
-  if (accountTypes?.length) accQ = accQ.in('account_type', accountTypes)
-  const { data: accounts } = await accQ
-
-  return (accounts || []).map((a: any) => ({
+  return accounts.map(a => ({
     ...a,
-    debit:   map[a.id]?.debit  || 0,
-    credit:  map[a.id]?.credit || 0,
-    balance: calcBalance(a.account_type, map[a.id]?.debit || 0, map[a.id]?.credit || 0),
+    debit:   balances.get(a.id)?.debit  || 0,
+    credit:  balances.get(a.id)?.credit || 0,
+    balance: calcBalance(a.account_type, balances.get(a.id)?.debit || 0, balances.get(a.id)?.credit || 0),
   }))
 }
 
@@ -295,6 +302,19 @@ export default function ReportsFinancePage() {
   }
 
   async function runReport() {
+    try {
+      await calculateReport()
+    } catch (error) {
+      console.error('تعذر تحميل التقرير المالي', error)
+      setResults([]); setSummary(null); setExtra(null)
+      setCompareResults([]); setCompareSummary(null)
+      toast.error('تعذر تحميل بيانات التقرير المالي. أعد المحاولة.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function calculateReport() {
     if (!tenant || !selected) return
     setLoading(true); setResults([]); setSummary(null); setExtra(null)
     setCompareResults([]); setCompareSummary(null)
@@ -420,20 +440,18 @@ export default function ReportsFinancePage() {
         .eq('tenant_id', tenant.id).gte('entry_date', fDateFrom).lte('entry_date', fDateTo)
         .order('entry_date')
 
-      if (!entries?.length) { setResults([]); setLoading(false); return }
-
-      const entryIds = entries.map((e: any) => e.id)
+      const entryIds = (entries || []).map((e: any) => e.id)
       const entryMap: Record<number, any> = {}
-      entries.forEach((e: any) => { entryMap[e.id] = e })
+      ;(entries || []).forEach((e: any) => { entryMap[e.id] = e })
 
       // جلب السطور المتعلقة بالحسابات النقدية
-      const { data: lines } = await supabase.from('finance_journal_lines')
+      const { data: lines } = entryIds.length ? await supabase.from('finance_journal_lines')
         .select('entry_id, account_id, debit, credit')
         .in('entry_id', entryIds)
-        .in('account_id', Array.from(cashIds))
+        .in('account_id', Array.from(cashIds)) : { data: [] }
 
       // رصيد أول المدة النقدي
-      const openCashData = await fetchAccountBalances(tenant.id, fDateFrom, undefined, ['أصول'])
+      const openCashData = await fetchAccountBalances(tenant.id, fDateFrom, undefined, ['أصول'], true)
       const openCash = openCashData
         .filter(a => cashIds.has(a.id))
         .reduce((s, a) => s + a.balance, 0)
@@ -447,7 +465,7 @@ export default function ReportsFinancePage() {
 
       ;(lines || []).forEach((l: any) => {
         const e = entryMap[l.entry_id]
-        if (!e) return
+        if (!e || e.reference_type === 'تحويل') return
         const category = classifyFlow(e.reference_type)
         const refType  = e.reference_type || 'أخرى'
         if (!flowMap[category][refType]) flowMap[category][refType] = { inflow: 0, outflow: 0, items: [] }
@@ -493,7 +511,7 @@ export default function ReportsFinancePage() {
       if (showCompare) {
         const cd = getCompareDates()
         // رصيد نقدي أول المدة للمقارنة
-        const cOpenCashData = await fetchAccountBalances(tenant.id, cd.from, undefined, ['أصول'])
+        const cOpenCashData = await fetchAccountBalances(tenant.id, cd.from, undefined, ['أصول'], true)
         const cOpenCash = cOpenCashData.filter((a: any) => cashIds.has(a.id)).reduce((s: number, a: any) => s + a.balance, 0)
         // قيود فترة المقارنة
         const { data: cEntries } = await supabase.from('finance_journal_entries')
@@ -510,7 +528,7 @@ export default function ReportsFinancePage() {
           const { data: cLines } = await supabase.from('finance_journal_lines')
             .select('entry_id, account_id, debit, credit').in('entry_id', cEntryIds).in('account_id', Array.from(cashIds))
           ;(cLines || []).forEach((l: any) => {
-            const e = cEntryMap[l.entry_id]; if (!e) return
+            const e = cEntryMap[l.entry_id]; if (!e || e.reference_type === 'تحويل') return
             const cat = classifyFlow(e.reference_type); const ref = e.reference_type || 'أخرى'
             if (!cFlowMap[cat][ref]) cFlowMap[cat][ref] = { inflow: 0, outflow: 0 }
             cFlowMap[cat][ref].inflow  += Number(l.debit  || 0)
@@ -537,7 +555,7 @@ export default function ReportsFinancePage() {
       // تعرض كل مكوّن على حدة مع التغيرات
       // ══════════════════════════════════════════════
       const [openData, periodData] = await Promise.all([
-        fetchAccountBalances(tenant.id, fDateFrom, undefined, ['حقوق ملكية', ...INCOME_ACCOUNT_TYPES]),
+        fetchAccountBalances(tenant.id, fDateFrom, undefined, ['حقوق ملكية', ...INCOME_ACCOUNT_TYPES], true),
         fetchAccountBalances(tenant.id, fDateTo,   fDateFrom,  ['حقوق ملكية', ...INCOME_ACCOUNT_TYPES]),
       ])
       // مكوّنات حقوق الملكية (كل حساب بمفرده)
@@ -777,7 +795,7 @@ export default function ReportsFinancePage() {
     } else if (selected === 'trial') {
       // ميزان المراجعة: أول المدة (تراكمي قبل fDateFrom) + الحركة + آخر المدة
       const [openData, periodData] = await Promise.all([
-        fetchAccountBalances(tenant.id, fDateFrom, undefined),
+        fetchAccountBalances(tenant.id, fDateFrom, undefined, undefined, true),
         fetchAccountBalances(tenant.id, fDateTo, fDateFrom),
       ])
       const openMap: Record<number, number> = {}
@@ -813,7 +831,7 @@ export default function ReportsFinancePage() {
       if (!fAccount) { toast.error('اختر حساباً'); setLoading(false); return }
       const acc = accounts.find(a => a.id === Number(fAccount))
       // رصيد أول المدة
-      const openData = await fetchAccountBalances(tenant.id, fDateFrom, undefined, undefined)
+      const openData = await fetchAccountBalances(tenant.id, fDateFrom, undefined, undefined, true)
       const openBalance = openData.find(a => a.id === Number(fAccount))?.balance || 0
       // سطور الفترة
       const { data: entries } = await supabase.from('finance_journal_entries')

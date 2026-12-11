@@ -23,7 +23,7 @@ type PendingDeduct = {
 }
 
 type Payroll = {
-  id: number; employee_id: number; month: number; year: number
+  id: number; employee_id: number; month: number; year: number; branch_id?: number
   basic_salary: number; housing_allow: number; transport_allow: number; other_allow: number
   overtime_pay: number; bonuses: number; gosi_deduction: number; gosi_employer_amount: number; absence_deduct: number
   other_deduct: number; gross_salary: number; net_salary: number
@@ -538,6 +538,7 @@ export default function PayrollPage() {
   const [filterYear, setFilterYear]   = useState(_defYear)
   const [mode, setMode] = useState<'view' | 'create'>('view')
   const [rows, setRows] = useState<PayrollRow[]>([])
+  const [draftScope, setDraftScope] = useState<{ branchId: number; month: number; year: number } | null>(null)
   const [expandedRow, setExpandedRow] = useState<number | null>(null)
   const [expandedPayrollKey, setExpandedPayrollKey] = useState<string | null>(null)
   const [pendingDeducts, setPendingDeducts] = useState<PendingDeduct[]>([])
@@ -617,7 +618,9 @@ export default function PayrollPage() {
   async function enterCreateModeAsync() {
     const check = canCreatePayroll(filterMonth, filterYear)
     if (!check.allowed) { toast.error(check.reason || 'غير مسموح بإنشاء مسير لهذا الشهر'); return }
-    const existing = payrolls.filter(p => p.month === filterMonth && p.year === filterYear)
+    const branchId = activeBranch?.id
+    if (!branchId) { toast.error('اختر فرع المسير'); return }
+    const existing = payrolls.filter(p => p.branch_id === branchId && p.month === filterMonth && p.year === filterYear)
     if (existing.length > 0) {
       if (existing.some(p => ['معتمد', 'مدفوع', 'مرحّل للمالية'].includes(p.status))) {
         toast.error('لا يمكن تعديل مسير معتمد أو مدفوع؛ يلزم إجراء تصحيح موثّق')
@@ -673,6 +676,7 @@ export default function PayrollPage() {
 
     const withAttendance = Object.keys(attendanceMap).length
     if (withAttendance > 0) toast.success(`📋 تم ربط الحضور تلقائياً — ${withAttendance} موظف لديهم سجلات`)
+    setDraftScope({ branchId, month: filterMonth, year: filterYear })
     setRows(built); setExpandedRow(null); setMode('create')
   }
 
@@ -688,12 +692,18 @@ export default function PayrollPage() {
 
   async function handleSaveBulk() {
     if (!tenant || includedRows.length === 0) { toast.error('اختر موظفاً واحداً على الأقل'); return }
+    const branchId = activeBranch?.id
+    if (!draftScope || draftScope.branchId !== branchId || draftScope.month !== filterMonth || draftScope.year !== filterYear) {
+      toast.error('تغيّر الفرع أو الفترة. افتح المسير من جديد قبل الحفظ.')
+      return
+    }
     setSaving(true)
     try {
       const workingDays = getWorkingDaysInMonth(filterMonth, filterYear)
+      const savedPayrollIds: number[] = []
       for (const row of includedRows) {
         const payload = {
-          tenant_id: tenant.id, branch_id: activeBranch?.id || 0,
+          tenant_id: tenant.id, branch_id: branchId,
           employee_id: row.employee_id, month: filterMonth, year: filterYear,
           basic_salary: row.basic_salary, housing_allow: row.housing_allow,
           transport_allow: row.transport_allow, other_allow: row.other_allow,
@@ -705,10 +715,13 @@ export default function PayrollPage() {
           gross_salary: row.gross, net_salary: row.net,
           notes: row.notes || null, status: 'مسودة', working_days: workingDays,
         }
-        const { error } = row.existingId
-          ? await supabase.from('hr_payroll').update(payload).eq('id', row.existingId).eq('tenant_id', tenant.id)
-          : await supabase.from('hr_payroll').insert(payload)
-        if (error) throw new Error(`فشل حفظ مسير ${row.name}: ${error.message}`)
+        const write = row.existingId
+          ? supabase.from('hr_payroll').update(payload).eq('id', row.existingId)
+            .eq('tenant_id', tenant.id).eq('branch_id', branchId).eq('status', 'مسودة')
+          : supabase.from('hr_payroll').insert(payload)
+        const { data, error } = await write.select('id').single()
+        if (error || !data) throw new Error(`فشل حفظ مسير ${row.name}: ${error?.message || 'السطر غير متاح للتعديل'}`)
+        savedPayrollIds.push(data.id)
       }
 
       const hrHeadRes = await supabase.from('employees').select('id')
@@ -717,7 +730,7 @@ export default function PayrollPage() {
       if (hrHeadRes.error) throw hrHeadRes.error
       const runNumber = `PR-${tenant.id.slice(0, 4)}-${filterYear}-${String(filterMonth).padStart(2, '0')}`
       const runPayload = {
-        tenant_id: tenant.id, branch_id: activeBranch?.id || 0, run_number: runNumber,
+        tenant_id: tenant.id, branch_id: branchId, run_number: runNumber,
         month: filterMonth, year: filterYear, status: 'مسودة',
         employee_count: includedRows.length,
         total_basic: includedRows.reduce((sum, row) => sum + row.basic_salary, 0),
@@ -735,7 +748,7 @@ export default function PayrollPage() {
       if (runError || !runRow?.id) throw new Error('تعذر إنشاء رأس المسير: ' + (runError?.message || 'لا توجد نتيجة'))
       const { error: linkError } = await supabase.from('hr_payroll')
         .update({ run_id: runRow.id }).eq('tenant_id', tenant.id)
-        .eq('month', filterMonth).eq('year', filterYear)
+        .eq('branch_id', branchId).in('id', savedPayrollIds)
       if (linkError) throw new Error('تعذر ربط المسير: ' + linkError.message)
 
       if (approvedDeducts.size > 0) {
@@ -768,18 +781,23 @@ export default function PayrollPage() {
 
   // اعتماد المسير — رئيس الموارد البشرية فقط (أو المدير العام كتجاوز إشرافي)
   async function handleApprove(month: number, year: number) {
-    if (!isHRHead) { toast.error('⛔ اعتماد مسير الرواتب صلاحية حصرية لرئيس الموارد البشرية'); return }
-    if (!confirm(`اعتماد مسير ${ARABIC_MONTHS[month-1]} ${year}؟\nبعد الاعتماد لا يمكن تعديله.`)) return
-    const recs = payrolls.filter(p => p.month === month && p.year === year)
-    for (const payroll of recs) {
-      const { error } = await supabase.from('hr_payroll')
-        .update({ status: 'معتمد' }).eq('id', payroll.id).eq('tenant_id', tenant!.id)
-      if (error) { toast.error('فشل اعتماد أحد الموظفين؛ تحقق من حالة المسير قبل المحاولة مجددًا: ' + error.message); return }
-    }
+    if (!isHRHead || !tenant) { toast.error('اعتماد المسير يتطلب صلاحية رئيس الموارد البشرية'); return }
+    const branchId = activeBranch?.id
+    if (!branchId) { toast.error('اختر فرع المسير'); return }
+    if (!confirm(`اعتماد مسير ${ARABIC_MONTHS[month - 1]} ${year} للفرع ${activeBranch.name}؟`)) return
+    const { data: run, error: lookupError } = await supabase.from('hr_payroll_runs').select('id')
+      .eq('tenant_id', tenant.id).eq('branch_id', branchId).eq('month', month).eq('year', year)
+      .eq('status', 'مسودة').single()
+    if (lookupError || !run) { toast.error('لا يوجد مسير مسودة قابل للاعتماد في الفرع لهذه الفترة'); return }
+
+    const { error: payrollError } = await supabase.from('hr_payroll')
+      .update({ status: 'معتمد' }).eq('tenant_id', tenant.id).eq('branch_id', branchId)
+      .eq('run_id', run.id).eq('status', 'مسودة')
+    if (payrollError) { toast.error('تعذر اعتماد أسطر المسير: ' + payrollError.message); return }
     const { error: runError } = await supabase.from('hr_payroll_runs').update({
       status: 'معتمد', approved_by: currentUser?.id || null, approved_at: new Date().toISOString(),
-    }).eq('tenant_id', tenant!.id).eq('month', month).eq('year', year)
-    if (runError) { toast.error('تعذر اعتماد رأس المسير رغم اعتماد الأسطر؛ راجع الحالة: ' + runError.message); return }
+    }).eq('tenant_id', tenant.id).eq('id', run.id).eq('status', 'مسودة').select('id').single()
+    if (runError) { toast.error('تعذر اعتماد رأس المسير؛ راجع الحالة: ' + runError.message); return }
     await load()
     toast.success(`✅ تم اعتماد مسير ${ARABIC_MONTHS[month-1]} بواسطة ${currentUser?.name || 'رئيس الموارد البشرية'}`)
   }
@@ -794,7 +812,8 @@ export default function PayrollPage() {
   }
 
   // المسير الظاهر في التاب الرئيسي = ما يعرضه المستخدم حسب الفلتر
-  const filteredPayrolls = payrolls.filter(p => p.month === filterMonth && p.year === filterYear)
+  const filteredPayrolls = payrolls.filter(p => p.month === filterMonth && p.year === filterYear
+    && (!activeBranch || p.branch_id === activeBranch.id))
 
   // الأرشفة بالحالة: المسير مدفوع = في الأرشيف
   function isArchived(p: { month: number; year: number; status?: string }): boolean {

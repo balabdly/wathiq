@@ -399,7 +399,12 @@ function ApplicantModal({ applicant, onClose, onUpdate }: {
             <div>
               <button onClick={() => {
                 const win = window.open('', '_blank')
-                if (win) { win.document.write(`<pre style="font-family:Arial;padding:20px;direction:rtl">${applicant.cv_data}</pre>`) }
+                if (!win) return
+                win.opener = null
+                const content = win.document.createElement('pre')
+                content.style.cssText = 'font-family:Arial;padding:20px;direction:rtl'
+                content.textContent = applicant.cv_data || ''
+                win.document.body.append(content)
               }} className="btn btn-ghost btn-sm" style={{ border: '1px solid var(--border)' }}>
                 📄 عرض السيرة الذاتية
               </button>

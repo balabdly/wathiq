@@ -45,9 +45,11 @@ test('generic dismissal cannot automatically forfeit gratuity', () => {
 })
 
 test('article 80 case is explicitly conditional on documented legal grounds', () => {
-  const result = calcGratuity('2021-11-12', '2026-11-12', 6000, 'فصل تأديبي')
-  assert.equal(result.finalAmount, 0)
-  assert.match(result.entitlement, /المادة 80/)
+  const unconfirmed = calcGratuity('2021-11-12', '2026-11-12', 6000, 'فصل تأديبي')
+  assert.equal(unconfirmed.finalAmount, 15000)
+  assert.match(unconfirmed.entitlement, /المادة 80/)
+  const confirmed = calcGratuity('2021-11-12', '2026-11-12', 6000, 'فصل تأديبي', true)
+  assert.equal(confirmed.finalAmount, 0)
 })
 
 test('proportionate service below one year accrues a nonzero gratuity', () => {
