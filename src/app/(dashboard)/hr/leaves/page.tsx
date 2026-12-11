@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
@@ -56,6 +56,27 @@ type Leave = {
   dept_manager_id?: number;   dept_manager_status?: string;   dept_manager_note?: string | null;   dept_manager_at?: string
 }
 
+type LeaveSubmission = Pick<Leave, 'employee_id' | 'leave_type' | 'start_date' | 'end_date' | 'days' | 'status'> & {
+  id?: number
+  reason: string
+  sick_pay_info: string | null
+}
+type LeaveWrite = Omit<LeaveSubmission, 'id' | 'status' | 'reason'> & {
+  tenant_id: string
+  reason: string | null
+  status?: string
+  direct_manager_id?: number | null
+  direct_manager_status?: string | null
+  direct_manager_note?: string | null
+  direct_manager_at?: string | null
+  dept_manager_id?: number | null
+  dept_manager_status?: string | null
+  dept_manager_note?: string | null
+  dept_manager_at?: string | null
+}
+type LeaveTab = 'balance' | 'requests'
+type DepartmentManager = { id: number; name: string; manager_id: number | null }
+
 const STATUS_COLOR: Record<string, string> = {
   'بانتظار الموافقة': 'badge-amber',
   'قيد موافقة المدير المباشر': 'badge-amber',
@@ -71,7 +92,7 @@ function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChange
   leave: Leave | null; hrEmployees: HREmployee[]
   sickDaysMap: Record<number, number>; annualTakenMap: Record<number, number>
   canChangeStatus: boolean; lockEmployeeId?: number | null
-  onClose: () => void; onSave: (d: any) => Promise<void>
+  onClose: () => void; onSave: (d: LeaveSubmission) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
@@ -347,15 +368,20 @@ export default function LeavesPage() {
   const pathname = usePathname()
   const forceSelfService = pathname.startsWith('/my-hr')
   const { tenant, currentUser } = useStore()
-  const [activeTab, setActiveTab] = useState<'balance'|'requests'>('balance')
+  return <TenantLeaves key={`${tenant?.id ?? ''}:${currentUser?.id ?? ''}:${forceSelfService}`} forceSelfService={forceSelfService} />
+}
+
+function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
+  const { tenant, currentUser } = useStore()
+  const tenantId = tenant?.id
+  const [selectedTab, setActiveTab] = useState<LeaveTab>('balance')
 
   // ── بيانات الموظفين (تُجلب مرة واحدة) ──
   const [hrEmployees, setHREmployees] = useState<HREmployee[]>([])
-  const [empLoading, setEmpLoading] = useState(false)
-  const [empLoaded, setEmpLoaded] = useState(false)
+  const [empLoading, setEmpLoading] = useState(Boolean(tenantId))
 
   // ── الأقسام (لتحديد مدير الإدارة) وأسماء المديرين (من حسابات الدخول) ──
-  const [departments, setDepartments] = useState<{ id: number; name: string; manager_id: number | null }[]>([])
+  const [departments, setDepartments] = useState<DepartmentManager[]>([])
   const [managerNames, setManagerNames] = useState<Record<number, string>>({})
 
   // ── فلاتر الطلبات ──
@@ -370,6 +396,7 @@ export default function LeavesPage() {
   const [page, setPage]       = useState(0)
   const [hasMore, setHasMore] = useState(true)
   const PAGE_SIZE = 30
+  const leaveRequest = useRef(0)
 
   // ── Modal ──
   const [showModal, setShowModal]       = useState(false)
@@ -383,9 +410,10 @@ export default function LeavesPage() {
     || !!currentUser?.permissions?.includes('employees')
 
   const myHrEmployeeId = hrEmployees.find(e => e.employee_id === currentUser?.id)?.id
-    ?? (currentUser as any)?.hr_employee_id
+    ?? currentUser?.hr_employee_id
     ?? null
   const isSelfServiceOnly = forceSelfService || (!isHRStaff && !!myHrEmployeeId)
+  const activeTab = isSelfServiceOnly ? 'requests' : selectedTab
 
   const isDirectManagerOf = (l: Leave) => !!currentUser && l.direct_manager_id === currentUser.id
   const isDeptManagerOf   = (l: Leave) => !!currentUser && l.dept_manager_id === currentUser.id
@@ -397,33 +425,29 @@ export default function LeavesPage() {
     return PENDING_STATUSES.includes(l.status)
   }
 
+  // ── جلب الموظفين والأقسام والمديرين ──
   useEffect(() => {
-    if (isSelfServiceOnly) setActiveTab('requests')
-  }, [isSelfServiceOnly])
-
-  // ── جلب الموظفين مرة واحدة ──
-  useEffect(() => {
-    if (!tenant || empLoaded) return
-    setEmpLoading(true)
-    supabase.from('hr_employees')
-      .select('id, employee_id, hire_date, nationality, iqama_number, name, job_title, direct_manager, department')
-      .eq('tenant_id', tenant.id).eq('is_active', true).order('id')
-      .then(({ data }) => {
-        setHREmployees((data || []) as any[])
-        setEmpLoading(false)
-        setEmpLoaded(true)
-      })
-    // الأقسام: لتحديد "مدير الإدارة" حسب قسم الموظف
-    supabase.from('hr_departments').select('id, name, manager_id').eq('tenant_id', tenant.id)
-      .then(({ data }) => setDepartments((data || []) as any[]))
-    // أسماء كل حسابات الدخول (مديرون محتملون) — دفعة واحدة خفيفة للعرض فقط
-    supabase.from('employees').select('id, name').eq('tenant_id', tenant.id)
-      .then(({ data }) => {
-        const map: Record<number, string> = {}
-        ;(data || []).forEach((e) => { map[e.id] = e.name })
-        setManagerNames(map)
-      })
-  }, [tenant?.id])
+    if (!tenantId) return
+    let current = true
+    void Promise.all([
+      supabase.from('hr_employees')
+        .select('id, employee_id, hire_date, nationality, iqama_number, name, job_title, direct_manager, department')
+        .eq('tenant_id', tenantId).eq('is_active', true).order('id')
+        .overrideTypes<HREmployee[], { merge: false }>(),
+      supabase.from('hr_departments').select('id, name, manager_id').eq('tenant_id', tenantId)
+        .overrideTypes<DepartmentManager[], { merge: false }>(),
+      supabase.from('employees').select('id, name').eq('tenant_id', tenantId),
+    ]).then(([hrEmployees, departments, employees]) => {
+      if (!current) return
+      setHREmployees(hrEmployees.data || [])
+      setDepartments(departments.data || [])
+      const names: Record<number, string> = {}
+      for (const employee of employees.data || []) names[employee.id] = employee.name
+      setManagerNames(names)
+      setEmpLoading(false)
+    })
+    return () => { current = false }
+  }, [tenantId])
 
   // ── تحديد مدير الإدارة لموظف معيّن حسب قسمه ──
   function resolveDeptManagerId(deptName?: string): number | null {
@@ -433,67 +457,83 @@ export default function LeavesPage() {
   }
 
   // ── جلب الإجازات مع الفلاتر — Lazy Loading ──
-  async function fetchLeaves(reset = false) {
-    if (!tenant) return
+  const fetchLeaves = useCallback(async (currentPage: number, isCurrent: () => boolean = () => true) => {
+    if (!tenantId || (isSelfServiceOnly && !myHrEmployeeId)) return
+    const requestId = ++leaveRequest.current
     setLeavesLoading(true)
-    const currentPage = reset ? 0 : page
 
     let query = supabase.from('hr_leaves')
       .select('*, employee:hr_employees!hr_leaves_employee_id_fkey(name)')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .order('start_date', { ascending: false })
       .range(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE - 1)
 
     if (filterStatus)                query = query.eq('status', filterStatus)
     if (filterType)                  query = query.eq('leave_type', filterType)
-    if (filterEmpId)                 query = query.eq('employee_id', Number(filterEmpId))
-    else if (isSelfServiceOnly && myHrEmployeeId) query = query.eq('employee_id', myHrEmployeeId)
+    if (isSelfServiceOnly && myHrEmployeeId) query = query.eq('employee_id', myHrEmployeeId)
+    else if (filterEmpId) query = query.eq('employee_id', Number(filterEmpId))
     if (filterYear) {
       query = query
         .gte('start_date', `${filterYear}-01-01`)
         .lte('start_date', `${filterYear}-12-31`)
     }
 
-    const { data } = await query
+    const { data } = await query.overrideTypes<Leave[], { merge: false }>()
+    if (!isCurrent() || requestId !== leaveRequest.current) return
     const newData = data || []
 
-    if (reset) setLeaves(newData)
+    if (currentPage === 0) setLeaves(newData)
     else setLeaves(prev => [...prev, ...newData])
 
     setHasMore(newData.length === PAGE_SIZE)
-    setPage(reset ? 1 : currentPage + 1)
+    setPage(currentPage + 1)
     setLeavesLoading(false)
-  }
+  }, [tenantId, isSelfServiceOnly, myHrEmployeeId, filterStatus, filterType, filterEmpId, filterYear])
 
   // ── جلب عند تغيير الفلاتر أو تغيير التاب ──
   useEffect(() => {
-    if (activeTab === 'requests') fetchLeaves(true)
-  }, [activeTab, filterStatus, filterType, filterEmpId, filterYear, tenant?.id, isSelfServiceOnly, myHrEmployeeId])
+    if (activeTab !== 'requests') return
+    let current = true
+    const timer = window.setTimeout(() => { void fetchLeaves(0, () => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [activeTab, fetchLeaves])
 
   // ── جلب كل الإجازات لحساب الأرصدة (تاب رصيد) ──
   const [allLeaves, setAllLeaves] = useState<Leave[]>([])
-  useEffect(() => {
-    if (!tenant) return
-    let cancelled = false
-    async function loadApprovedLeaves() {
-      const all: Leave[] = []
-      const pageSize = 500
-      for (let offset = 0; ; offset += pageSize) {
-        const { data, error } = await supabase.from('hr_leaves')
-          .select('id, employee_id, leave_type, days, status, start_date, end_date, reason, sick_pay_info')
-          .eq('tenant_id', tenant!.id)
-          .eq('status', 'موافق')
-          .order('id', { ascending: true })
-          .range(offset, offset + pageSize - 1)
-        if (error) { toast.error('تعذر جلب أرصدة الإجازات كاملة'); return }
-        all.push(...((data || []) as Leave[]))
-        if ((data || []).length < pageSize) break
+  const loadApprovedLeaves = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId || (isSelfServiceOnly && !myHrEmployeeId)) return
+    const all: Leave[] = []
+    const pageSize = 500
+    for (let offset = 0; isCurrent(); offset += pageSize) {
+      let query = supabase.from('hr_leaves')
+        .select('id, employee_id, leave_type, days, status, start_date, end_date, reason, sick_pay_info')
+        .eq('tenant_id', tenantId)
+        .eq('status', 'موافق')
+      if (isSelfServiceOnly && myHrEmployeeId) query = query.eq('employee_id', myHrEmployeeId)
+      const { data, error } = await query.order('id', { ascending: true })
+        .range(offset, offset + pageSize - 1)
+        .overrideTypes<Leave[], { merge: false }>()
+      if (error) {
+        if (isCurrent()) toast.error('تعذر جلب أرصدة الإجازات كاملة')
+        return
       }
-      if (!cancelled) setAllLeaves(all)
+      all.push(...data)
+      if (data.length < pageSize) break
     }
-    void loadApprovedLeaves()
-    return () => { cancelled = true }
-  }, [tenant?.id])
+    if (isCurrent()) setAllLeaves(all)
+  }, [tenantId, isSelfServiceOnly, myHrEmployeeId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadApprovedLeaves(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadApprovedLeaves])
 
   // ── الحسابات ──
   const currentYear = new Date().getFullYear()
@@ -512,7 +552,7 @@ export default function LeavesPage() {
   })
 
   // ── حفظ الإجازة ──
-  async function handleSave(data: any) {
+  async function handleSave(data: LeaveSubmission) {
     if (!tenant) return
 
     if (!isHRStaff && myHrEmployeeId && Number(data.employee_id) !== myHrEmployeeId) {
@@ -520,7 +560,7 @@ export default function LeavesPage() {
       return
     }
 
-    const payload: any = {
+    const payload: LeaveWrite = {
       employee_id: Number(data.employee_id),
       leave_type: data.leave_type,
       start_date: data.start_date,
@@ -584,20 +624,8 @@ export default function LeavesPage() {
         ? 'تم تقديم الطلب — بانتظار موافقة مدير الإدارة'
         : data.id ? 'تم حفظ التعديل ✅' : 'تم تقديم الطلب ✅'
     toast.success(statusMsg)
-    fetchLeaves(true)
-    void (async () => {
-      const updated: Leave[] = []
-      for (let offset = 0; ; offset += 500) {
-        const { data, error } = await supabase.from('hr_leaves')
-          .select('id, employee_id, leave_type, days, status, start_date, end_date, reason, sick_pay_info')
-          .eq('tenant_id', tenant.id).eq('status', 'موافق')
-          .order('id', { ascending: true }).range(offset, offset + 499)
-        if (error) { toast.error('تعذر تحديث أرصدة الإجازات كاملة'); return }
-        updated.push(...((data || []) as Leave[]))
-        if ((data || []).length < 500) break
-      }
-      setAllLeaves(updated)
-    })()
+    void fetchLeaves(0)
+    void loadApprovedLeaves()
   }
 
   async function handleDelete(id: number) {
@@ -613,8 +641,12 @@ export default function LeavesPage() {
     // إذا مدير الإدارة هو نفس الشخص، نعتمد المرحلتين مباشرة بدون سؤاله مرتين
     const sameManager = l.dept_manager_id && l.dept_manager_id === l.direct_manager_id
     const newStatus = sameManager ? 'موافق' : (l.dept_manager_id ? 'قيد موافقة مدير الإدارة' : 'موافق')
-    const patch: any = { direct_manager_status: 'موافق', direct_manager_at: new Date().toISOString(), status: newStatus }
-    if (sameManager || !l.dept_manager_id) patch.dept_manager_status = 'موافق'
+    const patch = {
+      direct_manager_status: 'موافق',
+      direct_manager_at: new Date().toISOString(),
+      status: newStatus,
+      ...(sameManager || !l.dept_manager_id ? { dept_manager_status: 'موافق' } : {}),
+    }
     const { error } = await supabase.from('hr_leaves').update(patch).eq('id', l.id)
     if (error) { toast.error('تعذر تحديث موافقة الإجازة: ' + error.message); return }
     setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, ...patch } : x))
@@ -665,11 +697,6 @@ export default function LeavesPage() {
   const pending = leaves.filter(l => ['بانتظار الموافقة', 'قيد موافقة المدير المباشر', 'قيد موافقة مدير الإدارة'].includes(l.status)).length
   const years = Array.from({ length: 6 }, (_, i) => String(currentYear - i))
 
-  // ── موظفون للسجل التاريخي ──
-  const historyLeaves = historyEmp
-    ? allLeaves.filter(l => l.employee_id === historyEmp.id) as Leave[]
-    : []
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="fade-in">
       <div>
@@ -686,16 +713,16 @@ export default function LeavesPage() {
       {!forceSelfService && (
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '6px', borderRadius: '14px', width: 'fit-content' }}>
         {[
-          ...(!isSelfServiceOnly ? [{ id: 'balance', label: 'رصيد الإجازات', icon: <Clock style={{ width: '16px', height: '16px' }} /> }] : []),
-          { id: 'requests', label: isSelfServiceOnly ? 'طلباتي' : 'طلبات الإجازة', icon: <Calendar style={{ width: '16px', height: '16px' }} />, badge: pending },
+          ...(!isSelfServiceOnly ? [{ id: 'balance' as const, badge: 0, label: 'رصيد الإجازات', icon: <Clock style={{ width: '16px', height: '16px' }} /> }] : []),
+          { id: 'requests' as const, label: isSelfServiceOnly ? 'طلباتي' : 'طلبات الإجازة', icon: <Calendar style={{ width: '16px', height: '16px' }} />, badge: pending },
         ].map(t => (
-          <button key={t.id} type="button" onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} type="button" onClick={() => setActiveTab(t.id)}
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 20px', borderRadius: '10px', fontSize: '0.875rem', fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s',
               background: activeTab === t.id ? 'var(--primary)' : 'transparent',
               color: activeTab === t.id ? 'white' : 'var(--text3)',
               boxShadow: activeTab === t.id ? '0 2px 8px rgba(26,86,219,0.3)' : 'none' }}>
             {t.icon} {t.label}
-            {(t as any).badge > 0 && <span style={{ background: '#ef4444', color: 'white', borderRadius: '20px', padding: '1px 6px', fontSize: '0.7rem' }}>{(t as any).badge}</span>}
+            {t.badge > 0 && <span style={{ background: '#ef4444', color: 'white', borderRadius: '20px', padding: '1px 6px', fontSize: '0.7rem' }}>{t.badge}</span>}
           </button>
         ))}
       </div>
@@ -955,7 +982,7 @@ export default function LeavesPage() {
                 {/* تحميل المزيد */}
                 {hasMore && (
                   <div style={{ padding: '14px', textAlign: 'center', borderTop: '1px solid var(--border)', background: 'var(--bg2)' }}>
-                    <button type="button" onClick={() => fetchLeaves(false)} disabled={leavesLoading}
+                    <button type="button" onClick={() => fetchLeaves(page)} disabled={leavesLoading}
                       style={{ padding: '8px 24px', borderRadius: '8px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.875rem', color: 'var(--primary)', fontWeight: 600 }}>
                       {leavesLoading ? '⏳ جاري التحميل...' : `تحميل المزيد`}
                     </button>
