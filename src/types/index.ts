@@ -146,6 +146,21 @@ export interface Visit {
   engineer: string
   status: string
   specs: 'مطابق' | 'غير مطابق'
+  entry_type?: string
+  severity?: string
+  lifecycle?: string
+  ncr_no?: string
+  responsible_id?: number | null
+  responsible_name?: string
+  rejection_count?: number
+  checklist?: { no: number | string; item: string; result: string }[]
+  general_notes?: string
+  supervisor_name?: string
+  work_order_source?: string
+  work_order_receiver?: string
+  correction_notes?: string
+  latitude?: number | string | null
+  longitude?: number | string | null
   corrective?: string
   notes?: string
   attachments?: Attachment[]
@@ -154,6 +169,27 @@ export interface Visit {
   resolved_by?: string
   resolved_files?: Attachment[]
   created_at: string
+}
+
+export interface QhseCertificate {
+  id: number
+  title: string
+  expiry_date: string
+  cert_number?: string
+  holder_name?: string
+}
+
+export interface VisitCorrection {
+  id: number
+  visit_id: number
+  attempt_no: number
+  corrected_by_name?: string
+  correction_notes?: string
+  correction_files?: { name: string; data: string }[]
+  review_status: string
+  reviewed_by_name?: string
+  rejection_reason?: string
+  approval_notes?: string
 }
 
 // ── المستودع ──

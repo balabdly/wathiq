@@ -1,6 +1,7 @@
 'use client'
 import NextImage from 'next/image'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { QhseCertificate, Tenant, Visit, VisitCorrection } from '@/types'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Search, Shield, AlertTriangle, Zap, BookOpen, Award } from 'lucide-react'
@@ -11,29 +12,23 @@ import toast from 'react-hot-toast'
 // ════════════════════════════════════════
 // Types
 // ════════════════════════════════════════
-type Visit = {
-  id: number; type: string; date: string; engineer: string
-  specs: string; corrective?: string; notes?: string
-  location?: string; project_id?: number
-  severity?: string; lifecycle?: string
-  responsible_name?: string; correction_notes?: string
-}
 type Incident = {
   id: number; incident_no: string; incident_date: string; title: string
   incident_type: string; severity: string; status: string
   injured_name?: string; location?: string; project_id?: number
   description?: string; immediate_action?: string; corrective_action?: string
   reported_by?: string; lost_time_days?: number
+  incident_time?: string; injury_part?: string; injury_type?: string; root_cause?: string
 }
 type Risk = {
   id: number; risk_no: string; title: string; risk_category?: string
   likelihood: number; severity: number; risk_score: number
-  risk_level?: string; control_measures?: string
+  risk_level?: string; control_measures?: string; description?: string
   responsible_name?: string; status: string; review_date?: string
 }
 type SWP = {
   id: number; proc_no: string; title: string; work_type: string
-  description?: string; steps: any[]; ppe_required: any[]
+  description?: string; steps: { step: number; text: string }[]; ppe_required: string[]
   hazards?: string; precautions?: string; version: string
   approved_by?: string; is_active: boolean
 }
@@ -46,7 +41,7 @@ type ProjectRisk = {
 type Training = {
   id: number; training_no: string; title: string; training_date: string
   trainer?: string; duration_hours?: number; status: string
-  attendees: any[]; location?: string
+  attendees: { id: number; name: string; attended: boolean }[]; location?: string; content?: string
 }
 type Project  = { id: number; name: string }
 type Employee = { id: number; name: string; job_title?: string }
@@ -98,7 +93,7 @@ function IncidentModal({ projects, employees, tenantId, onClose, onSave }: {
     if (!form.title.trim()) { toast.error('عنوان الحادث مطلوب'); return }
     setSaving(true)
     const { count } = await supabase.from('qhse_incidents').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       tenant_id: tenantId,
       incident_no: `INC-${new Date().getFullYear()}-${String((count||0)+1).padStart(4,'0')}`,
       incident_date: form.incident_date,
@@ -238,8 +233,8 @@ function IncidentModal({ projects, employees, tenantId, onClose, onSave }: {
 // ════════════════════════════════════════
 // مودال: تقييم مخاطر
 // ════════════════════════════════════════
-function RiskModal({ projects, employees, tenantId, onClose, onSave }: {
-  projects: Project[]; employees: Employee[]; tenantId: string
+function RiskModal({ employees, tenantId, onClose, onSave }: {
+  employees: Employee[]; tenantId: string
   onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
@@ -258,7 +253,7 @@ function RiskModal({ projects, employees, tenantId, onClose, onSave }: {
     if (!form.title.trim()) { toast.error('عنوان المخاطرة مطلوب'); return }
     setSaving(true)
     const { count } = await supabase.from('qhse_risks').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       tenant_id: tenantId,
       risk_no: `RISK-${new Date().getFullYear()}-${String((count||0)+1).padStart(4,'0')}`,
       title: form.title.trim(), description: form.description || null,
@@ -557,7 +552,7 @@ function CertModal({ employees, tenantId, onClose, onSave }: {
     if (!form.holder_name.trim()) { toast.error('اسم الحامل مطلوب'); return }
     if (!form.expiry_date)     { toast.error('تاريخ الانتهاء مطلوب'); return }
     setSaving(true)
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       tenant_id: tenantId, title: form.title.trim(),
       cert_type: form.cert_type, cert_number: form.cert_number || null,
       holder_name: form.holder_name.trim(), issuer: form.issuer || null,
@@ -650,12 +645,12 @@ export default function SafetyPage() {
   const [,   setLoading]   = useState(true)
   const [search,    setSearch]    = useState('')
   const [showModal,      setShowModal]      = useState<string | null>(null)
-  const [detailVisit,    setDetailVisit]    = useState<any | null>(null)
-  const [detailSWP,      setDetailSWP]      = useState<any | null>(null)
-  const [detailRisk,     setDetailRisk]     = useState<any | null>(null)
-  const [detailIncident, setDetailIncident] = useState<any | null>(null)
-  const [detailTraining, setDetailTraining] = useState<any | null>(null)
-  const [certs,          setCerts]          = useState<any[]>([])
+  const [detailVisit,    setDetailVisit]    = useState<Visit | null>(null)
+  const [detailSWP,      setDetailSWP]      = useState<SWP | null>(null)
+  const [detailRisk,     setDetailRisk]     = useState<Risk | null>(null)
+  const [detailIncident, setDetailIncident] = useState<Incident | null>(null)
+  const [detailTraining, setDetailTraining] = useState<Training | null>(null)
+  const [certs,          setCerts]          = useState<QhseCertificate[]>([])
   const [visitSubTab,    setVisitSubTab]    = useState<'inspection' | 'observation'>('inspection')
   const [riskSubTab,     setRiskSubTab]     = useState<'general' | 'projects'>('general')
   const [projectRisks,   setProjectRisks]   = useState<ProjectRisk[]>([])
@@ -663,24 +658,25 @@ export default function SafetyPage() {
   const [importing,      setImporting]      = useState(false)
   // ══ RBAC ودورة التصحيح/الاعتماد ══
   const [approvers,       setApprovers]       = useState<{ employee_id: number; employee_name: string }[]>([])
-  const [corrections,     setCorrections]     = useState<Record<number, any[]>>({}) // visit_id -> سجل المحاولات
-  const [showCorrectModal, setShowCorrectModal] = useState<any | null>(null) // الزيارة المراد تصحيحها
-  const [showReviewModal,  setShowReviewModal]  = useState<any | null>(null) // الزيارة المراد مراجعتها
-  const [showAssignModal,  setShowAssignModal]  = useState<any | null>(null) // الزيارة المراد إسنادها
+  const [corrections,     setCorrections]     = useState<Record<number, VisitCorrection[]>>({}) // visit_id -> سجل المحاولات
+  const [showCorrectModal, setShowCorrectModal] = useState<Visit | null>(null) // الزيارة المراد تصحيحها
+  const [showReviewModal,  setShowReviewModal]  = useState<Visit | null>(null) // الزيارة المراد مراجعتها
+  const [showAssignModal,  setShowAssignModal]  = useState<Visit | null>(null) // الزيارة المراد إسنادها
 
   // هل المستخدم الحالي معتمد معتمد (مهندس سلامة أو نائبه)؟
-  const isApprover = approvers.some(a => a.employee_id === (currentUser as any)?.hr_employee_id || a.employee_name === currentUser?.name)
+  const isApprover = approvers.some(a => a.employee_id === currentUser?.hr_employee_id || a.employee_name === currentUser?.name)
   // هل المستخدم الحالي هو المسؤول المُسنَد لهذه الزيارة تحديداً؟
-  function isResponsibleFor(v: any) {
-    return v.responsible_name === currentUser?.name || v.responsible_id === (currentUser as any)?.hr_employee_id
+  function isResponsibleFor(v: Visit) {
+    if (!currentUser) return false
+    return v.responsible_name === currentUser.name
+      || (currentUser.hr_employee_id != null && v.responsible_id === currentUser.hr_employee_id)
   }
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
-
-  async function loadAll() {
-    if (!tenant) return
+  const tid = tenant?.id
+  const loadAll = useCallback(async () => {
+    if (!tid) return
     setLoading(true)
-    const tid = tenant.id
+    const isCurrentTenant = () => useStore.getState().tenant?.id === tid
     const [incRes, riskRes, swpRes, trnRes, projRes, empRes, visRes, apprRes] = await Promise.all([
       supabase.from('qhse_incidents').select('*').eq('tenant_id', tid).order('incident_date', { ascending: false }),
       supabase.from('qhse_risks').select('*').eq('tenant_id', tid).order('created_at', { ascending: false }),
@@ -691,41 +687,52 @@ export default function SafetyPage() {
       supabase.from('visits').select('*').eq('tenant_id', tid).in('type', ['سلامة']).order('date', { ascending: false }),
       supabase.from('qhse_approvers').select('employee_id,employee_name').eq('tenant_id', tid).eq('module', 'سلامة').eq('is_active', true),
     ])
+    if (!isCurrentTenant()) return
     setIncidents(incRes.data || [])
     setRisks(riskRes.data || [])
     setSwps(swpRes.data || [])
     setTrainings(trnRes.data || [])
     setProjects(projRes.data || [])
     setEmployees(empRes.data || [])
-    if (visRes.data) setVisits([...visits.filter(v => v.type !== 'سلامة'), ...visRes.data])
+    if (visRes.data) setVisits([...useStore.getState().visits.filter(v => v.type !== 'سلامة'), ...visRes.data])
     setApprovers(apprRes.data || [])
     // جلب مخاطر المشاريع
     const pRiskRes = await supabase.from('project_risks').select('*, project:projects(name)').eq('tenant_id', tid).order('risk_score', { ascending: false })
+    if (!isCurrentTenant()) return
     setProjectRisks(pRiskRes.data || [])
     // جلب الشهادات
     const certRes = await supabase.from('qhse_certificates').select('*').eq('tenant_id', tid).order('expiry_date')
+    if (!isCurrentTenant()) return
     setCerts(certRes.data || [])
     // جلب سجل التصحيحات لكل الزيارات غير المطابقة دفعة واحدة
-    const visitIds = (visRes.data || []).filter((v: any) => v.specs === 'غير مطابق').map((v: any) => v.id)
+    const visitIds = (visRes.data || []).filter((v: Visit) => v.specs === 'غير مطابق').map((v: Visit) => v.id)
     if (visitIds.length > 0) {
       const { data: corrData } = await supabase.from('visit_corrections').select('*').eq('tenant_id', tid).in('visit_id', visitIds).order('attempt_no', { ascending: true })
-      const grouped: Record<number, any[]> = {}
-      ;(corrData || []).forEach((c: any) => {
+      const grouped: Record<number, VisitCorrection[]> = {}
+      ;((corrData || []) as VisitCorrection[]).forEach(c => {
         if (!grouped[c.visit_id]) grouped[c.visit_id] = []
         grouped[c.visit_id].push(c)
       })
+      if (!isCurrentTenant()) return
       setCorrections(grouped)
+    } else {
+      setCorrections({})
     }
     setLoading(false)
-  }
+  }, [tid, setVisits])
+
+  useEffect(() => {
+    const timer = setTimeout(loadAll, 0)
+    return () => clearTimeout(timer)
+  }, [loadAll])
 
   // ══ إسناد المسؤول عن التصحيح — يقوم بها فقط مهندس السلامة/نائبه ══
-  async function submitAssignment(visit: any, responsibleId: number, responsibleName: string) {
+  async function submitAssignment(visit: Visit, responsibleId: number, responsibleName: string) {
     if (!tenant) return
     await supabase.from('visits').update({
       responsible_id:   responsibleId,
       responsible_name: responsibleName,
-      assigned_by_id:   (currentUser as any)?.hr_employee_id || null,
+      assigned_by_id:   currentUser?.hr_employee_id || null,
       assigned_by_name: currentUser?.name || null,
       assigned_at:      new Date().toISOString(),
       lifecycle:        'إسناد',
@@ -737,7 +744,7 @@ export default function SafetyPage() {
   }
 
   // ══ تسجيل محاولة تصحيح جديدة ══
-  async function submitCorrection(visit: any, notes: string, files: { name: string; data: string }[]) {
+  async function submitCorrection(visit: Visit, notes: string, files: { name: string; data: string }[]) {
     if (!tenant) return
     const prevAttempts = corrections[visit.id] || []
     const attemptNo = prevAttempts.length + 1
@@ -746,7 +753,7 @@ export default function SafetyPage() {
       correction_notes: notes,
       correction_files: files.length > 0 ? files : [],
       corrected_by_name: currentUser?.name || null,
-      corrected_by_id: (currentUser as any)?.hr_employee_id || null,
+      corrected_by_id: currentUser?.hr_employee_id || null,
       review_status: 'بانتظار المراجعة',
     })
     await supabase.from('visits').update({ lifecycle: 'تصحيح', current_attempt: attemptNo }).eq('id', visit.id)
@@ -757,7 +764,7 @@ export default function SafetyPage() {
   }
 
   // ══ اعتماد أو رفض آخر محاولة تصحيح ══
-  async function reviewCorrection(visit: any, decision: 'معتمد' | 'مرفوض', reasonOrNotes: string) {
+  async function reviewCorrection(visit: Visit, decision: 'معتمد' | 'مرفوض', reasonOrNotes: string) {
     if (!tenant) return
     const attempts = corrections[visit.id] || []
     const last = attempts[attempts.length - 1]
@@ -765,7 +772,7 @@ export default function SafetyPage() {
     await supabase.from('visit_corrections').update({
       review_status: decision,
       reviewed_by_name: currentUser?.name || null,
-      reviewed_by_id: (currentUser as any)?.hr_employee_id || null,
+      reviewed_by_id: currentUser?.hr_employee_id || null,
       reviewed_at: new Date().toISOString(),
       ...(decision === 'مرفوض' ? { rejection_reason: reasonOrNotes } : { approval_notes: reasonOrNotes }),
     }).eq('id', last.id)
@@ -793,7 +800,7 @@ export default function SafetyPage() {
   }
 
   const safetyVisits = visits.filter(v => v.type === 'سلامة')
-  const openNCR      = safetyVisits.filter(v => v.specs === 'غير مطابق' && (v as any).lifecycle !== 'اعتماد').length
+  const openNCR      = safetyVisits.filter(v => v.specs === 'غير مطابق' && v.lifecycle !== 'اعتماد').length
   const openIncidents = incidents.filter(i => i.status !== 'مغلق').length
   const highRisks    = risks.filter(r => r.risk_score >= 10 && r.status === 'نشط').length
 
@@ -833,7 +840,7 @@ export default function SafetyPage() {
     ...(canManageApprovers ? [{ id: 'approvers', label: 'مهندسو الاعتماد', icon: '🛡️' }] : []),
   ]
   const safetyVisitsFiltered = safetyVisits.filter(v => {
-    const et = (v as any).entry_type || 'زيارة'
+    const et = v.entry_type || 'زيارة'
     return visitSubTab === 'inspection' ? et === 'زيارة' : et === 'ملاحظة'
   })
 
@@ -907,11 +914,11 @@ export default function SafetyPage() {
         <>
           {/* Sub-tabs */}
           <div style={{ display: 'flex', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: '8px', width: 'fit-content' }}>
-            {[
-              { id: 'inspection',  label: '📋 الزيارات التفتيشية', count: safetyVisits.filter(v => ((v as any).entry_type || 'زيارة') === 'زيارة').length },
-              { id: 'observation', label: '⚠️ الملاحظات الفورية',  count: safetyVisits.filter(v => (v as any).entry_type === 'ملاحظة').length },
-            ].map(st => (
-              <button key={st.id} onClick={() => setVisitSubTab(st.id as any)}
+            {([
+              { id: 'inspection',  label: '📋 الزيارات التفتيشية', count: safetyVisits.filter(v => (v.entry_type || 'زيارة') === 'زيارة').length },
+              { id: 'observation', label: '⚠️ الملاحظات الفورية',  count: safetyVisits.filter(v => v.entry_type === 'ملاحظة').length },
+            ] as const).map(st => (
+              <button key={st.id} onClick={() => setVisitSubTab(st.id)}
                 style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.82rem', fontWeight: 600, transition: 'all 0.15s',
                   background: visitSubTab === st.id ? 'white' : 'transparent',
                   color: visitSubTab === st.id ? '#c81e1e' : 'var(--text3)',
@@ -939,9 +946,9 @@ export default function SafetyPage() {
                 </thead>
                 <tbody>
                   {safetyVisitsFiltered.filter(v => !search || v.engineer.includes(search) || (v.notes || '').includes(search) || (v.location || '').includes(search)).map(v => {
-                    const lc = (v as any).lifecycle || 'رصد'
+                    const lc = v.lifecycle || 'رصد'
                     const lcS = LIFECYCLE_STYLE[lc] || LIFECYCLE_STYLE['رصد']
-                    const sev = (v as any).severity
+                    const sev = v.severity
                     const sevS = sev ? SEVERITY_STYLE[sev] : null
                     const attempts = corrections[v.id] || []
                     const lastAttempt = attempts[attempts.length - 1]
@@ -977,12 +984,12 @@ export default function SafetyPage() {
                             {v.specs === 'غير مطابق' && lc === 'رصد' && !canAssign && (
                               <span style={{ fontSize: '0.65rem', color: '#7c3aed', fontWeight: 600 }}>بانتظار إسناد مهندس السلامة</span>
                             )}
-                            {((v as any).rejection_count || 0) > 0 && lc === 'إسناد' && (
-                              <span style={{ fontSize: '0.65rem', color: '#c81e1e', fontWeight: 700 }}>🔁 مرفوضة سابقاً ({(v as any).rejection_count})</span>
+                            {(v.rejection_count || 0) > 0 && lc === 'إسناد' && (
+                              <span style={{ fontSize: '0.65rem', color: '#c81e1e', fontWeight: 700 }}>🔁 مرفوضة سابقاً ({v.rejection_count})</span>
                             )}
                           </div>
                         </td>
-                        <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{(v as any).responsible_name || '—'}</td>
+                        <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{v.responsible_name || '—'}</td>
                         <td style={{ padding: '8px' }}>
                           <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                             {canAssign && (
@@ -1087,11 +1094,11 @@ export default function SafetyPage() {
           {/* Sub-tabs المخاطر */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: '8px', width: 'fit-content' }}>
-              {[
+              {([
                 { id: 'general',  label: '📋 السجل العام',      count: risks.length },
                 { id: 'projects', label: '🏗️ مخاطر المشاريع', count: projectRisks.length },
-              ].map(st => (
-                <button key={st.id} onClick={() => { setRiskSubTab(st.id as any); setSelectedRisks([]) }}
+              ] as const).map(st => (
+                <button key={st.id} onClick={() => { setRiskSubTab(st.id); setSelectedRisks([]) }}
                   style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.82rem', fontWeight: 600, transition: 'all 0.15s',
                     background: riskSubTab === st.id ? 'white' : 'transparent',
                     color: riskSubTab === st.id ? '#e6820a' : 'var(--text3)',
@@ -1202,7 +1209,7 @@ export default function SafetyPage() {
                               <input type="checkbox" checked={isSelected} onChange={e => setSelectedRisks(s => e.target.checked ? [...s, r.id] : s.filter(x => x !== r.id))} />
                             </td>
                             <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: '0.78rem', color: '#e6820a', fontWeight: 700 }}>{r.risk_code}</td>
-                            <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#1a56db' }}>{(r as any).project?.name || '—'}</td>
+                            <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#1a56db' }}>{r.project?.name || '—'}</td>
                             <td style={{ padding: '10px 12px', fontWeight: 600, maxWidth: '180px' }}>
                               <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</div>
                             </td>
@@ -1352,7 +1359,7 @@ export default function SafetyPage() {
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '14px' }}>
-              {certs.map((c: any) => {
+              {certs.map(c => {
                 const today   = new Date()
                 const expiry  = new Date(c.expiry_date)
                 const daysLeft = Math.round((expiry.getTime() - today.getTime()) / 86400000)
@@ -1380,7 +1387,7 @@ export default function SafetyPage() {
       )}
 
       {/* ══ تاب: إدارة مهندسي الاعتماد — محمي بصلاحية qhse_manage_approvers ══ */}
-      {tab === 'approvers' && canManageApprovers && (
+      {tab === 'approvers' && canManageApprovers && tenant && (
         <ApproversPanel tenant={tenant} employees={employees} approvers={approvers} onChanged={loadAll} />
       )}
 
@@ -1391,7 +1398,7 @@ export default function SafetyPage() {
           <div className="modal-box" style={{ maxWidth: '680px', maxHeight: '90vh' }} onMouseDown={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {(detailVisit as any).entry_type === 'ملاحظة' ? '⚠️ ملاحظة سلامة' : '📋 زيارة تفتيشية'}
+                {detailVisit.entry_type === 'ملاحظة' ? '⚠️ ملاحظة سلامة' : '📋 زيارة تفتيشية'}
                 <span style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--text3)' }}>{fmt(detailVisit.date)}</span>
               </h3>
               <button onClick={() => setDetailVisit(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X style={{ width: '18px', height: '18px' }} /></button>
@@ -1416,10 +1423,10 @@ export default function SafetyPage() {
               </div>
 
               {/* الإحداثيات */}
-              {(detailVisit as any).latitude && (
+              {detailVisit.latitude && (
                 <div style={{ padding: '8px 12px', background: '#ecfdf5', borderRadius: '8px', fontSize: '0.78rem', color: '#0ea77b', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  📍 الموقع الجغرافي: {Number((detailVisit as any).latitude).toFixed(5)}, {Number((detailVisit as any).longitude).toFixed(5)}
-                  <a href={`https://maps.google.com/?q=${(detailVisit as any).latitude},${(detailVisit as any).longitude}`} target="_blank"
+                  📍 الموقع الجغرافي: {Number(detailVisit.latitude).toFixed(5)}, {Number(detailVisit.longitude).toFixed(5)}
+                  <a href={`https://maps.google.com/?q=${detailVisit.latitude},${detailVisit.longitude}`} target="_blank"
                     style={{ color: '#1a56db', fontSize: '0.72rem', marginRight: 'auto' }}>فتح في الخريطة ↗</a>
                 </div>
               )}
@@ -1427,17 +1434,17 @@ export default function SafetyPage() {
               {/* الخطورة والحالة */}
               {detailVisit.specs === 'غير مطابق' && (
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  {(detailVisit as any).severity && (() => {
-                    const s = SEVERITY_STYLE[(detailVisit as any).severity] || SEVERITY_STYLE['متوسط']
-                    return <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: s.bg, color: s.color }}>خطورة: {(detailVisit as any).severity}</span>
+                  {detailVisit.severity && (() => {
+                    const s = SEVERITY_STYLE[detailVisit.severity] || SEVERITY_STYLE['متوسط']
+                    return <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: s.bg, color: s.color }}>خطورة: {detailVisit.severity}</span>
                   })()}
                   {(() => {
-                    const lc = (detailVisit as any).lifecycle || 'رصد'
+                    const lc = detailVisit.lifecycle || 'رصد'
                     const ls = LIFECYCLE_STYLE[lc] || LIFECYCLE_STYLE['رصد']
                     return <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: ls.bg, color: ls.color }}>{ls.icon} {lc}</span>
                   })()}
-                  {(detailVisit as any).responsible_name && (
-                    <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: '#f5f3ff', color: '#7c3aed' }}>👤 {(detailVisit as any).responsible_name}</span>
+                  {detailVisit.responsible_name && (
+                    <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: '#f5f3ff', color: '#7c3aed' }}>👤 {detailVisit.responsible_name}</span>
                   )}
                 </div>
               )}
@@ -1445,24 +1452,24 @@ export default function SafetyPage() {
               {/* وصف الملاحظة */}
               {detailVisit.corrective && (
                 <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '12px 14px' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#c81e1e', fontWeight: 700, marginBottom: '5px' }}>⚠️ {(detailVisit as any).entry_type === 'ملاحظة' ? 'وصف الملاحظة' : 'البنود غير المطابقة'}</div>
+                  <div style={{ fontSize: '0.72rem', color: '#c81e1e', fontWeight: 700, marginBottom: '5px' }}>⚠️ {detailVisit.entry_type === 'ملاحظة' ? 'وصف الملاحظة' : 'البنود غير المطابقة'}</div>
                   <div style={{ fontSize: '0.85rem', color: '#c81e1e', whiteSpace: 'pre-line' }}>{detailVisit.corrective}</div>
                 </div>
               )}
 
               {/* checklist الزيارة التفتيشية */}
-              {(detailVisit as any).entry_type !== 'ملاحظة' && (detailVisit as any).checklist?.length > 0 && (
+              {detailVisit.entry_type !== 'ملاحظة' && !!detailVisit.checklist?.length && (
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: '10px' }}>
-                    قائمة الفحص ({(detailVisit as any).checklist.filter((c: any) => c.result === 'نعم').length} مطابق /
-                    {' '}{(detailVisit as any).checklist.filter((c: any) => c.result === 'لا').length} غير مطابق)
+                    قائمة الفحص ({detailVisit.checklist.filter((c) => c.result === 'نعم').length} مطابق /
+                    {' '}{detailVisit.checklist.filter((c) => c.result === 'لا').length} غير مطابق)
                   </div>
                   <div style={{ border: '1px solid var(--border)', borderRadius: '8px', overflow: 'hidden' }}>
-                    {(detailVisit as any).checklist.map((c: any, i: number) => (
+                    {detailVisit.checklist.map((c, i: number) => (
                       <div key={i} style={{
                         display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: '8px',
                         padding: '8px 12px', alignItems: 'center',
-                        borderBottom: i < (detailVisit as any).checklist.length - 1 ? '1px solid #f1f5f9' : 'none',
+                        borderBottom: i < (detailVisit.checklist?.length ?? 0) - 1 ? '1px solid #f1f5f9' : 'none',
                         background: c.result === 'نعم' ? '#f0fdf4' : c.result === 'لا' ? '#fef2f2' : 'white',
                       }}>
                         <div style={{ fontSize: '0.72rem', color: '#6b7280', textAlign: 'center', fontWeight: 700 }}>{c.no}</div>
@@ -1479,13 +1486,13 @@ export default function SafetyPage() {
               )}
 
               {/* الصور */}
-              {detailVisit.attachments?.length > 0 && (
+              {!!detailVisit.attachments?.length && (
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px' }}>📷 الصور والمرفقات ({detailVisit.attachments.length})</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                    {detailVisit.attachments.map((a: any, i: number) => (
+                    {detailVisit.attachments.map((a, i) => (
                       <a key={i} href={a.data} target="_blank" style={{ borderRadius: '8px', overflow: 'hidden', aspectRatio: '1', display: 'block' }}>
-                        <NextImage unoptimized width={96} height={96} src={a.data} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <NextImage unoptimized width={96} height={96} src={a.data || a.url || ''} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       </a>
                     ))}
                   </div>
@@ -1493,10 +1500,10 @@ export default function SafetyPage() {
               )}
 
               {/* الملاحظات العامة */}
-              {(detailVisit as any).general_notes && (
+              {detailVisit.general_notes && (
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: '6px' }}>ملاحظات عامة</div>
-                  <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '10px 12px', fontSize: '0.85rem' }}>{(detailVisit as any).general_notes}</div>
+                  <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '10px 12px', fontSize: '0.85rem' }}>{detailVisit.general_notes}</div>
                 </div>
               )}
 
@@ -1512,7 +1519,7 @@ export default function SafetyPage() {
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      {corrections[detailVisit.id].map((c: any) => (
+                      {corrections[detailVisit.id].map((c) => (
                         <div key={c.id} style={{
                           border: `1px solid ${c.review_status === 'معتمد' ? '#bbf7d0' : c.review_status === 'مرفوض' ? '#fecaca' : '#fde68a'}`,
                           borderRadius: '8px', overflow: 'hidden',
@@ -1531,9 +1538,9 @@ export default function SafetyPage() {
                           </div>
                           <div style={{ padding: '10px 12px', fontSize: '0.82rem' }}>
                             <div>{c.correction_notes}</div>
-                            {c.correction_files?.length > 0 && (
+                            {!!c.correction_files?.length && (
                               <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
-                                {c.correction_files.map((f: any, i: number) => (
+                                {c.correction_files.map((f, i) => (
                                   <a key={i} href={f.data} target="_blank" style={{ width: '50px', height: '50px', borderRadius: '6px', overflow: 'hidden', display: 'block' }}>
                                     <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                   </a>
@@ -1558,7 +1565,7 @@ export default function SafetyPage() {
 
                   {/* أزرار الإجراء — نفس منطق RBAC في الجدول */}
                   {(() => {
-                    const lc = (detailVisit as any).lifecycle || 'رصد'
+                    const lc = detailVisit.lifecycle || 'رصد'
                     const attempts = corrections[detailVisit.id] || []
                     const lastAttempt = attempts[attempts.length - 1]
                     const awaitingReview = lc === 'تصحيح' && lastAttempt?.review_status === 'بانتظار المراجعة'
@@ -1630,32 +1637,32 @@ export default function SafetyPage() {
                     @media print { body { padding: 12px; } button { display: none; } }
                   </style>
                 </head><body>
-                  <h1>${(v as any).entry_type === 'ملاحظة' ? '⚠️ ملاحظة سلامة' : '📋 زيارة تفتيشية — سلامة'}</h1>
+                  <h1>${v.entry_type === 'ملاحظة' ? '⚠️ ملاحظة سلامة' : '📋 زيارة تفتيشية — سلامة'}</h1>
                   <div class="sub">${v.date} — ${v.location || ''}</div>
                   <div class="grid">
                     <div class="card"><div class="lbl">المهندس</div><div class="val">${v.engineer}</div></div>
                     <div class="card"><div class="lbl">الموقع</div><div class="val">${v.location || '—'}</div></div>
                     <div class="card"><div class="lbl">التاريخ</div><div class="val">${v.date}</div></div>
-                    ${(v as any).supervisor_name ? `<div class="card"><div class="lbl">مشرف الموقع</div><div class="val">${(v as any).supervisor_name}</div></div>` : ''}
+                    ${v.supervisor_name ? `<div class="card"><div class="lbl">مشرف الموقع</div><div class="val">${v.supervisor_name}</div></div>` : ''}
                     <div class="card"><div class="lbl">النتيجة</div><div class="val">${v.specs === 'مطابق' ? '✅ مطابق' : '❌ غير مطابق'}</div></div>
-                    ${(v as any).severity ? `<div class="card"><div class="lbl">الخطورة</div><div class="val">${(v as any).severity}</div></div>` : ''}
-                    ${(v as any).lifecycle ? `<div class="card"><div class="lbl">الحالة</div><div class="val">${(v as any).lifecycle}</div></div>` : ''}
-                    ${(v as any).responsible_name ? `<div class="card"><div class="lbl">المسؤول عن التصحيح</div><div class="val">${(v as any).responsible_name}</div></div>` : ''}
+                    ${v.severity ? `<div class="card"><div class="lbl">الخطورة</div><div class="val">${v.severity}</div></div>` : ''}
+                    ${v.lifecycle ? `<div class="card"><div class="lbl">الحالة</div><div class="val">${v.lifecycle}</div></div>` : ''}
+                    ${v.responsible_name ? `<div class="card"><div class="lbl">المسؤول عن التصحيح</div><div class="val">${v.responsible_name}</div></div>` : ''}
                   </div>
                   ${v.corrective ? `<div class="section"><h3>⚠️ البنود غير المطابقة / الملاحظة</h3><p style="background:#fef2f2;padding:10px;border-radius:6px;color:#b91c1c;font-size:12px">${v.corrective}</p></div>` : ''}
-                  ${(v as any).checklist?.length > 0 ? `
-                    <div class="section"><h3>قائمة الفحص (${(v as any).checklist.filter((c:any)=>c.result==='نعم').length} مطابق / ${(v as any).checklist.filter((c:any)=>c.result==='لا').length} غير مطابق)</h3>
-                    ${(v as any).checklist.map((c:any)=>`
+                  ${v.checklist?.length ? `
+                    <div class="section"><h3>قائمة الفحص (${v.checklist.filter((c)=>c.result==='نعم').length} مطابق / ${v.checklist.filter((c)=>c.result==='لا').length} غير مطابق)</h3>
+                    ${v.checklist.map((c)=>`
                       <div class="checklist-row ${c.result==='نعم'?'green-bg':c.result==='لا'?'red-bg':''}">
                         <span style="text-align:center;color:#9ca3af;font-weight:700">${c.no}</span>
                         <span>${c.item}</span>
                         <span class="badge ${c.result==='نعم'?'badge-green':c.result==='لا'?'badge-red':''}">${c.result==='نعم'?'✅ مطابق':c.result==='لا'?'❌ غير مطابق':'—'}</span>
                       </div>`).join('')}
                     </div>` : ''}
-                  ${(v as any).general_notes ? `<div class="section"><h3>ملاحظات عامة</h3><p style="background:#f8fafc;padding:10px;border-radius:6px;font-size:12px">${(v as any).general_notes}</p></div>` : ''}
+                  ${v.general_notes ? `<div class="section"><h3>ملاحظات عامة</h3><p style="background:#f8fafc;padding:10px;border-radius:6px;font-size:12px">${v.general_notes}</p></div>` : ''}
                   ${corrs.length > 0 ? `
                     <div class="section"><h3>📜 سجل محاولات التصحيح (${corrs.length})</h3>
-                    ${corrs.map((c:any)=>`
+                    ${corrs.map((c)=>`
                       <div class="correction">
                         <div class="corr-header" style="background:${c.review_status==='معتمد'?'#ecfdf5':c.review_status==='مرفوض'?'#fef2f2':'#fffbeb'};color:${c.review_status==='معتمد'?'#065f46':c.review_status==='مرفوض'?'#b91c1c':'#92400e'}">
                           محاولة ${c.attempt_no} — ${c.corrected_by_name} — ${c.review_status==='معتمد'?'✅ معتمد':c.review_status==='مرفوض'?'❌ مرفوض':'⏳ بانتظار المراجعة'}
@@ -1667,9 +1674,9 @@ export default function SafetyPage() {
                         </div>
                       </div>`).join('')}
                     </div>` : ''}
-                  ${v.attachments?.length > 0 ? `
+                  ${v.attachments?.length ? `
                     <div class="section"><h3>📷 الصور والمرفقات (${v.attachments.length})</h3>
-                    <div class="image-grid">${v.attachments.map((a:any)=>`<img src="${a.data}" alt=""/>`).join('')}</div></div>` : ''}
+                    <div class="image-grid">${v.attachments.map(a=>`<img src="${a.data}" alt=""/>`).join('')}</div></div>` : ''}
                   <div class="footer">
                     <span>وثيق — نظام إدارة مقاولي الكهرباء</span>
                     <span>طُبع في: ${new Date().toLocaleString('ar-SA')}</span>
@@ -1698,7 +1705,7 @@ export default function SafetyPage() {
           onClose={() => setShowModal(null)} onSave={() => { setShowModal(null); loadAll() }} />
       )}
       {showModal === 'risk' && (
-        <RiskModal projects={projects} employees={employees} tenantId={tenant!.id}
+        <RiskModal employees={employees} tenantId={tenant!.id}
           onClose={() => setShowModal(null)} onSave={() => { setShowModal(null); loadAll() }} />
       )}
       {showModal === 'swp' && (
@@ -1747,7 +1754,7 @@ export default function SafetyPage() {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '10px' }}>📋 خطوات الإجراء</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {detailSWP.steps.map((s: any) => (
+                    {detailSWP.steps.map(s => (
                       <div key={s.step} style={{ display: 'flex', gap: '10px', padding: '8px 12px', background: '#f8fafc', borderRadius: '8px', alignItems: 'flex-start' }}>
                         <span style={{ width: '24px', height: '24px', borderRadius: '50%', background: '#1a56db', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: 700, flexShrink: 0 }}>{s.step}</span>
                         <span style={{ fontSize: '0.85rem', lineHeight: 1.5 }}>{s.text}</span>
@@ -1911,7 +1918,7 @@ export default function SafetyPage() {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '8px' }}>👥 المشاركون ({detailTraining.attendees.length})</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {detailTraining.attendees.map((a: any, i: number) => (
+                    {detailTraining.attendees.map((a, i) => (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#f8fafc', borderRadius: '6px', fontSize: '0.82rem' }}>
                         <span>{a.name}</span>
                         <span style={{ color: a.attended ? '#0ea77b' : '#c81e1e', fontWeight: 700 }}>{a.attended ? '✓ حضر' : '✗ غاب'}</span>
@@ -1964,7 +1971,7 @@ export default function SafetyPage() {
 // مكوّن: إدارة مهندسي الاعتماد (سلامة) — يضيفها مدير المشروع
 // ════════════════════════════════════════
 function ApproversPanel({ tenant, employees, approvers, onChanged }: {
-  tenant: any; employees: Employee[]
+  tenant: Pick<Tenant, 'id'>; employees: Employee[]
   approvers: { employee_id: number; employee_name: string }[]
   onChanged: () => void
 }) {
@@ -2043,7 +2050,7 @@ function ApproversPanel({ tenant, employees, approvers, onChanged }: {
 // مودال: إسناد المسؤول عن التصحيح (RBAC: مهندس السلامة/نائبه فقط)
 // ════════════════════════════════════════
 function AssignmentModal({ visit, employees, onClose, onSubmit }: {
-  visit: any; employees: Employee[]
+  visit: Visit; employees: Employee[]
   onClose: () => void
   onSubmit: (responsibleId: number, responsibleName: string) => void
 }) {
@@ -2095,7 +2102,7 @@ function AssignmentModal({ visit, employees, onClose, onSubmit }: {
 // مودال: تسجيل محاولة تصحيح (RBAC: المسؤول المُسنَد فقط)
 // ════════════════════════════════════════
 function CorrectionModal({ visit, attemptNo, onClose, onSubmit }: {
-  visit: any; attemptNo: number
+  visit: Visit; attemptNo: number
   onClose: () => void
   onSubmit: (notes: string, files: { name: string; data: string }[]) => void
 }) {
@@ -2176,7 +2183,7 @@ function CorrectionModal({ visit, attemptNo, onClose, onSubmit }: {
 // مودال: مراجعة التصحيح — اعتماد أو رفض (RBAC: مهندس السلامة ونائبه فقط)
 // ════════════════════════════════════════
 function ReviewModal({ visit, lastAttempt, onClose, onDecide }: {
-  visit: any; lastAttempt: any
+  visit: Visit; lastAttempt: VisitCorrection | undefined
   onClose: () => void
   onDecide: (decision: 'معتمد' | 'مرفوض', text: string) => void
 }) {
@@ -2213,9 +2220,9 @@ function ReviewModal({ visit, lastAttempt, onClose, onDecide }: {
                 ✅ التصحيح المُقدَّم (محاولة {lastAttempt.attempt_no}) — {lastAttempt.corrected_by_name}
               </div>
               <div style={{ fontSize: '0.85rem' }}>{lastAttempt.correction_notes}</div>
-              {lastAttempt.correction_files?.length > 0 && (
+              {!!lastAttempt.correction_files?.length && (
                 <div style={{ display: 'flex', gap: '6px', marginTop: '10px', flexWrap: 'wrap' }}>
-                  {lastAttempt.correction_files.map((f: any, i: number) => (
+                  {lastAttempt.correction_files.map((f, i) => (
                     <a key={i} href={f.data} target="_blank" style={{ width: '64px', height: '64px', borderRadius: '8px', overflow: 'hidden', display: 'block' }}>
                       <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </a>
