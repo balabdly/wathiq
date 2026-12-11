@@ -383,7 +383,7 @@ export default function PrintSettingsPage() {
           {/* 5. قالب مخصص لكل نوع مستند */}
           <div className="card" style={{ padding: '20px' }}>
             <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '6px', color: '#1a1a2e' }}>📄 قالب مخصص لكل مستند</div>
-            <p style={{ fontSize: '0.78rem', color: '#9ca3af', marginBottom: '14px' }}>اترك "افتراضي" لاستخدام القالب المختار أعلاه</p>
+            <p style={{ fontSize: '0.78rem', color: '#9ca3af', marginBottom: '14px' }}>اترك &quot;افتراضي&quot; لاستخدام القالب المختار أعلاه</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {DOC_TYPES.map(doc => (
                 <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', background: '#f8f9fa', borderRadius: '8px' }}>

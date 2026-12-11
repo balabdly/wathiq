@@ -34,6 +34,7 @@ export type CreateJournalParams = {
   referenceId?:  number
   lines:         JournalLine[]
   source?:       'آلي' | 'يدوي'
+  approveVendorInvoiceId?: number
 }
 
 export type JournalResult = {
@@ -223,22 +224,23 @@ export async function createJournalEntry(
     return null
   }
 
-  const { data: entryId, error: entryError } = await supabase.rpc('wathiq_post_journal_entry', {
-    p_tenant: tenantId,
-    p_number: entryNumber,
-    p_date: date,
-    p_description: description,
-    p_reference_type: referenceType,
-    p_reference_id: referenceId ?? null,
-    p_source: source,
-    p_lines: validLines.map(line => ({
-      account_id: codeMap.get(line.accountCode)!,
-      debit: line.debit,
-      credit: line.credit,
-      description: line.description || null,
-      cost_center_id: line.costCenterId ?? null,
-    })),
-  })
+  const postingLines = validLines.map(line => ({
+    account_id: codeMap.get(line.accountCode)!,
+    debit: line.debit,
+    credit: line.credit,
+    description: line.description || null,
+    cost_center_id: line.costCenterId ?? null,
+  }))
+  const { data: entryId, error: entryError } = params.approveVendorInvoiceId
+    ? await supabase.rpc('wathiq_approve_vendor_invoice', {
+      p_tenant: tenantId, p_invoice_id: params.approveVendorInvoiceId,
+      p_number: entryNumber, p_lines: postingLines,
+    })
+    : await supabase.rpc('wathiq_post_journal_entry', {
+      p_tenant: tenantId, p_number: entryNumber, p_date: date, p_description: description,
+      p_reference_type: referenceType, p_reference_id: referenceId ?? null,
+      p_source: source, p_lines: postingLines,
+    })
   if (entryError || !entryId) {
     console.error('[journal] خطأ في ترحيل القيد:', entryError?.message)
     return null
@@ -651,7 +653,6 @@ export async function journalDepreciation(params: {
     journalLines.push({ accountCode: l.expenseCode, debit: l.amount, credit: 0, description: l.description, costCenterId: cc })
     journalLines.push({ accountCode: l.accumCode,   debit: 0, credit: l.amount, description: `مجمع — ${l.description}` })
   }
-  const total = params.lines.reduce((s, l) => s + l.amount, 0)
   return createJournalEntry({
     tenantId:      params.tenantId,
     date:          params.date,

@@ -349,7 +349,7 @@ export default function ReportsInventoryPage() {
           {results.length === 0 && !loading && (
             <div style={{ padding: '40px', textAlign: 'center', color: '#9ca3af' }}>
               <div style={{ fontSize: '2rem', marginBottom: '8px' }}>📦</div>
-              اضغط "عرض التقرير" لتحميل البيانات
+              اضغط &quot;عرض التقرير&quot; لتحميل البيانات
             </div>
           )}
         </div>

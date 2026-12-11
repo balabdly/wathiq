@@ -675,7 +675,7 @@ export default function ProjectEstimateEditor({
     if (!file) return
     try {
       const rows = await parseMaterialsSpreadsheet(file)
-      let imported = rows.filter(r => r.description.trim()).map(r => ({
+      const imported = rows.filter(r => r.description.trim()).map(r => ({
         ...emptyLine('MATERIAL'),
         description: r.description,
         unit: r.unit || 'قطعة',

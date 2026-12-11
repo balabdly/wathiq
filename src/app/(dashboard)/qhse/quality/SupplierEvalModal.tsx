@@ -162,7 +162,7 @@ export default function SupplierEvalModal({ suppliers, projects, editItem, onClo
 
           {form.corrective_needed && (
             <div style={{ padding: '8px 12px', background: '#fffbeb', borderRadius: 8, fontSize: '0.76rem', color: '#92400e' }}>
-              ⚠️ بعد الحفظ، اذهب لتاب "إجراءات التحسين المستمر" وأنشئ CAPA مرتبطة بهذا المورد
+              ⚠️ بعد الحفظ، اذهب لتاب &quot;إجراءات التحسين المستمر&quot; وأنشئ CAPA مرتبطة بهذا المورد
             </div>
           )}
         </div>

@@ -206,7 +206,7 @@ function AttachmentsTab({ project, tenant }: { project: Project; tenant: any }) 
             {/* الملفات */}
             {catAttachments.length === 0 ? (
               <div style={{ padding: '16px', textAlign: 'center', color: '#9ca3af', fontSize: '0.8rem' }}>
-                لا توجد ملفات — اضغط "رفع" لإضافة مستند
+                لا توجد ملفات — اضغط &quot;رفع&quot; لإضافة مستند
               </div>
             ) : (
               catAttachments.map(a => (

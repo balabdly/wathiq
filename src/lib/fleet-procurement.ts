@@ -66,7 +66,7 @@ export async function createDraftPOFromWorkOrder(params: {
   createdBy?: string | null
 }): Promise<{ poId: number; poNumber: string } | null> {
   const today = new Date().toISOString().split('T')[0]
-  let poNumber = (await nextDocNumber(params.tenantId, 'PO', 'PO')) ||
+  const poNumber = (await nextDocNumber(params.tenantId, 'PO', 'PO')) ||
     `PO-${new Date().getFullYear()}-0001`
 
   const amount = params.estimatedAmount ?? 0

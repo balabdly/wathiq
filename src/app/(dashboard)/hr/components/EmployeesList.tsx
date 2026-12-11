@@ -141,7 +141,7 @@ export default function EmployeesList({
       {listMode === 'idle' ? (
         <div style={{ background: 'white', borderRadius: '14px', padding: '48px', textAlign: 'center', border: '1px solid var(--border)' }}>
           <Users style={{ width: '44px', height: '44px', color: 'var(--border)', margin: '0 auto 12px' }} />
-          <p style={{ color: 'var(--text3)', marginBottom: '16px' }}>ابحث عن موظف أو اضغط "عرض الكل"</p>
+          <p style={{ color: 'var(--text3)', marginBottom: '16px' }}>ابحث عن موظف أو اضغط &quot;عرض الكل&quot;</p>
           <button onClick={() => loadAll(1)} className="btn btn-primary btn-sm">
             عرض جميع الموظفين
           </button>

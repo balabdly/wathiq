@@ -584,7 +584,7 @@ export default function EmployeesSettingsPage() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ padding: '10px 14px', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '0.82rem', color: '#1a56db' }}>
-              💡 هؤلاء الموظفون مضافون في الموارد البشرية — اضغط "تنشيط" لمنحهم صلاحية الدخول للنظام
+              💡 هؤلاء الموظفون مضافون في الموارد البشرية — اضغط &quot;تنشيط&quot; لمنحهم صلاحية الدخول للنظام
             </div>
             {filteredHr.map(h => (
               <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 16px', borderRadius: '12px', background: 'white', border: '1px solid #e5e7eb' }}>

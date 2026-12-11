@@ -1830,7 +1830,7 @@ export default function ReportsFinancePage() {
           {results.length === 0 && !loading && (
             <div style={{ padding: '50px', textAlign: 'center', color: '#9ca3af' }}>
               <div style={{ fontSize: '2.5rem', marginBottom: '8px' }}>💰</div>
-              <div style={{ fontWeight: 600 }}>اضغط "عرض التقرير" لتحميل البيانات</div>
+              <div style={{ fontWeight: 600 }}>اضغط &quot;عرض التقرير&quot; لتحميل البيانات</div>
             </div>
           )}
         </div>

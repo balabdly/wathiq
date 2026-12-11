@@ -725,7 +725,7 @@ export default function ReportsHRPage() {
           {results.length === 0 && !loading && (
             <div style={{ padding: '50px', textAlign: 'center', color: 'var(--text3)' }}>
               <div style={{ fontSize: '2.5rem', marginBottom: '8px' }}>{report.icon}</div>
-              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>اضغط "عرض التقرير" لتحميل البيانات</div>
+              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>اضغط &quot;عرض التقرير&quot; لتحميل البيانات</div>
             </div>
           )}
 

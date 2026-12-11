@@ -28,7 +28,7 @@ export type PurchaseOrder = {
 export type VendorInvoice = {
   id: number; invoice_number: string; invoice_date: string; due_date?: string
   vendor_id?: number; vendor_name: string; vendor_vat?: string
-  po_id?: number; project_id?: number; delivery_to: string; warehouse_id?: number
+  po_id?: number; project_id?: number; delivery_to: string; warehouse_id?: number; asset_type?: string
   subtotal: number; vat_amount: number; total_amount: number; vat_rate: number
   status: string; notes?: string; created_by?: string
   vendor?: Vendor; project?: { name: string }

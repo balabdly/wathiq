@@ -216,7 +216,7 @@ export default function CustomerFeedbackModal({ projects, employees, editItem, o
           </div>
 
           <div style={{ padding: '8px 12px', background: '#eff6ff', borderRadius: 8, fontSize: '0.76rem', color: '#1a56db' }}>
-            💡 إذا أفضت هذه الشكوى لإجراء تحسين، يمكنك إنشاء CAPA مرتبطة من تاب "إجراءات التحسين المستمر"
+            💡 إذا أفضت هذه الشكوى لإجراء تحسين، يمكنك إنشاء CAPA مرتبطة من تاب &quot;إجراءات التحسين المستمر&quot;
           </div>
         </div>
         <div className="modal-footer">
