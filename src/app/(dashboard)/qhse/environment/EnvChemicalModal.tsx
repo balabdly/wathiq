@@ -5,7 +5,9 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvChemical } from './types'
+
+type Props = { editItem?: EnvChemical | null; onClose: () => void; onSave: () => void }
 
 export default function EnvChemicalModal({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
@@ -15,7 +17,7 @@ export default function EnvChemicalModal({ editItem, onClose, onSave }: Props) {
     chemical_formula:  editItem?.chemical_formula  || '',
     ghs_class:         editItem?.ghs_class         || '',
     ghs_hazard:        editItem?.ghs_hazard        || '',
-    quantity:          editItem?.quantity          || '',
+    quantity:          String(editItem?.quantity || ''),
     unit:              editItem?.unit              || 'لتر',
     storage_location:  editItem?.storage_location  || '',
     supplier:          editItem?.supplier          || '',

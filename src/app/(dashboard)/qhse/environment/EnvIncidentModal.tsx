@@ -5,7 +5,9 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvIncident } from './types'
+
+type Props = { editItem?: EnvIncident | null; onClose: () => void; onSave: () => void }
 
 export default function EnvIncidentModal({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
@@ -21,7 +23,7 @@ export default function EnvIncidentModal({ editItem, onClose, onSave }: Props) {
     immediate_action:     editItem?.immediate_action     || '',
     root_cause:           editItem?.root_cause           || '',
     reported_by:          editItem?.reported_by          || '',
-    penalty_amount:       editItem?.penalty_amount       || 0,
+    penalty_amount:       String(editItem?.penalty_amount || 0),
     status:               editItem?.status               || 'مفتوح',
     notes:                editItem?.notes                || '',
   })

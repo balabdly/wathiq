@@ -5,7 +5,9 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvCert } from './types'
+
+type Props = { editItem?: EnvCert | null; onClose: () => void; onSave: () => void }
 
 export default function EnvCertModal2({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
@@ -18,7 +20,7 @@ export default function EnvCertModal2({ editItem, onClose, onSave }: Props) {
     issuer:       editItem?.issuer       || '',
     issue_date:   editItem?.issue_date   || '',
     expiry_date:  editItem?.expiry_date  || '',
-    notify_days:  editItem?.notify_days  || 60,
+    notify_days:  String(editItem?.notify_days || 60),
     standard_ref: editItem?.standard_ref || '',
     notes:        editItem?.notes        || '',
   })

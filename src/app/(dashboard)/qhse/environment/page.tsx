@@ -12,8 +12,10 @@ import EnvCertModal2       from './EnvCertModal2'
 import EnvTrainingModal    from './EnvTrainingModal'
 import EnvInspectionModal  from './EnvInspectionModal'
 
-const fmtDate = (d: string) => d ? new Date(d).toLocaleDateString('ar-SA') : '—'
-const daysLeft = (d: string) => d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400000) : null
+import type { EnvCert, EnvChemical, EnvEmission, EnvEmployee, EnvIncident, EnvInspection, EnvSection, EnvSelection, EnvTraining, EnvWaste, EnvWater } from './types'
+
+const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('ar-SA') : '—'
+const daysLeft = (d: string | null) => d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400000) : null
 
 function Badge({ children, type = 'gray' }: { children: React.ReactNode; type?: 'red'|'green'|'warn'|'info'|'purple'|'gray' }) {
   const styles = {
@@ -31,10 +33,10 @@ function Badge({ children, type = 'gray' }: { children: React.ReactNode; type?: 
 // ════════════════════════════════════════
 // مودال التفاصيل الموحّد
 // ════════════════════════════════════════
-const fmtD = (d: string) => d ? new Date(d).toLocaleDateString('ar-SA') : '—'
-const dL = (d: string) => d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400000) : null
+const fmtD = (d: string | null) => d ? new Date(d).toLocaleDateString('ar-SA') : '—'
+const dL = (d: string | null) => d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400000) : null
 
-function DetailRow({ label, value, color }: { label: string; value: any; color?: string }) {
+function DetailRow({ label, value, color }: { label: string; value: React.ReactNode; color?: string }) {
   if (!value && value !== 0) return null
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--bg2)' }}>
@@ -44,23 +46,24 @@ function DetailRow({ label, value, color }: { label: string; value: any; color?:
   )
 }
 
-function EnvDetailModal({ type, item, onClose, onEdit }: {
-  type: string; item: any; onClose: () => void; onEdit: () => void
+function EnvDetailModal({ selection, onClose, onEdit }: {
+  selection: EnvSelection; onClose: () => void; onEdit: () => void
 }) {
-  const titles: Record<string, string> = {
-    incident:   '⚠️ تفاصيل الحادثة البيئية',
+  const [type, item] = selection
+  const titles: Record<EnvSection, string> = {
+    incidents:   '⚠️ تفاصيل الحادثة البيئية',
     waste:      '♻️ تفاصيل سجل النفايات',
-    chemical:   '⚗️ تفاصيل المادة الكيميائية',
-    emission:   '☁️ تفاصيل سجل الانبعاث',
+    chemicals:   '⚗️ تفاصيل المادة الكيميائية',
+    emissions:   '☁️ تفاصيل سجل الانبعاث',
     water:      '💧 تفاصيل استهلاك المياه',
-    cert:       '🏅 تفاصيل الشهادة / الترخيص',
+    certs:       '🏅 تفاصيل الشهادة / الترخيص',
     training:   '📚 تفاصيل التدريب البيئي',
-    inspection: '🔍 تفاصيل الزيارة التفتيشية',
+    inspections: '🔍 تفاصيل الزيارة التفتيشية',
   }
 
   const renderContent = () => {
     switch (type) {
-      case 'incident':
+      case 'incidents':
         return (
           <>
             <DetailRow label="نوع الحادثة"       value={item.type} />
@@ -74,7 +77,7 @@ function EnvDetailModal({ type, item, onClose, onEdit }: {
             <DetailRow label="الإجراء الفوري"    value={item.immediate_action} />
             <DetailRow label="السبب الجذري"      value={item.root_cause} />
             <DetailRow label="المُبلِّغ"          value={item.reported_by} />
-            <DetailRow label="الغرامة"           value={item.penalty_amount > 0 ? `${Number(item.penalty_amount).toLocaleString()} ريال` : null} color="#b91c1c" />
+            <DetailRow label="الغرامة"           value={(item.penalty_amount ?? 0) > 0 ? `${Number(item.penalty_amount).toLocaleString()} ريال` : null} color="#b91c1c" />
             <DetailRow label="الحالة"            value={item.status}
               color={item.status === 'مغلق' ? '#065f46' : item.status === 'قيد المعالجة' ? '#1d4ed8' : '#b91c1c'} />
           </>
@@ -94,11 +97,11 @@ function EnvDetailModal({ type, item, onClose, onEdit }: {
               const d = dL(item.license_expiry)
               return d !== null && d < 0 ? `❌ انتهى منذ ${Math.abs(d)} يوم` : d !== null && d <= 30 ? `⚠️ ${d} يوم` : fmtD(item.license_expiry)
             })() : null} />
-            <DetailRow label="التكلفة"           value={item.cost > 0 ? `${Number(item.cost).toLocaleString()} ريال` : null} />
+            <DetailRow label="التكلفة"           value={(item.cost ?? 0) > 0 ? `${Number(item.cost).toLocaleString()} ريال` : null} />
             <DetailRow label="ملاحظات"           value={item.notes} />
           </>
         )
-      case 'chemical':
+      case 'chemicals':
         return (
           <>
             <DetailRow label="اسم المادة"        value={item.name} />
@@ -120,7 +123,7 @@ function EnvDetailModal({ type, item, onClose, onEdit }: {
               color={item.status === 'آمن' ? '#065f46' : item.status === 'يتطلب مراجعة' ? '#92400e' : '#b91c1c'} />
           </>
         )
-      case 'emission':
+      case 'emissions':
         return (
           <>
             <DetailRow label="مصدر الانبعاث"    value={item.source} />
@@ -145,14 +148,14 @@ function EnvDetailModal({ type, item, onClose, onEdit }: {
             <DetailRow label="الشهر / السنة"    value={`${item.month || ''} ${item.year}`} />
             <DetailRow label="الاستهلاك الكلي"  value={`${Number(item.consumption_m3).toFixed(1)} م³`} />
             <DetailRow label="الهدف"            value={item.target_m3 ? `${Number(item.target_m3).toFixed(1)} م³` : null} />
-            <DetailRow label="المُعاد تدويرها"  value={item.recycled_m3 > 0 ? `${Number(item.recycled_m3).toFixed(1)} م³` : null} color="#065f46" />
-            <DetailRow label="المُعالَجة"        value={item.treated_m3 > 0 ? `${Number(item.treated_m3).toFixed(1)} م³` : null} color="#1d4ed8" />
-            <DetailRow label="نسبة الإعادة"     value={item.consumption_m3 > 0 && item.recycled_m3 > 0 ? `${(Number(item.recycled_m3) / Number(item.consumption_m3) * 100).toFixed(0)}%` : null} />
-            <DetailRow label="التكلفة"          value={item.cost > 0 ? `${Number(item.cost).toLocaleString()} ريال` : null} />
+            <DetailRow label="المُعاد تدويرها"  value={(item.recycled_m3 ?? 0) > 0 ? `${Number(item.recycled_m3).toFixed(1)} م³` : null} color="#065f46" />
+            <DetailRow label="المُعالَجة"        value={(item.treated_m3 ?? 0) > 0 ? `${Number(item.treated_m3).toFixed(1)} م³` : null} color="#1d4ed8" />
+            <DetailRow label="نسبة الإعادة"     value={(item.consumption_m3 ?? 0) > 0 && (item.recycled_m3 ?? 0) > 0 ? `${(Number(item.recycled_m3) / Number(item.consumption_m3) * 100).toFixed(0)}%` : null} />
+            <DetailRow label="التكلفة"          value={(item.cost ?? 0) > 0 ? `${Number(item.cost).toLocaleString()} ريال` : null} />
             <DetailRow label="ملاحظات"          value={item.notes} />
           </>
         )
-      case 'cert':
+      case 'certs':
         const certDays = dL(item.expiry_date)
         return (
           <>
@@ -191,24 +194,26 @@ function EnvDetailModal({ type, item, onClose, onEdit }: {
             <DetailRow label="ملاحظات"           value={item.notes} />
           </>
         )
-      case 'inspection':
+      case 'inspections': {
+        const findings = Array.isArray(item.findings) ? item.findings : []
         return (
           <>
             <DetailRow label="التاريخ"           value={fmtD(item.date)} />
             <DetailRow label="الموقع"            value={item.location} />
             <DetailRow label="المفتش"            value={item.inspector_name} />
             <DetailRow label="البنود المفحوصة"   value={`${item.checklist_items} بند`} />
-            <DetailRow label="المخالفات"         value={item.violations > 0 ? `❌ ${item.violations} مخالفة` : '✅ لا مخالفات'}
-              color={item.violations > 0 ? '#b91c1c' : '#065f46'} />
+            <DetailRow label="المخالفات"         value={(item.violations ?? 0) > 0 ? `❌ ${item.violations} مخالفة` : '✅ لا مخالفات'}
+              color={(item.violations ?? 0) > 0 ? '#b91c1c' : '#065f46'} />
             <DetailRow label="النتيجة الكلية"    value={item.overall_result}
               color={item.overall_result === 'مطابق' ? '#065f46' : '#b91c1c'} />
-            {item.findings && item.findings.length > 0 && (
+            {typeof item.findings === 'string' && <DetailRow label="نتائج الفحص" value={item.findings} />}
+            {findings.length > 0 && (
               <div style={{ marginTop: 12 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: 'var(--text3)' }}>تفاصيل بنود الفحص</div>
                 <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-                  {item.findings.map((f: any, i: number) => (
+                  {findings.map((f, i) => (
                     <div key={i} style={{ display: 'grid', gridTemplateColumns: '24px 1fr auto', gap: 8, padding: '7px 10px', alignItems: 'center',
-                      borderBottom: i < item.findings.length - 1 ? '1px solid var(--bg2)' : 'none',
+                      borderBottom: i < findings.length - 1 ? '1px solid var(--bg2)' : 'none',
                       background: f.result === 'مطابق' ? '#f0fdf4' : f.result === 'غير مطابق' ? '#fef2f2' : 'white' }}>
                       <div style={{ fontSize: 10, color: '#6b7280', fontWeight: 700, textAlign: 'center' }}>{f.no}</div>
                       <div style={{ fontSize: 12 }}>{f.item}</div>
@@ -225,6 +230,7 @@ function EnvDetailModal({ type, item, onClose, onEdit }: {
             <DetailRow label="ملاحظات"           value={item.notes} />
           </>
         )
+      }
       default: return null
     }
   }
@@ -250,7 +256,9 @@ function EnvDetailModal({ type, item, onClose, onEdit }: {
   )
 }
 
-function KpiCard({ icon, value, label, bg, color, border }: any) {
+function KpiCard({ icon, value, label, bg, color, border }: {
+  icon: React.ReactNode; value: React.ReactNode; label: string; bg: string; color: string; border: string
+}) {
   return (
     <div className="card" style={{ padding: 14, background: bg, border: `1px solid ${border}`, textAlign: 'center' }}>
       <div style={{ fontSize: 22, marginBottom: 4 }}>{icon}</div>
@@ -267,41 +275,41 @@ export default function EnvironmentPage() {
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
 
-  const [incidents,   setIncidents]   = useState<any[]>([])
-  const [wastes,      setWastes]      = useState<any[]>([])
-  const [chemicals,   setChemicals]   = useState<any[]>([])
-  const [emissions,   setEmissions]   = useState<any[]>([])
-  const [waters,      setWaters]      = useState<any[]>([])
-  const [certs,       setCerts]       = useState<any[]>([])
-  const [trainings,   setTrainings]   = useState<any[]>([])
-  const [inspections, setInspections] = useState<any[]>([])
-  const [employees,   setEmployees]   = useState<any[]>([])
+  const [incidents,   setIncidents]   = useState<EnvIncident[]>([])
+  const [wastes,      setWastes]      = useState<EnvWaste[]>([])
+  const [chemicals,   setChemicals]   = useState<EnvChemical[]>([])
+  const [emissions,   setEmissions]   = useState<EnvEmission[]>([])
+  const [waters,      setWaters]      = useState<EnvWater[]>([])
+  const [certs,       setCerts]       = useState<EnvCert[]>([])
+  const [trainings,   setTrainings]   = useState<EnvTraining[]>([])
+  const [inspections, setInspections] = useState<EnvInspection[]>([])
+  const [employees,   setEmployees]   = useState<EnvEmployee[]>([])
 
   // مودالات
-  const [modal,      setModal]      = useState<string | null>(null)
-  const [editItem,   setEditItem]   = useState<any>(null)
-  const [detailItem, setDetailItem] = useState<any>(null)
-  const [detailType, setDetailType] = useState<string>('')
+  const [tabModal, setTabModal] = useState<EnvSection | null>(null)
+  const [editing, setEditing] = useState<EnvSelection | null>(null)
+  const [detail, setDetail] = useState<EnvSelection | null>(null)
+  const modal = editing?.[0] ?? tabModal
+  const openEdit = (...selection: EnvSelection) => { setTabModal(null); setEditing(selection) }
+  const openAdd = (section: EnvSection) => { setEditing(null); setTabModal(section) }
+  const closeModal = () => { setTabModal(null); setEditing(null) }
+  const openDetail = (...selection: EnvSelection) => setDetail(selection)
 
-  const openEdit   = (m: string, item: any) => { setEditItem(item); setModal(m) }
-  const openAdd    = (m: string) => { setEditItem(null); setModal(m) }
-  const closeModal = () => { setModal(null); setEditItem(null) }
-  const openDetail = (type: string, item: any) => { setDetailType(type); setDetailItem(item) }
-
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tid) return
     setLoading(true)
     const [inc, was, che, emi, wat, cer, tra, ins, emp] = await Promise.all([
-      supabase.from('env_incidents').select('*').eq('tenant_id', tid).order('date', { ascending: false }),
-      supabase.from('env_waste').select('*').eq('tenant_id', tid).order('date', { ascending: false }),
-      supabase.from('env_chemicals').select('*').eq('tenant_id', tid).order('name'),
-      supabase.from('env_emissions').select('*').eq('tenant_id', tid).order('year', { ascending: false }),
-      supabase.from('env_water').select('*').eq('tenant_id', tid).order('year', { ascending: false }),
-      supabase.from('env_certificates').select('*').eq('tenant_id', tid).order('expiry_date'),
-      supabase.from('env_training').select('*').eq('tenant_id', tid).order('training_date', { ascending: false }),
-      supabase.from('env_inspections').select('*').eq('tenant_id', tid).order('date', { ascending: false }),
-      supabase.from('hr_employees').select('id,name,job_title').eq('tenant_id', tid).eq('is_active', true).order('name'),
+      supabase.from('env_incidents').select('*').eq('tenant_id', tid).order('date', { ascending: false }).overrideTypes<EnvIncident[], { merge: false }>(),
+      supabase.from('env_waste').select('*').eq('tenant_id', tid).order('date', { ascending: false }).overrideTypes<EnvWaste[], { merge: false }>(),
+      supabase.from('env_chemicals').select('*').eq('tenant_id', tid).order('name').overrideTypes<EnvChemical[], { merge: false }>(),
+      supabase.from('env_emissions').select('*').eq('tenant_id', tid).order('year', { ascending: false }).overrideTypes<EnvEmission[], { merge: false }>(),
+      supabase.from('env_water').select('*').eq('tenant_id', tid).order('year', { ascending: false }).overrideTypes<EnvWater[], { merge: false }>(),
+      supabase.from('env_certificates').select('*').eq('tenant_id', tid).order('expiry_date').overrideTypes<EnvCert[], { merge: false }>(),
+      supabase.from('env_training').select('*').eq('tenant_id', tid).order('training_date', { ascending: false }).overrideTypes<EnvTraining[], { merge: false }>(),
+      supabase.from('env_inspections').select('*').eq('tenant_id', tid).order('date', { ascending: false }).overrideTypes<EnvInspection[], { merge: false }>(),
+      supabase.from('hr_employees').select('id,name,job_title').eq('tenant_id', tid).eq('is_active', true).order('name').overrideTypes<EnvEmployee[], { merge: false }>(),
     ])
+    if (!isCurrent()) return
     setIncidents(inc.data || [])
     setWastes(was.data || [])
     setChemicals(che.data || [])
@@ -314,7 +322,14 @@ export default function EnvironmentPage() {
     setLoading(false)
   }, [tid])
 
-  useEffect(() => { loadAll() }, [loadAll])
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadAll])
 
   const onSave = () => { closeModal(); loadAll() }
 
@@ -435,9 +450,9 @@ export default function EnvironmentPage() {
                       <td style={{ padding: '9px 12px' }}>{inc.location}</td>
                       <td style={{ padding: '9px 12px' }}><Badge type={inc.severity === 'عالية' || inc.severity === 'حرجة' ? 'red' : inc.severity === 'متوسطة' ? 'warn' : 'green'}>{inc.severity}</Badge></td>
                       <td style={{ padding: '9px 12px', color: 'var(--text3)', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inc.environmental_impact || '—'}</td>
-                      <td style={{ padding: '9px 12px', fontWeight: 600, color: inc.penalty_amount > 0 ? '#b91c1c' : 'var(--text3)' }}>{inc.penalty_amount > 0 ? `${inc.penalty_amount.toLocaleString()} ﷼` : '—'}</td>
+                      <td style={{ padding: '9px 12px', fontWeight: 600, color: (inc.penalty_amount ?? 0) > 0 ? '#b91c1c' : 'var(--text3)' }}>{(inc.penalty_amount ?? 0) > 0 ? `${Number(inc.penalty_amount).toLocaleString()} ﷼` : '—'}</td>
                       <td style={{ padding: '9px 12px' }}><Badge type={inc.status === 'مغلق' ? 'green' : inc.status === 'قيد المعالجة' ? 'info' : 'red'}>{inc.status}</Badge></td>
-                      <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('incident', inc)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('incidents', inc)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
+                      <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('incidents', inc)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('incidents', inc)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
                     </tr>
                   ))}
                 </tbody>
@@ -527,7 +542,7 @@ export default function EnvironmentPage() {
                         </td>
                         <td style={{ padding: '9px 12px' }}><Badge type={c.msds_status === 'محدّثة' ? 'green' : c.msds_status === 'تحتاج تحديث' ? 'warn' : 'red'}>{c.msds_status}</Badge></td>
                         <td style={{ padding: '9px 12px' }}><Badge type={c.status === 'آمن' ? 'green' : c.status === 'يتطلب مراجعة' ? 'warn' : 'red'}>{c.status}</Badge></td>
-                        <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('chemical', c)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('chemicals', c)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
+                        <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('chemicals', c)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('chemicals', c)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
                       </tr>
                     )
                   })}
@@ -578,7 +593,7 @@ export default function EnvironmentPage() {
                           <td style={{ padding: '9px 12px' }}>
                             {gap === null ? '—' : Number(gap) > 0 ? <Badge type="red">+{gap} ↑</Badge> : <Badge type="green">{gap} ↓</Badge>}
                           </td>
-                          <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('emission', e)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('emissions', e)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
+                          <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('emissions', e)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('emissions', e)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
                         </tr>
                       )
                     })}
@@ -646,7 +661,7 @@ export default function EnvironmentPage() {
           <div className="card" style={{ padding: 60, textAlign: 'center', color: '#9ca3af' }}><div style={{ fontSize: 36, marginBottom: 10 }}>🏅</div><p>لا توجد شهادات بيئية</p></div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12 }}>
-            {certs.filter(c => !search || c.title?.includes(search)).map((c: any) => {
+            {certs.filter(c => !search || c.title?.includes(search)).map(c => {
               const d = daysLeft(c.expiry_date)
               const isExp  = d !== null && d < 0
               const isSoon = d !== null && d >= 0 && d <= 60
@@ -665,7 +680,7 @@ export default function EnvironmentPage() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
-                    <button onClick={() => openDetail('cert', c)} style={{ flex: 1, background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '4px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button>
+                    <button onClick={() => openDetail('certs', c)} style={{ flex: 1, background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '4px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button>
                     <button onClick={() => openEdit('certs', c)} style={{ flex: 1, background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '4px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button>
                   </div>
                 </div>
@@ -734,10 +749,10 @@ export default function EnvironmentPage() {
                       <td style={{ padding: '9px 12px' }}>{ins.inspector_name}</td>
                       <td style={{ padding: '9px 12px', textAlign: 'center', fontWeight: 700 }}>{ins.checklist_items}</td>
                       <td style={{ padding: '9px 12px', textAlign: 'center' }}>
-                        {ins.violations > 0 ? <Badge type="red">❌ {ins.violations}</Badge> : <Badge type="green">0</Badge>}
+                        {(ins.violations ?? 0) > 0 ? <Badge type="red">❌ {ins.violations}</Badge> : <Badge type="green">0</Badge>}
                       </td>
                       <td style={{ padding: '9px 12px' }}><Badge type={ins.overall_result === 'مطابق' ? 'green' : 'warn'}>{ins.overall_result === 'مطابق' ? '✅ مطابق' : '⚠️ يتطلب تصحيح'}</Badge></td>
-                      <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('inspection', ins)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('inspections', ins)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
+                      <td style={{ padding: '8px' }}><div style={{ display: 'flex', gap: 4 }}><button onClick={() => openDetail('inspections', ins)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>👁️ تفاصيل</button><button onClick={() => openEdit('inspections', ins)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, padding: '3px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>تعديل</button></div></td>
                     </tr>
                   ))}
                 </tbody>
@@ -748,32 +763,21 @@ export default function EnvironmentPage() {
       )}
 
       {/* ══ المودالات ══ */}
-      {modal === 'incidents'   && <EnvIncidentModal   editItem={editItem} onClose={closeModal} onSave={onSave} />}
-      {modal === 'waste'       && <EnvWasteModal       editItem={editItem} onClose={closeModal} onSave={onSave} />}
-      {modal === 'chemicals'   && <EnvChemicalModal    editItem={editItem} onClose={closeModal} onSave={onSave} />}
-      {modal === 'emissions'   && <EnvEmissionsModal   editItem={editItem} onClose={closeModal} onSave={onSave} />}
-      {modal === 'water'       && <EnvWaterModal       editItem={editItem} onClose={closeModal} onSave={onSave} />}
-      {modal === 'certs'       && <EnvCertModal2       editItem={editItem} onClose={closeModal} onSave={onSave} />}
-      {modal === 'training'    && <EnvTrainingModal    employees={employees} editItem={editItem} onClose={closeModal} onSave={onSave} />}
-      {modal === 'inspections' && <EnvInspectionModal  editItem={editItem} onClose={closeModal} onSave={onSave} />}
+      {modal === 'incidents'   && <EnvIncidentModal   editItem={editing?.[0] === 'incidents' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
+      {modal === 'waste'       && <EnvWasteModal       editItem={editing?.[0] === 'waste' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
+      {modal === 'chemicals'   && <EnvChemicalModal    editItem={editing?.[0] === 'chemicals' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
+      {modal === 'emissions'   && <EnvEmissionsModal   editItem={editing?.[0] === 'emissions' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
+      {modal === 'water'       && <EnvWaterModal       editItem={editing?.[0] === 'water' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
+      {modal === 'certs'       && <EnvCertModal2       editItem={editing?.[0] === 'certs' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
+      {modal === 'training'    && <EnvTrainingModal    employees={employees} editItem={editing?.[0] === 'training' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
+      {modal === 'inspections' && <EnvInspectionModal  editItem={editing?.[0] === 'inspections' ? editing[1] : null} onClose={closeModal} onSave={onSave} />}
 
       {/* ══ مودال التفاصيل الموحّد ══ */}
-      {detailItem && (
+      {detail && (
         <EnvDetailModal
-          type={detailType}
-          item={detailItem}
-          onClose={() => setDetailItem(null)}
-          onEdit={() => { openEdit(
-            detailType === 'incident' ? 'incidents'
-            : detailType === 'waste' ? 'waste'
-            : detailType === 'chemical' ? 'chemicals'
-            : detailType === 'emission' ? 'emissions'
-            : detailType === 'water' ? 'water'
-            : detailType === 'cert' ? 'certs'
-            : detailType === 'training' ? 'training'
-            : 'inspections',
-            detailItem
-          ); setDetailItem(null) }}
+          selection={detail}
+          onClose={() => setDetail(null)}
+          onEdit={() => { openEdit(...detail); setDetail(null) }}
         />
       )}
     </div>

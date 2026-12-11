@@ -5,14 +5,15 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Employee = { id: number; name: string; job_title?: string }
-type Props = { employees: Employee[]; editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvTraining, EnvEmployee } from './types'
+
+type Props = { employees: EnvEmployee[]; editItem?: EnvTraining | null; onClose: () => void; onSave: () => void }
 
 export default function EnvTrainingModal({ employees, editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
-    employee_id:   editItem?.employee_id   || '',
+    employee_id:   String(editItem?.employee_id || ''),
     employee_name: editItem?.employee_name || '',
     course_name:   editItem?.course_name   || '',
     iso_ref:       editItem?.iso_ref       || '',
