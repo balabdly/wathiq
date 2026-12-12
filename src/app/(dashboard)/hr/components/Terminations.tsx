@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useEffectEvent } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, LogOut, Pencil, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -33,7 +33,12 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
   }
   const gratuity = calculateGratuity()
 
-  useEffect(() => { loadData() }, [])
+  const runLoadDataEffect = useEffectEvent(() => { loadData() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadDataEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId])
 
   async function loadData() {
     setLoading(true)

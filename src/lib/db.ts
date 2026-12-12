@@ -49,7 +49,7 @@ export const visitsApi = {
     return { data: data as Visit[], error }
   },
 
-  async upsert(visit: Partial<Visit>) {
+  async upsert(visit: Omit<Partial<Visit>, 'project_id'> & { project_id?: number | null }) {
     const { data, error } = await supabase
       .from('visits')
       .upsert(visit, { onConflict: 'id' })

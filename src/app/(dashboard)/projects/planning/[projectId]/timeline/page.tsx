@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Save, Calendar } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useProjectPlanning } from '../ProjectPlanningContext'
@@ -10,6 +10,11 @@ import { getErrorMessage, formatDate } from '@/lib/utils'
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px' }
 
 export default function TimelineTabPage() {
+  const { projectId, planning, project } = useProjectPlanning()
+  return <PlanningForm key={`${projectId}:${planning?.updated_at ?? ''}:${project.start_date ?? ''}:${project.end_date ?? ''}`} />
+}
+
+function PlanningForm() {
   const { tenantId, projectId, project, planning, reload, readOnly } = useProjectPlanning()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
@@ -20,14 +25,6 @@ export default function TimelineTabPage() {
   })
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
-  useEffect(() => {
-    setForm({
-      timeline_start: planning?.timeline_start || project.start_date || '',
-      timeline_end: planning?.timeline_end || project.end_date || '',
-      timeline_revised_end: planning?.timeline_revised_end || '',
-      timeline_revision_reason: planning?.timeline_revision_reason || '',
-    })
-  }, [planning?.id, planning?.updated_at, project.start_date, project.end_date])
 
   const effectiveEnd = form.timeline_revised_end || form.timeline_end
 

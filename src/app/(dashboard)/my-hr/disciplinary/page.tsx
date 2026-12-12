@@ -25,22 +25,26 @@ const DEGREE_COLOR: Record<number, string> = {
 
 export default function MyDisciplinaryPage() {
   const { hrEmployeeId, tenant } = useMyHrEmployee()
-  const [rows, setRows] = useState<Warning[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState<{ key: string; rows: Warning[] } | null>(null)
+
+  const tenantId = tenant?.id
+  const requestKey = `${tenantId ?? ''}:${hrEmployeeId ?? ''}`
+  const rows = loaded?.key === requestKey ? loaded.rows : []
+  const loading = Boolean(tenantId && hrEmployeeId && loaded?.key !== requestKey)
 
   useEffect(() => {
-    if (!tenant?.id || !hrEmployeeId) return
-    setLoading(true)
+    if (!tenantId || !hrEmployeeId) return
+    let current = true
     supabase.from('hr_disciplinary')
       .select('id, incident_date, violation_name, category, penalty_degree, penalty_type, status, notes')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('employee_id', hrEmployeeId)
       .order('incident_date', { ascending: false })
       .then(({ data }) => {
-        setRows(data || [])
-        setLoading(false)
+        if (current) setLoaded({ key: requestKey, rows: data || [] })
       })
-  }, [tenant?.id, hrEmployeeId])
+    return () => { current = false }
+  }, [tenantId, hrEmployeeId, requestKey])
 
   return (
     <div className="space-y-4">

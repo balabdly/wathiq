@@ -507,7 +507,10 @@ export default function FinancialStatementsPage() {
     }
   }, [tenant, period])
 
-  useEffect(() => { void loadAccounts() }, [loadAccounts])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadAccounts() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [loadAccounts])
 
   const TABS = [
     { id: 'trial',   label: '⚖️ ميزان المراجعة',    color: '#1a56db' },

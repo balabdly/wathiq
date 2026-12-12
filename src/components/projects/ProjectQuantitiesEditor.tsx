@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useEffectEvent, useState, useMemo } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { fetchBoqVersions, createBoqVersion, activateBoqVersion } from '@/lib/pmc-service'
@@ -79,9 +79,14 @@ export default function ProjectQuantitiesEditor({
     return map
   }, [revisionSnapshot])
 
-  useEffect(() => {
+  const runLoadBoqEffect = useEffectEvent(() => {
     if (!tenant || !projectId) return
     loadBoq(projectId)
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadBoqEffect(), 0)
+    return () => window.clearTimeout(timer)
   }, [tenant?.id, projectId, frameworkMap, isRevision, snapshotMap])
 
   function mapBoqLine(l: ProjectBoqLine, snapshot?: BoqRevisionSnapshotLine): LineRow {

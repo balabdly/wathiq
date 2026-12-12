@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatTeamTypeLabel, TEAM_TYPE_STYLE } from '@/lib/project-teams'
 import type { TeamsPageData, ProjectRow } from './types'
@@ -58,7 +58,13 @@ export default function TeamTasksTab({ data }: { data: TeamsPageData }) {
   const projectIds = useMemo(() => allProjects.map(p => p.id), [allProjects])
   const projectMap = useMemo(() => Object.fromEntries(projects.map(p => [p.id, p])), [projects])
 
-  useEffect(() => { loadTasks() }, [tenantId, projectIds.join(',')])
+  const projectIdsKey = projectIds.join(',')
+  const runLoadTasksEffect = useEffectEvent(() => { loadTasks() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadTasksEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId, projectIdsKey])
 
   async function loadTasks() {
     if (!tenantId || projectIds.length === 0) {

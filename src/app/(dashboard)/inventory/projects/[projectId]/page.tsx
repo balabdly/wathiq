@@ -178,12 +178,20 @@ export default function ProjectCustodyDetailPage() {
 
   useEffect(() => {
     if (!tenant || !projectId) return
-    setLoading(true)
-    fetchProjectCustodyPageData(tenant.id, projectId).then(d => {
-      setData(d)
-      setLoading(false)
-    })
-  }, [tenant?.id, projectId])
+    let current = true
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      fetchProjectCustodyPageData(tenant.id, projectId).then(d => {
+        if (!current) return
+        setData(d)
+        setLoading(false)
+      })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenant, projectId])
 
   function exportCsv() {
     if (!data) return

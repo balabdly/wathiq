@@ -56,15 +56,10 @@ export default function PhotoUploader({ photos, onChange, label }: {
       {photos.length > 0 ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
           {photos.map((photo, idx) => (
-            <div key={idx} style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', aspectRatio: '1', background: '#f8fafc' }}
-              onMouseEnter={e => { const ov = (e.currentTarget as any)._ov; if (ov) ov.style.opacity = '1' }}
-              onMouseLeave={e => { const ov = (e.currentTarget as any)._ov; if (ov) ov.style.opacity = '0' }}>
+            <div key={idx} className="visit-photo" style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', aspectRatio: '1', background: '#f8fafc' }}>
               <NextImage unoptimized width={96} height={96} src={photo.data} alt={photo.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-              {/* overlay */}
-              <div ref={el => { if (el) (el.parentElement as any)._ov = el }}
-                style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0, transition: 'all 0.2s' }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'rgba(0,0,0,0.4)'; e.currentTarget.style.opacity = '1' }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,0,0,0)'; e.currentTarget.style.opacity = '0' }}>
+              <div className="visit-photo-actions"
+                style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
                 <button type="button" onClick={() => setPreview(photo)}
                   style={{ width: 28, height: 28, background: 'white', borderRadius: '50%', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   <ZoomIn style={{ width: 13, height: 13, color: '#374151' }} />
@@ -93,8 +88,8 @@ export default function PhotoUploader({ photos, onChange, label }: {
         <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
           onClick={() => setPreview(null)}>
           <div style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh' }}>
-            <img src={preview.data} alt={preview.name}
-              style={{ maxWidth: '100%', maxHeight: '85vh', borderRadius: 10, objectFit: 'contain' }} />
+            <NextImage unoptimized width={1200} height={800} src={preview.data} alt={preview.name}
+              style={{ width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: '85vh', borderRadius: 10, objectFit: 'contain' }} />
             <button onClick={() => setPreview(null)}
               style={{ position: 'absolute', top: 10, left: 10, width: 32, height: 32, background: 'white', borderRadius: '50%', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <X style={{ width: 16, height: 16, color: '#374151' }} />
@@ -102,6 +97,20 @@ export default function PhotoUploader({ photos, onChange, label }: {
           </div>
         </div>
       )}
+      <style jsx>{`
+        .visit-photo-actions {
+          opacity: 0;
+          background: rgba(0, 0, 0, 0.4);
+          transition: opacity 0.2s;
+        }
+        .visit-photo:hover .visit-photo-actions,
+        .visit-photo:focus-within .visit-photo-actions {
+          opacity: 1;
+        }
+        @media (hover: none) {
+          .visit-photo-actions { opacity: 1; }
+        }
+      `}</style>
     </div>
   )
 }

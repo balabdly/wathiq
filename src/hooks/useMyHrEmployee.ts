@@ -11,38 +11,30 @@ import {
 
 export function useMyHrEmployee() {
   const { tenant, currentUser } = useStore()
-  const [profile, setProfile] = useState<HrEmployeeProfile | null>(null)
-  const [loading, setLoading] = useState(true)
+  const tenantId = tenant?.id
+  const userId = currentUser?.id
+  const linkedId = currentUser?.hr_employee_id
+  const key = `${tenantId ?? ''}:${userId ?? ''}:${linkedId ?? ''}`
+  const [loaded, setLoaded] = useState<{ key: string; profile: HrEmployeeProfile | null } | null>(null)
+  const profile = loaded?.key === key ? loaded.profile : null
+  const loading = Boolean(tenantId && userId && loaded?.key !== key)
 
   useEffect(() => {
-    if (!tenant?.id || !currentUser?.id) {
-      setProfile(null)
-      setLoading(false)
-      return
-    }
-
-    let cancelled = false
-    setLoading(true)
-
-    async function load() {
-      const { data } = await supabase
-        .from('hr_employees')
-        .select('id, employee_id, name, job_title, department, hire_date, direct_manager')
-        .eq('tenant_id', tenant!.id)
-        .eq('is_active', true)
-
-      if (cancelled) return
-
-      const employees = (data || []) as HrEmployeeProfile[]
-      const hrId = resolveHrEmployeeId(currentUser, employees)
-      const mine = employees.find(e => e.id === hrId) || null
-      setProfile(mine)
-      setLoading(false)
-    }
-
-    load()
-    return () => { cancelled = true }
-  }, [tenant?.id, currentUser?.id, currentUser?.hr_employee_id])
+    if (!tenantId || !userId) return
+    let current = true
+    void supabase.from('hr_employees')
+      .select('id, employee_id, name, job_title, department, hire_date, direct_manager')
+      .eq('tenant_id', tenantId)
+      .eq('is_active', true)
+      .overrideTypes<HrEmployeeProfile[], { merge: false }>()
+      .then(({ data }) => {
+        if (!current) return
+        const employees = data || []
+        const hrId = resolveHrEmployeeId({ id: userId, hr_employee_id: linkedId }, employees)
+        setLoaded({ key, profile: employees.find(employee => employee.id === hrId) ?? null })
+      })
+    return () => { current = false }
+  }, [tenantId, userId, linkedId, key])
 
   const hrEmployeeId = profile?.id ?? null
   const allowed = canAccessSelfService(currentUser?.permissions, hrEmployeeId, currentUser?.role)

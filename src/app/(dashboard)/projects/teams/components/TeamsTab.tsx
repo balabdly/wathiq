@@ -15,7 +15,8 @@ const actionBtn = (color: string, bg: string, border: string) => ({
 export default function TeamsTab({ data }: { data: TeamsPageData }) {
   const { teams, members, projects, employees, canEdit, canDelete, tenantId, reload } = data
   const [search, setSearch] = useState('')
-  const [taskCounts, setTaskCounts] = useState<Record<number, number>>({})
+  const [taskResult, setTaskResult] = useState<{ tenantId: string; projects: typeof projects; counts: Record<number, number> }>()
+  const taskCounts = taskResult?.tenantId === tenantId && taskResult.projects === projects ? taskResult.counts : {}
   const [viewTeam, setViewTeam] = useState<ProjectTeam | null>(null)
   const [editTeam, setEditTeam] = useState<ProjectTeam | null>(null)
   const [showNewTeam, setShowNewTeam] = useState(false)
@@ -29,10 +30,8 @@ export default function TeamsTab({ data }: { data: TeamsPageData }) {
   }, [activeTeams, search])
 
   useEffect(() => {
-    if (!tenantId || projects.length === 0) {
-      setTaskCounts({})
-      return
-    }
+    if (!tenantId || projects.length === 0) return
+    let current = true
     const projectTeamMap = Object.fromEntries(projects.filter(p => p.team_id).map(p => [p.id, p.team_id!]))
     const ids = Object.keys(projectTeamMap).map(Number)
     if (ids.length === 0) return
@@ -47,8 +46,9 @@ export default function TeamsTab({ data }: { data: TeamsPageData }) {
           const tid = projectTeamMap[r.project_id]
           if (tid) counts[tid] = (counts[tid] || 0) + 1
         })
-        setTaskCounts(counts)
+        if (current) setTaskResult({ tenantId, projects, counts })
       })
+    return () => { current = false }
   }, [tenantId, projects])
 
   async function deleteTeam(team: ProjectTeam) {

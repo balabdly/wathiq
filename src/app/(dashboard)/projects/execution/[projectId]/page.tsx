@@ -74,7 +74,7 @@ export default function ExecutionProjectPage() {
       const t = await fetchActiveTeams(tenant.id, activeBranch.id)
       setTeams(t)
     }
-  }, [tenant?.id, projectId, activeBranch?.id])
+  }, [tenant, projectId, activeBranch])
 
   const reloadLogs = useCallback(async () => {
     if (!tenant) return
@@ -82,13 +82,20 @@ export default function ExecutionProjectPage() {
     const data = await fetchProjectDailyLogs(tenant.id, projectId)
     setLogs(data)
     setLoadingLogs(false)
-  }, [tenant?.id, projectId])
+  }, [tenant, projectId])
 
   useEffect(() => {
     if (!tenant || !projectId) return
-    setLoading(true)
-    Promise.all([reload(), reloadLogs()]).finally(() => setLoading(false))
-  }, [tenant?.id, projectId, reload, reloadLogs])
+    let current = true
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      Promise.all([reload(), reloadLogs()]).finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenant, projectId, reload, reloadLogs])
 
   async function handleAssignTeam() {
     if (!tenant || !project) return

@@ -17,7 +17,7 @@ export default function VisitDetail({ visit, onClose, onEdit }: {
   onClose: () => void
   onEdit?: () => void
 }) {
-  const v        = visit as any
+  const v        = visit
   const isNCR    = visit.specs === 'غير مطابق'
   const lifecycle = v.lifecycle || (visit.resolved_report ? 'اعتماد' : 'رصد')
 
@@ -138,7 +138,7 @@ export default function VisitDetail({ visit, onClose, onEdit }: {
                 {v.correction_notes && <div style={{ fontSize: '0.85rem' }}>{v.correction_notes}</div>}
                 {v.correction_files && v.correction_files.length > 0 && (
                   <PhotoUploader
-                    photos={v.correction_files.map((f: any) => ({ name: f.name, data: f.data || f.url || '' }))}
+                    photos={v.correction_files.map(f => ({ name: f.name, data: f.data || f.url || '' }))}
                     onChange={() => {}}
                     label={`📎 مرفقات التصحيح (${v.correction_files.length})`}
                   />

@@ -21,40 +21,44 @@ export function useAuthSync() {
 function useAuthSyncInternal() {
   const { currentUser, setCurrentUser } = useStore()
 
-  useEffect(() => {
-    syncUserCookie(currentUser)
-  }, [currentUser?.id, currentUser?.role, currentUser?.permissions])
+  const userId = currentUser?.id
 
   useEffect(() => {
-    if (!currentUser?.id) return
+    syncUserCookie(currentUser)
+  }, [currentUser])
+
+  useEffect(() => {
+    if (!userId) return
+    let active = true
 
     async function syncFromDb() {
       const { data } = await supabase
         .from('employees')
         .select('permissions, role, hr_employee_id, is_tenant_owner')
-        .eq('id', currentUser!.id)
+        .eq('id', userId)
         .single()
 
-      if (!data) return
+      const latestUser = useStore.getState().currentUser
+      if (!active || !data || !latestUser || latestUser.id !== userId) return
 
       setCurrentUser({
-        ...currentUser!,
+        ...latestUser,
         permissions: data.permissions || [],
         role: data.role,
         hr_employee_id: data.hr_employee_id ?? undefined,
         is_tenant_owner: data.is_tenant_owner ?? undefined,
-      } as typeof currentUser)
+      })
     }
 
     syncFromDb()
 
     const channel = supabase
-      .channel(`auth_sync_${currentUser.id}`)
+      .channel(`auth_sync_${userId}`)
       .on('postgres_changes', {
         event: 'UPDATE',
         schema: 'public',
         table: 'employees',
-        filter: `id=eq.${currentUser.id}`,
+        filter: `id=eq.${userId}`,
       }, (payload) => {
         const updated = payload.new as {
           permissions?: string[]
@@ -62,18 +66,23 @@ function useAuthSyncInternal() {
           hr_employee_id?: number | null
           is_tenant_owner?: boolean | null
         }
+        const latestUser = useStore.getState().currentUser
+        if (!active || latestUser?.id !== userId) return
         setCurrentUser({
-          ...currentUser!,
+          ...latestUser,
           permissions: updated.permissions || [],
-          role: updated.role || currentUser!.role,
+          role: updated.role || latestUser.role,
           hr_employee_id: updated.hr_employee_id ?? undefined,
           is_tenant_owner: updated.is_tenant_owner ?? undefined,
-        } as typeof currentUser)
+        })
       })
       .subscribe()
 
-    return () => { supabase.removeChannel(channel) }
-  }, [currentUser?.id, setCurrentUser])
+    return () => {
+      active = false
+      void supabase.removeChannel(channel)
+    }
+  }, [userId, setCurrentUser])
 }
 
 // ── Hook لعرض زر "تثبيت التطبيق" ──

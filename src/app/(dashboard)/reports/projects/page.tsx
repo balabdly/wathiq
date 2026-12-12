@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -9,6 +9,23 @@ import toast from 'react-hot-toast'
 // ════════════════════════════
 // تعريف التقارير المتاحة
 // ════════════════════════════
+type ProjectReportRow = {
+  id: number; name: string; status: string; type?: string | null
+  estimated_value?: number | null; actual_value?: number | null
+  progress?: number | null; start_date?: string | null; end_date?: string | null
+}
+type ReportRows = {
+  by_type: { type: string; count: number; value: number; projects: ProjectReportRow[] }
+  by_value: { name: string; type: string; status: string; estimated: number; actual: number; diff: number }
+  by_status: { status: string; count: number; avg_progress: number; projects: ProjectReportRow[] }
+  progress: { name: string; status: string; progress: number; start_date?: string | null; end_date?: string | null; estimated_value: number }
+  delayed: { name: string; type: string; status: string; end_date: string; days_late: number; progress: number }
+  tasks: { name: string; status: string; open_tasks: number; closed_tasks: number; total_tasks: number }
+}
+type ProjectReport = {
+  [K in keyof ReportRows]: { kind: K; rows: ReportRows[K][] }
+}[keyof ReportRows]
+
 const REPORTS = [
   {
     id: 'by_type',
@@ -79,48 +96,65 @@ const PROJECT_TYPES_DEFAULT = ['إنشاء', 'صيانة', 'تطوير', 'است
 
 export default function ReportsProjectsPage() {
   const { tenant, activeBranch } = useStore()
+  return <ScopedProjectReports key={`${tenant?.id ?? ''}:${activeBranch?.id ?? ''}`} tenantId={tenant?.id} branchId={activeBranch?.id} />
+}
+
+function ScopedProjectReports({ tenantId, branchId }: { tenantId?: string; branchId?: number }) {
   const [selected,    setSelected]    = useState<string | null>(null)
   const [loading,     setLoading]     = useState(false)
-  const [results,     setResults]     = useState<any[]>([])
+  const [result, setResult] = useState<ProjectReport | null>(null)
+  const requestId = useRef(0)
+  const results = result?.rows ?? []
 
   // فلاتر
   const [fType,      setFType]      = useState('')
   const [projTypes,  setProjTypes]  = useState<string[]>(PROJECT_TYPES_DEFAULT)
 
   useEffect(() => {
-    if (!tenant) return
-    supabase.from('project_types').select('name').eq('tenant_id', tenant.id).then(({ data }) => {
-      if (data && data.length > 0) setProjTypes(data.map((t) => t.name))
+    if (!tenantId) return
+    let current = true
+    void supabase.from('project_types').select('name').eq('tenant_id', tenantId).then(({ data }) => {
+      if (current && data?.length) setProjTypes(data.map(t => t.name))
     })
-  }, [tenant?.id])
+    return () => { current = false }
+  }, [tenantId])
   const [fStatus,    setFStatus]    = useState('')
   const [fDateFrom,  setFDateFrom]  = useState('')
   const [fDateTo,    setFDateTo]    = useState('')
 
   const report = REPORTS.find(r => r.id === selected)
 
+  function selectReport(id: string | null) {
+    requestId.current += 1
+    setSelected(id)
+    setResult(null)
+    setLoading(false)
+  }
+
   async function runReport() {
-    if (!tenant || !selected) return
+    if (!tenantId || !selected) return
+    const request = ++requestId.current
     setLoading(true)
-    setResults([])
+    setResult(null)
 
     let q = supabase.from('projects')
       .select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
 
-    if (activeBranch?.id) q = q.eq('branch_id', activeBranch.id)
+    if (branchId) q = q.eq('branch_id', branchId)
     if (fType)   q = q.eq('type', fType)
     if (fStatus) q = q.eq('status', fStatus)
     if (fDateFrom) q = q.gte('start_date', fDateFrom)
     if (fDateTo)   q = q.lte('end_date', fDateTo)
 
-    const { data, error } = await q.order('created_at', { ascending: false })
+    const { data, error } = await q.order('created_at', { ascending: false }).overrideTypes<ProjectReportRow[], { merge: false }>()
+    if (request !== requestId.current) return
     if (error) { toast.error('خطأ في جلب البيانات'); setLoading(false); return }
 
     const projects = data || []
 
     if (selected === 'by_type') {
-      const grouped: Record<string, { count: number; value: number; projects: any[] }> = {}
+      const grouped: Record<string, { count: number; value: number; projects: ProjectReportRow[] }> = {}
       projects.forEach(p => {
         const t = p.type || 'غير محدد'
         if (!grouped[t]) grouped[t] = { count: 0, value: 0, projects: [] }
@@ -128,61 +162,62 @@ export default function ReportsProjectsPage() {
         grouped[t].value += Number(p.estimated_value || 0)
         grouped[t].projects.push(p)
       })
-      setResults(Object.entries(grouped).map(([type, d]) => ({ type, ...d })))
+      setResult({ kind: 'by_type', rows: Object.entries(grouped).map(([type, d]) => ({ type, ...d })) })
 
     } else if (selected === 'by_value') {
-      setResults(projects.map(p => ({
+      setResult({ kind: 'by_value', rows: projects.map(p => ({
         name: p.name,
         type: p.type || '—',
         status: p.status,
         estimated: Number(p.estimated_value || 0),
         actual: Number(p.actual_value || 0),
         diff: Number(p.actual_value || 0) - Number(p.estimated_value || 0),
-      })))
+      })) })
 
     } else if (selected === 'by_status') {
-      const grouped: Record<string, any[]> = {}
+      const grouped: Record<string, ProjectReportRow[]> = {}
       projects.forEach(p => {
         const s = p.status || 'غير محدد'
         if (!grouped[s]) grouped[s] = []
         grouped[s].push(p)
       })
-      setResults(Object.entries(grouped).map(([status, list]) => ({
+      setResult({ kind: 'by_status', rows: Object.entries(grouped).map(([status, list]) => ({
         status,
         count: list.length,
         avg_progress: Math.round(list.reduce((s, p) => s + (p.progress || 0), 0) / list.length),
         projects: list,
-      })))
+      })) })
 
     } else if (selected === 'progress') {
-      setResults(projects.map(p => ({
+      setResult({ kind: 'progress', rows: projects.map(p => ({
         name: p.name,
         status: p.status,
         progress: p.progress || 0,
         start_date: p.start_date,
         end_date: p.end_date,
         estimated_value: Number(p.estimated_value || 0),
-      })))
+      })) })
 
     } else if (selected === 'delayed') {
       const today = new Date().toISOString().split('T')[0]
-      const delayed = projects.filter(p =>
-        p.end_date && p.end_date < today && p.status !== 'مكتمل' && p.status !== 'ملغى'
+      const delayed = projects.filter((p): p is ProjectReportRow & { end_date: string } =>
+        !!p.end_date && p.end_date < today && p.status !== 'مكتمل' && p.status !== 'ملغى'
       )
-      setResults(delayed.map(p => ({
+      setResult({ kind: 'delayed', rows: delayed.map(p => ({
         name: p.name,
         type: p.type || '—',
         status: p.status,
         end_date: p.end_date,
         days_late: Math.floor((new Date().getTime() - new Date(p.end_date).getTime()) / 86400000),
         progress: p.progress || 0,
-      })))
+      })) })
 
     } else if (selected === 'tasks') {
       // جلب المهام لكل مشروع
       const { data: tasks } = await supabase.from('project_tasks')
         .select('project_id, status')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
+      if (request !== requestId.current) return
       const closedStatuses = new Set(['مغلق', 'مغلقة', 'مكتمل', 'مكتملة', 'ملغاة'])
       const taskMap: Record<number, { open: number; closed: number }> = {}
       ;(tasks || []).forEach((t) => {
@@ -190,13 +225,13 @@ export default function ReportsProjectsPage() {
         if (closedStatuses.has(t.status)) taskMap[t.project_id].closed++
         else taskMap[t.project_id].open++
       })
-      setResults(projects.map(p => ({
+      setResult({ kind: 'tasks', rows: projects.map(p => ({
         name: p.name,
         status: p.status,
         open_tasks: taskMap[p.id]?.open || 0,
         closed_tasks: taskMap[p.id]?.closed || 0,
         total_tasks: (taskMap[p.id]?.open || 0) + (taskMap[p.id]?.closed || 0),
-      })))
+      })) })
     }
 
     setLoading(false)
@@ -205,7 +240,7 @@ export default function ReportsProjectsPage() {
   function exportCSV() {
     if (!results.length) return
     const headers = Object.keys(results[0]).filter(k => k !== 'projects')
-    const rows = results.map(r => headers.map(h => r[h] ?? '').join(','))
+    const rows = results.map((r: Record<string, unknown>) => headers.map(h => r[h] ?? '').join(','))
     const csv = [headers.join(','), ...rows].join('\n')
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -257,7 +292,7 @@ export default function ReportsProjectsPage() {
       {/* بطاقات التقارير */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '14px' }}>
         {REPORTS.map(r => (
-          <button key={r.id} onClick={() => { setSelected(r.id); setResults([]) }}
+          <button key={r.id} onClick={() => selectReport(r.id)}
             style={{ textAlign: 'right', padding: '16px', borderRadius: '12px', border: `2px solid ${selected === r.id ? r.color : r.border}`, background: selected === r.id ? r.bg : 'white', cursor: 'pointer', transition: 'all 0.15s' }}>
             <div style={{ fontSize: '1.5rem', marginBottom: '6px' }}>{r.icon}</div>
             <div style={{ fontWeight: 700, fontSize: '0.9rem', color: selected === r.id ? r.color : '#1a1a2e', marginBottom: '4px' }}>{r.title}</div>
@@ -275,7 +310,7 @@ export default function ReportsProjectsPage() {
             <div style={{ fontWeight: 700, color: report.color, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span>{report.icon}</span> {report.title}
             </div>
-            <button onClick={() => { setSelected(null); setResults([]) }}
+            <button onClick={() => selectReport(null)}
               style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
               <X style={{ width: '16px', height: '16px' }} />
             </button>
@@ -329,7 +364,7 @@ export default function ReportsProjectsPage() {
           {results.length > 0 && (
             <div style={{ overflowX: 'auto' }}>
               {/* تقرير حسب النوع */}
-              {selected === 'by_type' && (
+              {result?.kind === 'by_type' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['نوع المشروع', 'عدد المشاريع', 'إجمالي القيمة التقديرية', 'نسبة من الإجمالي'].map(h => (
@@ -337,8 +372,8 @@ export default function ReportsProjectsPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r, i) => {
-                      const total = results.reduce((s, x) => s + x.value, 0)
+                    {result.rows.map((r, i) => {
+                      const total = result.rows.reduce((s, x) => s + x.value, 0)
                       return (
                         <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                           <td style={{ padding: '10px 16px', fontWeight: 600 }}>{r.type}</td>
@@ -359,8 +394,8 @@ export default function ReportsProjectsPage() {
                     })}
                     <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
                       <td style={{ padding: '10px 16px' }}>الإجمالي</td>
-                      <td style={{ padding: '10px 16px', textAlign: 'center' }}>{results.reduce((s, r) => s + r.count, 0)}</td>
-                      <td style={{ padding: '10px 16px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(results.reduce((s, r) => s + r.value, 0))} ر.س</td>
+                      <td style={{ padding: '10px 16px', textAlign: 'center' }}>{result.rows.reduce((s, r) => s + r.count, 0)}</td>
+                      <td style={{ padding: '10px 16px', fontFamily: 'monospace', color: '#0ea77b' }}>{fmt(result.rows.reduce((s, r) => s + r.value, 0))} ر.س</td>
                       <td style={{ padding: '10px 16px' }}>100%</td>
                     </tr>
                   </tbody>
@@ -368,7 +403,7 @@ export default function ReportsProjectsPage() {
               )}
 
               {/* تقرير القيمة */}
-              {selected === 'by_value' && (
+              {result?.kind === 'by_value' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['اسم المشروع', 'النوع', 'الحالة', 'القيمة التقديرية', 'القيمة الفعلية', 'الفرق'].map(h => (
@@ -376,7 +411,7 @@ export default function ReportsProjectsPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '10px 16px', fontWeight: 600 }}>{r.name}</td>
                         <td style={{ padding: '10px 16px', color: '#6b7280' }}>{r.type}</td>
@@ -393,7 +428,7 @@ export default function ReportsProjectsPage() {
               )}
 
               {/* تقرير الحالة */}
-              {selected === 'by_status' && (
+              {result?.kind === 'by_status' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['الحالة', 'عدد المشاريع', 'متوسط التقدم'].map(h => (
@@ -401,7 +436,7 @@ export default function ReportsProjectsPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '10px 16px', fontWeight: 600 }}>{r.status}</td>
                         <td style={{ padding: '10px 16px', textAlign: 'center' }}>
@@ -422,7 +457,7 @@ export default function ReportsProjectsPage() {
               )}
 
               {/* تقرير التقدم */}
-              {selected === 'progress' && (
+              {result?.kind === 'progress' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['اسم المشروع', 'الحالة', 'تاريخ البداية', 'تاريخ النهاية', 'نسبة الإنجاز', 'القيمة التقديرية'].map(h => (
@@ -430,7 +465,7 @@ export default function ReportsProjectsPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '10px 16px', fontWeight: 600 }}>{r.name}</td>
                         <td style={{ padding: '10px 16px' }}><span className="badge badge-blue" style={{ fontSize: '0.68rem' }}>{r.status}</span></td>
@@ -452,7 +487,7 @@ export default function ReportsProjectsPage() {
               )}
 
               {/* تقرير المتأخرة */}
-              {selected === 'delayed' && (
+              {result?.kind === 'delayed' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#fef2f2' }}>
                     {['اسم المشروع', 'النوع', 'الحالة', 'تاريخ الانتهاء المخطط', 'أيام التأخر', 'نسبة الإنجاز'].map(h => (
@@ -460,7 +495,7 @@ export default function ReportsProjectsPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '10px 16px', fontWeight: 600 }}>{r.name}</td>
                         <td style={{ padding: '10px 16px', color: '#6b7280' }}>{r.type}</td>
@@ -477,7 +512,7 @@ export default function ReportsProjectsPage() {
               )}
 
               {/* تقرير المهام */}
-              {selected === 'tasks' && (
+              {result?.kind === 'tasks' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['اسم المشروع', 'الحالة', 'مهام مفتوحة', 'مهام مغلقة', 'الإجمالي', 'نسبة الإغلاق'].map(h => (
@@ -485,7 +520,7 @@ export default function ReportsProjectsPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '10px 16px', fontWeight: 600 }}>{r.name}</td>
                         <td style={{ padding: '10px 16px' }}><span className="badge badge-blue" style={{ fontSize: '0.68rem' }}>{r.status}</span></td>

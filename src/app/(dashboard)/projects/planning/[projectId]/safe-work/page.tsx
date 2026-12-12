@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Save, Shield, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useProjectPlanning } from '../ProjectPlanningContext'
@@ -9,11 +9,9 @@ import PlanningSectionSkip from '@/components/projects/PlanningSectionSkip'
 export default function SafeWorkTabPage() {
   const { tenantId, projectId, planning, reload, readOnly } = useProjectPlanning()
   const [saving, setSaving] = useState(false)
-  const [done, setDone] = useState(false)
-
-  useEffect(() => {
-    setDone(planning?.safe_work_content === 'done')
-  }, [planning?.safe_work_content, planning?.updated_at])
+  const version = `${projectId}:${planning?.updated_at ?? ''}:${planning?.safe_work_content ?? ''}`
+  const [draft, setDraft] = useState<{ version: string; done: boolean } | null>(null)
+  const done = draft?.version === version ? draft.done : planning?.safe_work_content === 'done'
 
   async function handleSave() {
     setSaving(true)
@@ -58,7 +56,7 @@ export default function SafeWorkTabPage() {
         padding: '14px 16px', background: done ? '#fffbeb' : 'var(--bg2)', borderRadius: '10px',
         border: `1px solid ${done ? '#fde68a' : 'var(--border)'}`,
       }}>
-        <input type="checkbox" checked={done} onChange={e => setDone(e.target.checked)} style={{ width: '18px', height: '18px' }} />
+        <input type="checkbox" checked={done} onChange={e => setDraft({ version, done: e.target.checked })} style={{ width: '18px', height: '18px' }} />
         <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>تم إعداد إجراءات العمل الآمنة للمشروع</span>
         {done && <CheckCircle2 style={{ width: '18px', height: '18px', color: '#e6820a', marginRight: 'auto' }} />}
       </label>

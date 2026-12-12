@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Pencil, Trash2, Search } from 'lucide-react'
@@ -231,7 +231,12 @@ export default function ProjectRisksPage() {
 
   const canEdit = currentUser?.role === 'مدير عام' || currentUser?.permissions?.includes('projects_edit')
 
-  useEffect(() => { if (tenant && activeBranch) loadAll() }, [tenant?.id, activeBranch?.id])
+  const runLoadAllEffect = useEffectEvent(() => { if (tenant && activeBranch) loadAll() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadAllEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, activeBranch?.id])
 
   async function loadAll() {
     if (!tenant || !activeBranch) return

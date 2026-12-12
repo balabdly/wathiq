@@ -6,7 +6,21 @@ import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
 type Project  = { id: number; name: string }
-type Props = { projects: Project[]; editItem?: any; onClose: () => void; onSave: () => void }
+type KpiRecord = {
+  id: number
+  actual?: number | string | null
+  kpi_category?: string | null
+  kpi_name?: string | null
+  month?: number | string | null
+  notes?: string | null
+  project_id?: number | string | null
+  source_table?: string | null
+  target?: number | string | null
+  unit?: string | null
+  year?: number | string | null
+}
+
+type Props = { projects: Project[]; editItem?: KpiRecord | null; onClose: () => void; onSave: () => void }
 
 const KPI_TEMPLATES = [
   { name: 'نسبة المطابقة في الزيارات التفتيشية',  category: 'جودة التنفيذ',   unit: '%',      source: 'visits',                     target: 95 },
@@ -25,21 +39,22 @@ export default function QualityKpiModal({ projects, editItem, onClose, onSave }:
   const now = new Date()
   const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']
   const [form, setForm] = useState({
-    year:         editItem?.year         || now.getFullYear(),
-    month:        editItem?.month        || '',
-    project_id:   editItem?.project_id   || '',
+    year:         String(editItem?.year || now.getFullYear()),
+    month:        String(editItem?.month || ''),
+    project_id:   String(editItem?.project_id || ''),
     kpi_name:     editItem?.kpi_name     || '',
     kpi_category: editItem?.kpi_category || 'جودة التنفيذ',
     unit:         editItem?.unit         || '%',
-    target:       editItem?.target       || '',
-    actual:       editItem?.actual       || '',
+    target:       String(editItem?.target ?? ''),
+    source_table: editItem?.source_table ?? undefined,
+    actual:       String(editItem?.actual ?? ''),
     notes:        editItem?.notes        || '',
   })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
   function applyTemplate(tpl: typeof KPI_TEMPLATES[0]) {
-    setForm(f => ({ ...f, kpi_name: tpl.name, kpi_category: tpl.category, unit: tpl.unit, target: tpl.target, source_table: tpl.source }))
+    setForm(f => ({ ...f, kpi_name: tpl.name, kpi_category: tpl.category, unit: tpl.unit, target: String(tpl.target), source_table: tpl.source }))
   }
 
   // حساب الحالة التلقائي
@@ -54,17 +69,17 @@ export default function QualityKpiModal({ projects, editItem, onClose, onSave }:
   async function handleSave() {
     if (!form.kpi_name || !form.target) { toast.error('اسم المؤشر والهدف مطلوبان'); return }
     setSaving(true)
-    const payload: Record<string, any> = {
-      ...form,
+    const { project_id, ...fields } = form
+    const payload = {
+      ...fields,
       tenant_id: tenant?.id,
       year:   Number(form.year),
       target: Number(form.target),
       actual: form.actual ? Number(form.actual) : null,
       month:  form.month || null,
       status: status || null,
+      ...(project_id ? { project_id: Number(project_id) } : {}),
     }
-    if (form.project_id) payload.project_id = Number(form.project_id)
-    else delete payload.project_id
 
     const { error } = editItem
       ? await supabase.from('quality_kpis').update(payload).eq('id', editItem.id)

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -58,27 +58,36 @@ export default function VisitsPage() {
   const [editVisit,     setEditVisit]     = useState<Visit | null>(null)
   const [detailVisit,   setDetail]        = useState<Visit | null>(null)
 
-  useEffect(() => { loadAll() }, [tenant?.id, activeBranch?.id])
-
-  async function loadAll() {
-    if (!tenant || !activeBranch) return
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId || !branchId) return
     setLoading(true)
     const [vRes, pRes] = await Promise.all([
-      visitsApi.getAll(tenant.id, activeBranch.id),
-      projectsApi.getAll(tenant.id, activeBranch.id),
+      visitsApi.getAll(tenantId, branchId),
+      projectsApi.getAll(tenantId, branchId),
     ])
+    if (!isCurrent()) return
     setVisits(vRes.data || [])
     setProjects(pRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId, branchId, setVisits, setProjects])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadAll])
 
   async function handleSave(data: Partial<Visit>) {
     if (!tenant || !activeBranch) return
-    const payload: any = { ...data, tenant_id: tenant.id, branch_id: activeBranch.id,
+    const payload = { ...data, tenant_id: tenant.id, branch_id: activeBranch.id,
       project_id: data.project_id ? Number(data.project_id) : null }
-    Object.keys(payload).forEach(k => payload[k] === undefined && delete payload[k])
     const { error } = await visitsApi.upsert(payload)
-    if (error) { toast.error('خطأ: ' + (error as any)?.message); return }
+    if (error) { toast.error('خطأ: ' + error.message); return }
     await loadAll()
     setShowModal(false); setEditVisit(null)
     toast.success(editVisit ? 'تم التعديل' : 'تمت الإضافة ✅')
@@ -266,7 +275,7 @@ export default function VisitsPage() {
               <tbody>
                 {filtered.map(v => {
                   const proj    = projects.find(p => p.id === v.project_id)
-                  const lc      = (v as any).lifecycle || ''
+                  const lc      = v.lifecycle || ''
                   const lcStyle = LIFECYCLE_STYLE[lc]
                   const isQhse  = !!VISIT_CONFIG[v.type]?.qhsePath
                   return (

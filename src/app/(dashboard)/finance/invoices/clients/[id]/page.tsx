@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { useRouter, useParams } from 'next/navigation'
@@ -49,8 +49,6 @@ export default function ClientProfilePage() {
   const [loading,    setLoading]    = useState(true)
   const [activeTab,  setActiveTab]  = useState<'info' | 'statement' | 'invoices' | 'credits' | 'quotes' | 'stats'>('statement')
 
-  useEffect(() => { if (tenant && clientId) loadAll() }, [tenant?.id, clientId])
-
   async function loadAll() {
     if (!tenant) return
     setLoading(true)
@@ -95,6 +93,16 @@ export default function ClientProfilePage() {
     setStatement(entries)
     setLoading(false)
   }
+
+  const runLoadAllEffect = useEffectEvent(() => {
+    if (!tenant || !clientId) return
+    void loadAll()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadAllEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, clientId])
 
   if (loading) return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '80px' }}>

@@ -1,6 +1,6 @@
 'use client'
 import { getErrorMessage } from '@/lib/utils'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { parseSecBoqCsv } from '@/lib/sec-boq-csv'
@@ -324,7 +324,12 @@ export default function FieldMemosPage() {
 
   const userName = currentUser?.name || currentUser?.username
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id, filter])
+  const runLoadEffect = useEffectEvent(() => { if (tenant) load() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, filter])
 
   async function load() {
     if (!tenant) return

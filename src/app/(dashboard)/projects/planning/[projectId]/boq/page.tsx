@@ -55,21 +55,29 @@ function PlanningBoqPageInner() {
 
   useEffect(() => {
     if (!tenant) return
-    setLoadingFw(true)
-    ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT)
-      .then(contractId => fetchFrameworkBoqItems(tenant.id, contractId))
-      .then(({ data: items }) => {
-        setFrameworkItems((items || []).map(i => ({
-          id: i.id,
-          item_code: i.item_code,
-          description_ar: i.description_ar || i.description_en,
-          unit: i.unit,
-          unit_price: Number(i.unit_price),
-        })))
-      })
-      .catch(() => setFrameworkItems([]))
-      .finally(() => setLoadingFw(false))
-  }, [tenant?.id])
+    let current = true
+    const timer = window.setTimeout(() => {
+      setLoadingFw(true)
+      ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT)
+        .then(contractId => fetchFrameworkBoqItems(tenant.id, contractId))
+        .then(({ data: items }) => {
+          if (!current) return
+          setFrameworkItems((items || []).map(i => ({
+            id: i.id,
+            item_code: i.item_code,
+            description_ar: i.description_ar || i.description_en,
+            unit: i.unit,
+            unit_price: Number(i.unit_price),
+          })))
+        })
+        .catch(() => { if (current) setFrameworkItems([]) })
+        .finally(() => { if (current) setLoadingFw(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenant])
 
   async function handleApprovalUpload(file: File) {
     if (!tenantId || readOnly) return

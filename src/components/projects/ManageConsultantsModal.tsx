@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Pencil, Trash2, UserRound } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -18,7 +18,12 @@ export default function ManageConsultantsModal({ tenantId, onClose, onChanged }:
   const [editId, setEditId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
 
-  useEffect(() => { loadConsultants() }, [tenantId])
+  const runLoadConsultantsEffect = useEffectEvent(() => { loadConsultants() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadConsultantsEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId])
 
   async function loadConsultants() {
     setLoading(true)

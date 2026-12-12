@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useEffectEvent, useState, useMemo, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { fetchBoqVersions, createBoqVersion, activateBoqVersion, replaceBoqVersionLines, formatSupabaseError, resolveBoqVersionForSave } from '@/lib/pmc-service'
 import { updateProjectPlanning } from '@/lib/project-planning-service'
@@ -435,12 +435,14 @@ export default function ProjectEstimateEditor({
       .eq('is_active', true)
       .order('name')
       .then(({ data }) => setMaterialCatalog((data || []) as MaterialCatalogRow[]))
-  }, [tenant?.id])
+  }, [tenant])
 
-  useEffect(() => {
-    if (!planning) return
-    const ov = (planning as { estimate_total_override?: number | null }).estimate_total_override
-    const note = (planning as { estimate_total_note?: string | null }).estimate_total_note
+  const planningVersion = planning ? `${planning.id}:${planning.updated_at}` : null
+  const [previousPlanningVersion, setPreviousPlanningVersion] = useState<string | null>(null)
+  if (planningVersion !== previousPlanningVersion) {
+    setPreviousPlanningVersion(planningVersion)
+    const ov = planning?.estimate_total_override
+    const note = planning?.estimate_total_note
     if (ov != null && Number(ov) > 0) {
       setUseOverride(true)
       setTotalOverride(String(ov))
@@ -450,11 +452,16 @@ export default function ProjectEstimateEditor({
       setTotalOverride('')
       setTotalNote('')
     }
-  }, [planning?.id, planning?.updated_at])
+  }
 
-  useEffect(() => {
+  const runLoadBoqEffect = useEffectEvent(() => {
     if (!tenant || !projectId) return
     loadBoq()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadBoqEffect(), 0)
+    return () => window.clearTimeout(timer)
   }, [tenant?.id, projectId, frameworkMap, isRevision, snapshotByKey])
 
   function mapDbLine(l: ProjectBoqLine & { line_category?: string | null }, snap?: BoqRevisionSnapshotLine): LineRow {

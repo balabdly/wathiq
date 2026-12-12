@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { FileText, Image as ImageIcon, Paperclip, Send, Upload, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '@/lib/supabase'
@@ -33,8 +33,13 @@ export default function ProjectDetailsModal({
     return (members[project.team_id] || []).some(m => m.employee_id === currentUserEmployeeId)
   }, [canEdit, project.team_id, currentUserEmployeeId, team, members])
 
-  useEffect(() => {
+  const runLoadLogsEffect = useEffectEvent(() => {
     loadLogs()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadLogsEffect(), 0)
+    return () => window.clearTimeout(timer)
   }, [project.id])
 
   async function loadLogs() {

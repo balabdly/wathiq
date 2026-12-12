@@ -1,6 +1,6 @@
 'use client'
 import { getErrorMessage } from '@/lib/utils'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { parseSecBoqCsv } from '@/lib/sec-boq-csv'
 import {
@@ -21,7 +21,12 @@ export default function FrameworkCatalogPage() {
   const [loading, setLoading] = useState(true)
   const [importing, setImporting] = useState(false)
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id, search])
+  const runLoadEffect = useEffectEvent(() => { if (tenant) load() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, search])
 
   async function load() {
     if (!tenant) return

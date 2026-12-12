@@ -1,7 +1,7 @@
 // src/app/(dashboard)/finance/purchases/orders/page.tsx
 'use client'
 import { escapeHtml } from '@/lib/escape-html'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useEffectEvent, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Printer, Trash2, Pencil, Search, ShoppingCart, Eye, FileText } from 'lucide-react'
@@ -156,7 +156,6 @@ function POModal({ po, vendors, projects, warehouses, tenantId, onClose, onSave 
   })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
-  useEffect(() => { if (po) loadItems(); else generateNumber() }, [])
   async function loadItems() {
     const { data } = await supabase.from('finance_purchase_order_items').select('*').eq('po_id', po!.id).order('id')
     if (data && data.length > 0) setItems(data)
@@ -165,6 +164,17 @@ function POModal({ po, vendors, projects, warehouses, tenantId, onClose, onSave 
     const { count } = await supabase.from('finance_purchase_orders').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
     set('po_number', `PO-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
   }
+
+  const runLoadItemsEffect = useEffectEvent(() => {
+    if (po) void loadItems()
+    else void generateNumber()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadItemsEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   const selectedVendor = vendors.find(v => v.id === Number(form.vendor_id))
   const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
   const vatAmount = Math.round(subtotal * (Number(form.vat_rate) / 100) * 100) / 100
@@ -331,7 +341,12 @@ export default function PurchaseOrdersPage() {
   const [viewPO, setViewPO]           = useState<PurchaseOrder | null>(null)
   const [viewPOItems, setViewPOItems] = useState<POItem[]>([])
 
-  useEffect(() => { if (tenantId) loadPurchaseOrders(1) }, [tenantId])
+  const runLoadPurchaseOrdersEffect = useEffectEvent(() => { if (tenantId) loadPurchaseOrders(1) })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadPurchaseOrdersEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId])
 
   async function loadPurchaseOrders(page = 1, q = search) {
     if (!tenantId) return

@@ -21,7 +21,7 @@ export default function FormationTab({ data }: { data: TeamsPageData }) {
   const [busyId, setBusyId] = useState<number | null>(null)
 
   const selected = teams.find(t => t.id === selectedId) ?? null
-  const teamMembers = selected ? (members[selected.id] || []) : []
+  const teamMembers = useMemo(() => selected ? (members[selected.id] || []) : [], [members, selected])
   const memberEmpIds = useMemo(() => new Set(teamMembers.map(m => m.employee_id)), [teamMembers])
 
   const filteredTeams = useMemo(() => {

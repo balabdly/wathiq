@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useEffectEvent, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { FileSpreadsheet, FolderOpen, Package, Pencil, Plus, Save, Search, Trash2, Upload, Warehouse, X } from 'lucide-react'
@@ -360,8 +360,8 @@ function MaterialDefineModal({ tenantId, branchId, warehouses, onClose, onSave }
         </div>
         {/* تبويبات */}
         <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', background: '#f8fafc' }}>
-          {[{ id: 'manual', label: '✍️ يدوي' }, { id: 'import', label: '📊 استيراد Excel' }].map(t => (
-            <button key={t.id} onClick={() => setTab(t.id as any)}
+          {([{ id: 'manual', label: '✍️ يدوي' }, { id: 'import', label: '📊 استيراد Excel' }] as const).map(t => (
+            <button key={t.id} onClick={() => setTab(t.id)}
               style={{ flex: 1, padding: '10px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem',
                 background: tab === t.id ? 'white' : 'transparent',
                 color: tab === t.id ? '#1a56db' : '#9ca3af',
@@ -614,7 +614,10 @@ function ImportMaterialsModal({ tenantId, branchId, warehouse, existingNames, on
   onClose: () => void; onSave: () => void
 }) {
   const [raw,     setRaw]     = useState('')
-  const [rows,    setRows]    = useState<any[]>([])
+  const [rows,    setRows]    = useState<{
+    idx: number; name: string; unit: string; qty: number; reorder: number
+    source: string; catalog: string; sec: string; location: string; status: string; reason: string
+  }[]>([])
   const [saving,  setSaving]  = useState(false)
   const [phase,   setPhase]   = useState<'paste' | 'preview'>('paste')
 
@@ -830,12 +833,22 @@ export default function WarehousesPage() {
   const canEdit = currentUser?.permissions?.includes('inventory') || currentUser?.role === 'مدير عام'
   const selWh   = warehouses.find(w => w.id === selWhId)
 
-  useEffect(() => { if (tenant && activeBranch) loadData() }, [tenant?.id, activeBranch?.id])
+  const runLoadDataEffect = useEffectEvent(() => { if (tenant && activeBranch) loadData() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadDataEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, activeBranch?.id])
 
   // فتح مستودع محدد قادماً من صفحة الأرصدة (?wh=)
-  useEffect(() => {
+  const runSelectWhEffect = useEffectEvent(() => {
     const whParam = new URLSearchParams(window.location.search).get('wh')
     if (whParam && tenant) selectWh(Number(whParam))
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runSelectWhEffect(), 0)
+    return () => window.clearTimeout(timer)
   }, [tenant?.id])
 
   async function selectWh(whId: number) {

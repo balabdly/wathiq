@@ -11,6 +11,8 @@ import { hashPassword } from '@/lib/auth'
 import { normalizeLoginUsername } from '@/lib/loginUsername'
 import { assertTenantUserLimit } from '@/lib/tenant-user-limit'
 
+import type { EmployeeManager } from './HRModal'
+
 const WORK_LOCATIONS = ['الرياض','جدة','مكة المكرمة','المدينة المنورة','الدمام','الخبر','الأحساء','القطيف','حائل','تبوك','الجوف','نجران','عسير','جازان','الباحة']
 const CONTRACT_TYPES = ['دوام كامل','دوام جزئي','مؤقت','موسمي']
 const GENDERS       = ['ذكر','أنثى']
@@ -48,7 +50,7 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
   const [saving,     setSaving]     = useState(false)
   const [saved,      setSaved]      = useState(false)
   const [departments, setDepartments] = useState<Department[]>([])
-  const [managers,    setManagers]    = useState<any[]>([])
+  const [managers,    setManagers]    = useState<EmployeeManager[]>([])
   const [jobTitles,   setJobTitles]   = useState<JobTitle[]>([])
 
   const [form, setForm] = useState({
@@ -69,21 +71,39 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
-  useEffect(() => {
-    if (!tenant) return
-    // جلب الأقسام
-    supabase.from('hr_departments').select('*').eq('tenant_id', tenant.id).then(({ data }) => setDepartments(data || []))
-    // جلب المديرين
-    supabase.from('employees').select('id, name, role').eq('tenant_id', tenant.id).eq('is_active', true).then(({ data }) => setManagers(data || []))
-  }, [tenant?.id])
+  const tenantId = tenant?.id
+  const departmentId = departments.find(department => department.name === form.department)?.id
 
-  async function handleDeptChange(deptName: string) {
-    set('department', deptName)
-    if (!tenant || !deptName) return
-    const { data: jt } = await supabase.from('hr_job_titles').select('*').eq('tenant_id', tenant.id)
-    setJobTitles((jt || []).filter((j: any) => !j.department_id || departments.find(d => d.name === deptName)?.id === j.department_id))
-    const dept = departments.find(d => d.name === deptName)
-    if (dept?.manager_id) set('direct_manager', String(dept.manager_id))
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    void supabase.from('hr_departments').select('*').eq('tenant_id', tenantId)
+      .then(({ data }) => { if (current) setDepartments(data || []) })
+    void supabase.from('employees').select('id, name, role').eq('tenant_id', tenantId).eq('is_active', true)
+      .then(({ data }) => { if (current) setManagers(data || []) })
+    return () => { current = false }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId || !form.department) return
+    let current = true
+    void supabase.from('hr_job_titles').select('*').eq('tenant_id', tenantId)
+      .overrideTypes<JobTitle[], { merge: false }>()
+      .then(({ data }) => {
+        if (current) setJobTitles((data || []).filter(job => !job.department_id || job.department_id === departmentId))
+      })
+    return () => { current = false }
+  }, [tenantId, form.department, departmentId])
+
+  function handleDeptChange(deptName: string) {
+    const department = departments.find(item => item.name === deptName)
+    setJobTitles([])
+    setForm(previous => ({
+      ...previous,
+      department: deptName,
+      job_title: '',
+      direct_manager: department?.manager_id ? String(department.manager_id) : previous.direct_manager,
+    }))
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -135,7 +155,7 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
       }
 
       // إدراج في hr_employees مع حفظ الاسم الكامل
-      const hrPayload: Record<string, any> = {
+      const hrPayload = {
         tenant_id: tenant.id, 
         employee_id: newEmp?.id || null,
         employee_number: empNum,
@@ -172,7 +192,6 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
         notes: form.notes.trim() || null, 
         is_active: true,
       }
-      Object.keys(hrPayload).forEach(k => { if (hrPayload[k] === undefined) delete hrPayload[k] })
 
       const { data: newHR, error } = await supabase.from('hr_employees').insert(hrPayload).select('id').single()
       if (error) throw error

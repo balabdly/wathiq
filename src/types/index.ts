@@ -163,6 +163,9 @@ export interface Visit {
   work_order_source?: string
   work_order_receiver?: string
   correction_notes?: string
+  correction_date?: string
+  correction_files?: Attachment[]
+  approval_notes?: string
   latitude?: number | string | null
   longitude?: number | string | null
   corrective?: string

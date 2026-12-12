@@ -7,7 +7,24 @@ import toast from 'react-hot-toast'
 
 type Supplier = { id: number; name: string; category: string }
 type Project  = { id: number; name: string }
-type Props = { suppliers: Supplier[]; projects: Project[]; editItem?: any; onClose: () => void; onSave: () => void }
+type SupplierEvalRecord = {
+  id: number
+  compliance_score?: number | string | null
+  corrective_needed?: boolean | null
+  delivery_score?: number | string | null
+  eval_date?: string | null
+  eval_period?: string | null
+  evaluator_name?: string | null
+  notes?: string | null
+  project_id?: number | string | null
+  quality_score?: number | string | null
+  safety_score?: number | string | null
+  strengths?: string | null
+  supplier_id?: number | string | null
+  weaknesses?: string | null
+}
+
+type Props = { suppliers: Supplier[]; projects: Project[]; editItem?: SupplierEvalRecord | null; onClose: () => void; onSave: () => void }
 
 const ScoreRow = ({ label, value, color, onChange }: { label: string; value: number; color: string; onChange: (score: number) => void }) => (
   <div>
@@ -30,14 +47,14 @@ export default function SupplierEvalModal({ suppliers, projects, editItem, onClo
   const { tenant } = useStore()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
-    supplier_id:       editItem?.supplier_id       || '',
-    project_id:        editItem?.project_id        || '',
+    supplier_id:       String(editItem?.supplier_id || ''),
+    project_id:        String(editItem?.project_id || ''),
     eval_date:         editItem?.eval_date         || new Date().toISOString().split('T')[0],
     eval_period:       editItem?.eval_period        || '',
-    quality_score:     editItem?.quality_score     || '',
-    delivery_score:    editItem?.delivery_score    || '',
-    compliance_score:  editItem?.compliance_score  || '',
-    safety_score:      editItem?.safety_score      || '',
+    quality_score:     (editItem?.quality_score || '') as string | number,
+    delivery_score:    (editItem?.delivery_score || '') as string | number,
+    compliance_score:  (editItem?.compliance_score || '') as string | number,
+    safety_score:      (editItem?.safety_score || '') as string | number,
     evaluator_name:    editItem?.evaluator_name    || '',
     strengths:         editItem?.strengths         || '',
     weaknesses:        editItem?.weaknesses        || '',
@@ -56,8 +73,9 @@ export default function SupplierEvalModal({ suppliers, projects, editItem, onClo
   async function handleSave() {
     if (!form.supplier_id || !form.eval_date) { toast.error('المورد والتاريخ مطلوبان'); return }
     setSaving(true)
-    const payload: Record<string, any> = {
-      ...form,
+    const { project_id, ...fields } = form
+    const payload = {
+      ...fields,
       tenant_id: tenant?.id,
       supplier_id: Number(form.supplier_id),
       quality_score:    form.quality_score    ? Number(form.quality_score)    : null,
@@ -65,9 +83,8 @@ export default function SupplierEvalModal({ suppliers, projects, editItem, onClo
       compliance_score: form.compliance_score ? Number(form.compliance_score) : null,
       safety_score:     form.safety_score     ? Number(form.safety_score)     : null,
       overall_score:    avgScore ? Number(avgScore) : null,
+      ...(project_id ? { project_id: Number(project_id) } : {}),
     }
-    if (form.project_id) payload.project_id = Number(form.project_id)
-    else delete payload.project_id
 
     const { error } = editItem
       ? await supabase.from('quality_supplier_evaluations').update(payload).eq('id', editItem.id)

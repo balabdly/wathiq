@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Save, Upload, Paperclip, FileText } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { getErrorMessage, isDateRangeInvalid, formatDate } from '@/lib/utils'
@@ -32,6 +32,11 @@ function FileField({ label, fileName, onUpload }: {
 }
 
 export default function PermitTabPage() {
+  const { projectId, planning, project } = useProjectPlanning()
+  return <PlanningForm key={`${projectId}:${planning?.updated_at ?? ''}:${project.start_date ?? ''}:${project.end_date ?? ''}`} />
+}
+
+function PlanningForm() {
   const { tenantId, projectId, planning, project, reload, readOnly } = useProjectPlanning()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
@@ -86,14 +91,6 @@ export default function PermitTabPage() {
     return true
   }
 
-  useEffect(() => {
-    if (!planning) return
-    setForm({
-      permit_number: planning.permit_number || '',
-      permit_start: planning.permit_start || '',
-      permit_end: planning.permit_end || '',
-    })
-  }, [planning?.id, planning?.updated_at])
 
   async function save(extra?: Record<string, string | null>) {
     if (!validateDates()) return

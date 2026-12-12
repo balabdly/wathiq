@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { TrendingDown, Play, CheckCircle } from 'lucide-react'
@@ -35,36 +35,40 @@ export default function DepreciationPage() {
   const [logs,     setLogs]     = useState<DepLog[]>([])
   const [loading,  setLoading]  = useState(true)
   const [running,  setRunning]  = useState(false)
-  const [preview,  setPreview]  = useState<{ asset: Asset; amount: number; already: boolean }[]>([])
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
-  useEffect(() => { if (assets.length) buildPreview() }, [assets, selMonth, selYear])
-
-  async function loadAll() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [aRes, lRes] = await Promise.all([
-      supabase.from('finance_assets').select('*').eq('tenant_id', tenant.id).eq('status', 'نشط').order('asset_no'),
+      supabase.from('finance_assets').select('*').eq('tenant_id', tenantId).eq('status', 'نشط').order('asset_no'),
       supabase.from('finance_asset_depreciation').select('*, asset:finance_assets(name,asset_no)')
-        .eq('tenant_id', tenant.id).order('dep_date', { ascending: false }).limit(200),
+        .eq('tenant_id', tenantId).order('dep_date', { ascending: false }).limit(200).overrideTypes<DepLog[], { merge: false }>(),
     ])
+    if (!isCurrent()) return
     setAssets(aRes.data || [])
     setLogs(lRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
 
-  function buildPreview() {
-    const list = assets.map(a => {
-      const alreadyDone = logs.some(l => l.asset_id === a.id && l.month === selMonth && l.year === selYear)
-      // حساب الإهلاك — للرصيد المتناقص نحسب من القيمة الدفترية الحالية
-      const depAmt = Math.min(
-        Number(a.monthly_depreciation),
-        Math.max(0, Number(a.book_value) - Number(a.salvage_value))
-      )
-      return { asset: a, amount: depAmt, already: alreadyDone }
-    }).filter(p => p.amount > 0)
-    setPreview(list)
-  }
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadAll])
+
+  const preview = assets.map(asset => {
+    const already = logs.some(log => log.asset_id === asset.id && log.month === selMonth && log.year === selYear)
+    const amount = Math.min(
+      Number(asset.monthly_depreciation),
+      Math.max(0, Number(asset.book_value) - Number(asset.salvage_value))
+    )
+    return { asset, amount, already }
+  }).filter(item => item.amount > 0)
 
   async function runDepreciation() {
     if (!tenant) return
@@ -174,7 +178,7 @@ export default function DepreciationPage() {
           { label: 'تنتظر التنفيذ',           value: String(pendingCount),            color: '#c81e1e', bg: '#fef2f2', isCount: true },
         ].map(kpi => (
           <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-            <div style={{ fontSize: (kpi as any).isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
+            <div style={{ fontSize: kpi.isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
           </div>
         ))}
@@ -272,7 +276,7 @@ export default function DepreciationPage() {
                   <tr key={l.id} style={{ borderBottom: '1px solid var(--bg2)' }}
                     onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg2)')}
                     onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                    <td style={{ padding: '10px 12px', fontWeight: 600 }}>{(l as any).asset?.name || '#' + l.asset_id}</td>
+                    <td style={{ padding: '10px 12px', fontWeight: 600 }}>{l.asset?.name || '#' + l.asset_id}</td>
                     <td style={{ padding: '10px 12px', fontSize: '0.82rem' }}>{ARABIC_MONTHS[l.month-1]} {l.year}</td>
                     <td style={{ padding: '10px 12px', color: '#e6820a', fontWeight: 700 }}>{fmt(l.amount)} ر.س</td>
                     <td style={{ padding: '10px 12px', color: '#e6820a' }}>{fmt(l.accumulated_after)} ر.س</td>

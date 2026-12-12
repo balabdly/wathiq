@@ -11,7 +11,7 @@ export type HrEmployeeProfile = {
 }
 
 export function resolveHrEmployeeId(
-  currentUser: (Employee & { hr_employee_id?: number }) | null,
+  currentUser: Pick<Employee, 'id' | 'hr_employee_id'> | null,
   hrEmployees: HrEmployeeProfile[],
 ): number | null {
   if (!currentUser) return null

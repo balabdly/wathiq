@@ -1,6 +1,6 @@
 'use client'
 import { getErrorMessage } from '@/lib/utils'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Eye, Pencil, Plus, Save, Trash2, X, DollarSign } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useProjectPlanning } from '../ProjectPlanningContext'
@@ -45,7 +45,12 @@ export default function CostsTabPage() {
     setLoading(false)
   }
 
-  useEffect(() => { load() }, [tenantId, projectId, planning?.cost_plan_notes])
+  const runLoadEffect = useEffectEvent(() => { void load() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId, projectId, planning?.cost_plan_notes])
 
   const totalExpenses = items.reduce((s, i) => s + Number(i.planned_amount || 0), 0)
   const contractValue = Number(project.estimated_value || 0)

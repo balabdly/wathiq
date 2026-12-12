@@ -1,13 +1,21 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, FileText, Trash2, Printer, X, Save } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { HREmployee } from '../hr_types'
 
-export default function JobOffersTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HREmployee[] }) {
+type JobOffer = {
+  id: number
+  candidate_name: string; job_title: string; department: string | null; division: string | null
+  contract_type: string; basic_salary: number; housing_allow: number; transport_allow: number
+  other_allow: number; total_salary: number; start_date: string; offer_date: string
+  offer_expiry: string | null; notes: string | null; status: string
+}
+
+export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: string; name: string }; hrEmployees: HREmployee[] }) {
   const [mode, setMode] = useState<'list' | 'create'>('list')
-  const [offers, setOffers] = useState<any[]>([])
+  const [offers, setOffers] = useState<JobOffer[]>([])
   const [loading, setLoading] = useState(false)
   const [ceoName, setCeoName] = useState('')
 
@@ -39,23 +47,31 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: any; hrE
 
   const totalSalary = Number(form.basic_salary) + Number(form.housing_allow) + Number(form.transport_allow) + Number(form.other_allow)
 
-  useEffect(() => { loadData() }, [tenant?.id])
-
-  async function loadData() {
-    if (!tenant) return
+  const tenantId = tenant.id
+  const loadData = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const [offersRes, tenantRes] = await Promise.all([
-      supabase.from('hr_job_offers').select('*').eq('tenant_id', tenant.id).order('created_at', { ascending: false }),
-      supabase.from('tenants').select('ceo_id').eq('id', tenant.id).single(),
+      supabase.from('hr_job_offers').select('*').eq('tenant_id', tenantId).order('created_at', { ascending: false }).overrideTypes<JobOffer[], { merge: false }>(),
+      supabase.from('tenants').select('ceo_id').eq('id', tenantId).single(),
     ])
+    if (!isCurrent()) return
     setOffers(offersRes.data || [])
     // جلب اسم CEO
     if (tenantRes.data?.ceo_id) {
       const { data: ceo } = await supabase.from('employees').select('name').eq('id', tenantRes.data.ceo_id).single()
-      if (ceo) setCeoName(ceo.name)
+      if (isCurrent()) setCeoName(ceo?.name ?? '')
+    } else setCeoName('')
+    if (isCurrent()) setLoading(false)
+  }, [tenantId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadData(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
     }
-    setLoading(false)
-  }
+  }, [loadData])
 
   // عند اختيار موظف من النظام — تعبئة تلقائية
   function fillFromEmployee(hrEmpId: string) {
@@ -110,7 +126,7 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: any; hrE
   }
 
   // توليد PDF
-  function generatePDF(offer: any) {
+  function generatePDF(offer: JobOffer | null) {
     const offerData = offer || {
       ...form,
       basic_salary: Number(form.basic_salary),

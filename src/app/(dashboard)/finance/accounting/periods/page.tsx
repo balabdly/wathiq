@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/accounting/periods/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
@@ -28,7 +28,12 @@ function FiscalPeriodsTab({ tenantId }: { tenantId: string }) {
   const [yearCloseEntry, setYearCloseEntry] = useState<string | null>(null)   // رقم قيد الإقفال السنوي إن وجد
   const [closingYear, setClosingYear]       = useState(false)
 
-  useEffect(() => { load() }, [year])
+  const runLoadEffect = useEffectEvent(() => { load() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [year])
 
   async function load() {
     setLoading(true)

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Save, ShieldAlert, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useProjectPlanning } from '../ProjectPlanningContext'
@@ -9,11 +9,9 @@ import PlanningSectionSkip from '@/components/projects/PlanningSectionSkip'
 export default function RisksTabPage() {
   const { tenantId, projectId, planning, reload, readOnly } = useProjectPlanning()
   const [saving, setSaving] = useState(false)
-  const [done, setDone] = useState(false)
-
-  useEffect(() => {
-    setDone(planning?.risks_assessment_content === 'done')
-  }, [planning?.risks_assessment_content, planning?.updated_at])
+  const version = `${projectId}:${planning?.updated_at ?? ''}:${planning?.risks_assessment_content ?? ''}`
+  const [draft, setDraft] = useState<{ version: string; done: boolean } | null>(null)
+  const done = draft?.version === version ? draft.done : planning?.risks_assessment_content === 'done'
 
   async function handleSave() {
     setSaving(true)
@@ -54,7 +52,7 @@ export default function RisksTabPage() {
         padding: '14px 16px', background: done ? '#fef2f2' : 'var(--bg2)', borderRadius: '10px',
         border: `1px solid ${done ? '#fecaca' : 'var(--border)'}`,
       }}>
-        <input type="checkbox" checked={done} onChange={e => setDone(e.target.checked)} style={{ width: '18px', height: '18px' }} />
+        <input type="checkbox" checked={done} onChange={e => setDraft({ version, done: e.target.checked })} style={{ width: '18px', height: '18px' }} />
         <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>تم تقييم مخاطر المشروع</span>
         {done && <CheckCircle2 style={{ width: '18px', height: '18px', color: '#c81e1e', marginRight: 'auto' }} />}
       </label>
