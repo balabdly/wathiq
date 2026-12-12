@@ -6,7 +6,14 @@ import { fetchExecutionProjects, type ExecutionProject } from '@/lib/project-exe
 import { ExecutionContext, type ExecutionContextValue } from './ExecutionContext'
 
 export default function ExecutionLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}:${state.activeBranch?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant, activeBranch } = useStore()
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
   const pathname = usePathname()
   const isProjectDetail = /\/projects\/execution\/\d+/.test(pathname || '')
 
@@ -15,8 +22,8 @@ export default function ExecutionLayout({ children }: { children: React.ReactNod
   const [kpis, setKpis] = useState({ total: 0, assigned: 0, unassigned: 0 })
 
   const reload = useCallback(async () => {
-    if (!tenant) return
-    const { data } = await fetchExecutionProjects(tenant.id, activeBranch?.id)
+    if (!tenantId) return
+    const { data } = await fetchExecutionProjects(tenantId, branchId)
     const list = data || []
     setProjects(list)
     setKpis({
@@ -24,16 +31,19 @@ export default function ExecutionLayout({ children }: { children: React.ReactNod
       assigned: list.filter(p => p.team_id).length,
       unassigned: list.filter(p => !p.team_id).length,
     })
-  }, [tenant?.id, activeBranch?.id])
+  }, [tenantId, branchId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    reload().finally(() => setLoading(false))
-  }, [tenant?.id, activeBranch?.id, reload])
-
-  useEffect(() => { reload() }, [pathname, reload])
-
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void reload().finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [pathname, reload, tenantId])
   const ctx: ExecutionContextValue = {
     tenantId: tenant?.id || null,
     branchId: activeBranch?.id || null,

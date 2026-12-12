@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -9,8 +9,16 @@ import { DEFAULT_SEC_CONTRACT } from '@/lib/sec-workflow'
 import { InitiationContext, type InitiationProject, type FrameworkBoqRow } from './InitiationContext'
 
 export default function InitiationLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}:${state.activeBranch?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant, activeBranch } = useStore()
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
   const pathname = usePathname()
+  const lastKpiPath = useRef(pathname)
 
   const [projects, setProjects] = useState<InitiationProject[]>([])
   const [projectTypes, setProjectTypes] = useState<{ id: number; code: string; name: string }[]>([])
@@ -20,17 +28,17 @@ export default function InitiationLayout({ children }: { children: React.ReactNo
   const [kpis, setKpis] = useState({ total: 0, readyForPlanning: 0, noClient: 0 })
 
   const reloadShared = useCallback(async () => {
-    if (!tenant) return
+    if (!tenantId) return
     const [basketRes, typesRes, consultantsRes] = await Promise.all([
-      fetchInitiationBasketProjects(tenant.id),
+      fetchInitiationBasketProjects(tenantId),
       supabase.from('project_types')
         .select('id, code, name')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .order('name'),
       supabase.from('project_consultants')
         .select('id, name')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .order('name'),
     ])
@@ -39,8 +47,8 @@ export default function InitiationLayout({ children }: { children: React.ReactNo
     setConsultants(consultantsRes.data || [])
 
     try {
-      const contractId = await ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT)
-      const { data: items } = await fetchFrameworkBoqItems(tenant.id, contractId)
+      const contractId = await ensureDefaultSecContract(tenantId, DEFAULT_SEC_CONTRACT)
+      const { data: items } = await fetchFrameworkBoqItems(tenantId, contractId)
       setFrameworkItems((items || []).map(i => ({
         id: i.id,
         item_code: i.item_code,
@@ -51,33 +59,43 @@ export default function InitiationLayout({ children }: { children: React.ReactNo
     } catch {
       setFrameworkItems([])
     }
-  }, [tenant?.id])
+  }, [tenantId])
 
   const reloadKpis = useCallback(async () => {
-    if (!tenant) return
-    const { data } = await fetchInitiationBasketProjects(tenant.id)
+    if (!tenantId) return
+    const { data } = await fetchInitiationBasketProjects(tenantId)
     const list = data || []
     setKpis({
       total: list.length,
       readyForPlanning: list.filter(p => p.client_id).length,
       noClient: list.filter(p => !p.client_id).length,
     })
-  }, [tenant?.id])
+  }, [tenantId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    Promise.all([reloadShared(), reloadKpis()]).finally(() => setLoading(false))
-  }, [tenant?.id, reloadShared, reloadKpis])
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void Promise.all([reloadShared(), reloadKpis()]).finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [reloadShared, reloadKpis, tenantId])
 
-  useEffect(() => { reloadKpis() }, [pathname, reloadKpis])
-
+  useEffect(() => {
+    if (lastKpiPath.current === pathname) return
+    lastKpiPath.current = pathname
+    const timer = window.setTimeout(() => { void reloadKpis() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [pathname, reloadKpis])
   const isDetail = /\/projects\/initiation\/\d+/.test(pathname || '')
 
   return (
     <InitiationContext.Provider value={{
       tenantId: tenant?.id || null,
-      branchId: activeBranch?.id || null,
+      branchId: branchId || null,
       projects,
       projectTypes,
       consultants,

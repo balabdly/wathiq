@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/purchases/layout.tsx
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
@@ -22,8 +22,15 @@ const TABS = [
 ]
 
 export default function PurchasesLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant } = useStore()
+  const tenantId = tenant?.id
   const pathname = usePathname()
+  const lastKpiPath = useRef(pathname)
 
   const [vendors, setVendors]       = useState<Vendor[]>([])
   const [projects, setProjects]     = useState<Project[]>([])
@@ -34,22 +41,22 @@ export default function PurchasesLayout({ children }: { children: React.ReactNod
   const [kpis, setKpis] = useState({ totalPO: 0, totalInv: 0, totalPaid: 0, totalDue: 0 })
 
   const reloadShared = useCallback(async () => {
-    if (!tenant) return
+    if (!tenantId) return
     const [venRes, projRes, whRes] = await Promise.all([
-      supabase.from('finance_vendors').select('*').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('projects').select('id, name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('warehouses').select('id, name, wh_type').eq('tenant_id', tenant.id),
+      supabase.from('finance_vendors').select('*').eq('tenant_id', tenantId).order('name'),
+      supabase.from('projects').select('id, name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('warehouses').select('id, name, wh_type').eq('tenant_id', tenantId),
     ])
     setVendors(venRes.data || [])
     setProjects(projRes.data || [])
     setWarehouses(whRes.data || [])
-  }, [tenant?.id])
+  }, [tenantId])
 
   const reloadKpis = useCallback(async () => {
-    if (!tenant) return
+    if (!tenantId) return
     const [poRes, invRes] = await Promise.all([
-      supabase.from('finance_purchase_orders').select('total_amount').eq('tenant_id', tenant.id),
-      supabase.from('finance_vendor_invoices').select('total_amount, status').eq('tenant_id', tenant.id),
+      supabase.from('finance_purchase_orders').select('total_amount').eq('tenant_id', tenantId),
+      supabase.from('finance_vendor_invoices').select('total_amount, status').eq('tenant_id', tenantId),
     ])
     const totalPO  = (poRes.data || []).reduce((s, p) => s + Number(p.total_amount), 0)
     const invData  = invRes.data || []
@@ -57,16 +64,27 @@ export default function PurchasesLayout({ children }: { children: React.ReactNod
     const totalPaid= invData.filter((i) => i.status === 'مدفوعة').reduce((s, i) => s + Number(i.total_amount), 0)
     const totalDue = invData.filter((i) => i.status !== 'مدفوعة' && i.status !== 'ملغاة' && i.status !== 'مرتجعة').reduce((s, i) => s + Number(i.total_amount), 0)
     setKpis({ totalPO, totalInv, totalPaid, totalDue })
-  }, [tenant?.id])
+  }, [tenantId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    Promise.all([reloadShared(), reloadKpis()]).finally(() => setLoading(false))
-  }, [tenant?.id])
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void Promise.all([reloadShared(), reloadKpis()]).finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [reloadShared, reloadKpis, tenantId])
 
-  // ══ إعادة تحميل KPIs عند العودة لصفحة أوامر الشراء أو الفواتير (بعد أي إضافة/تعديل) ══
-  useEffect(() => { reloadKpis() }, [pathname])
+  useEffect(() => {
+    if (lastKpiPath.current === pathname) return
+    lastKpiPath.current = pathname
+    const timer = window.setTimeout(() => { void reloadKpis() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [pathname, reloadKpis])
+
 
   const activeTab = TABS.find(t => pathname?.startsWith(t.href))
 

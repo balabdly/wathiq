@@ -16,7 +16,13 @@ const TABS = [
 ]
 
 export default function TreasuryLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant } = useStore()
+  const tenantId = tenant?.id
   const pathname = usePathname()
 
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
@@ -26,14 +32,14 @@ export default function TreasuryLayout({ children }: { children: React.ReactNode
   const [loading, setLoading]           = useState(true)
 
   const reloadAll = useCallback(async () => {
-    if (!tenant) return
+    if (!tenantId) return
     setLoading(true)
     const [balRes, cusRes, caRes, projRes, empRes] = await Promise.all([
-      supabase.rpc('get_cash_account_balances', { p_tenant_id: tenant.id }),
-      supabase.from('finance_employee_custody').select('*, project:projects(name)').eq('tenant_id', tenant.id).order('custody_date', { ascending: false }),
-      supabase.from('finance_cash_accounts').select('*').eq('tenant_id', tenant.id).order('is_active', { ascending: false }).order('name'),
-      supabase.from('projects').select('id,name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_employees').select('id, employee_id, employee:employees!hr_employees_employee_id_fkey(name)').eq('tenant_id', tenant.id).eq('is_active', true)
+      supabase.rpc('get_cash_account_balances', { p_tenant_id: tenantId }),
+      supabase.from('finance_employee_custody').select('*, project:projects(name)').eq('tenant_id', tenantId).order('custody_date', { ascending: false }),
+      supabase.from('finance_cash_accounts').select('*').eq('tenant_id', tenantId).order('is_active', { ascending: false }).order('name'),
+      supabase.from('projects').select('id,name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('hr_employees').select('id, employee_id, employee:employees!hr_employees_employee_id_fkey(name)').eq('tenant_id', tenantId).eq('is_active', true)
         .overrideTypes<{ id: number; employee: { name: string } | { name: string }[] | null }[], { merge: false }>(),
     ])
     setCustodies(cusRes.data || [])
@@ -51,9 +57,13 @@ export default function TreasuryLayout({ children }: { children: React.ReactNode
       name: Array.isArray(e.employee) ? e.employee[0]?.name : e.employee?.name || '—',
     })).filter((e) => e.name !== '—'))
     setLoading(false)
-  }, [tenant?.id])
+  }, [tenantId])
 
-  useEffect(() => { reloadAll() }, [tenant?.id])
+  useEffect(() => {
+    if (!tenantId) return
+    const timer = window.setTimeout(() => { void reloadAll() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [tenantId, reloadAll])
 
   const netBalance    = cashAccounts.reduce((s, a) => s + (a.balance || 0), 0)
   const openCustodies = custodies.filter(c => c.status === 'مفتوحة').reduce((s, c) => s + Number(c.amount) - Number(c.settled_amount), 0)

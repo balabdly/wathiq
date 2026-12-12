@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/invoices/layout.tsx
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
@@ -20,8 +20,15 @@ const TABS = [
 ]
 
 export default function SalesLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant } = useStore()
+  const tenantId = tenant?.id
   const pathname = usePathname()
+  const lastKpiPath = useRef(pathname)
 
   const [clients, setClients]         = useState<Client[]>([])
   const [projects, setProjects]       = useState<Project[]>([])
@@ -33,37 +40,47 @@ export default function SalesLayout({ children }: { children: React.ReactNode })
   const [kpis, setKpis] = useState({ totalInvoiced: 0, totalCollected: 0, totalPending: 0 })
 
   const reloadShared = useCallback(async () => {
-    if (!tenant) return
+    if (!tenantId) return
     const [clRes, compRes, projRes, catRes] = await Promise.all([
-      supabase.from('finance_clients').select('*').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('tenants').select('*').eq('id', tenant.id).single(),
-      supabase.from('projects').select('id, name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('finance_catalog_items').select('*').eq('tenant_id', tenant.id).order('item_type').order('name'),
+      supabase.from('finance_clients').select('*').eq('tenant_id', tenantId).order('name'),
+      supabase.from('tenants').select('*').eq('id', tenantId).single(),
+      supabase.from('projects').select('id, name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('finance_catalog_items').select('*').eq('tenant_id', tenantId).order('item_type').order('name'),
     ])
     setClients(clRes.data || [])
     if (compRes.data) setCompany(compRes.data)
     setProjects(projRes.data || [])
     setCatalogItems(catRes.data || [])
-  }, [tenant?.id])
+  }, [tenantId])
 
   const reloadKpis = useCallback(async () => {
-    if (!tenant) return
-    const { data } = await supabase.from('finance_invoices').select('total_amount, status').eq('tenant_id', tenant.id)
+    if (!tenantId) return
+    const { data } = await supabase.from('finance_invoices').select('total_amount, status').eq('tenant_id', tenantId)
     const inv = data || []
     const totalInvoiced  = inv.reduce((s, i) => s + Number(i.total_amount), 0)
     const totalCollected = inv.filter((i) => i.status === 'مدفوعة').reduce((s, i) => s + Number(i.total_amount), 0)
     const totalPending   = inv.filter((i) => i.status === 'مرسلة' || i.status === 'مسودة').reduce((s, i) => s + Number(i.total_amount), 0)
     setKpis({ totalInvoiced, totalCollected, totalPending })
-  }, [tenant?.id])
+  }, [tenantId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    Promise.all([reloadShared(), reloadKpis()]).finally(() => setLoading(false))
-  }, [tenant?.id])
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void Promise.all([reloadShared(), reloadKpis()]).finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [reloadShared, reloadKpis, tenantId])
 
-  useEffect(() => { reloadKpis() }, [pathname])
-
+  useEffect(() => {
+    if (lastKpiPath.current === pathname) return
+    lastKpiPath.current = pathname
+    const timer = window.setTimeout(() => { void reloadKpis() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [pathname, reloadKpis])
   const activeTab = TABS.find(t => pathname?.startsWith(t.href))
 
   return (

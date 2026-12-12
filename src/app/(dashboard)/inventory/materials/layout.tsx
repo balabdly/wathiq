@@ -1,6 +1,6 @@
 // src/app/(dashboard)/inventory/materials/layout.tsx
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
@@ -21,8 +21,16 @@ const TABS = [
 ]
 
 export default function MaterialsLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}:${state.activeBranch?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant, activeBranch } = useStore()
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
   const pathname = usePathname()
+  const lastKpiPath = useRef(pathname)
 
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [projects, setProjects]     = useState<ProjectLite[]>([])
@@ -32,20 +40,20 @@ export default function MaterialsLayout({ children }: { children: React.ReactNod
   const [kpis, setKpis] = useState({ total: 0, out: 0, low: 0, sec: 0 })
 
   const reloadShared = useCallback(async () => {
-    if (!tenant) return
+    if (!tenantId) return
     const [whRes, projRes] = await Promise.all([
-      supabase.from('warehouses').select('*').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('projects').select('id, name, status').eq('tenant_id', tenant.id)
+      supabase.from('warehouses').select('*').eq('tenant_id', tenantId).order('name'),
+      supabase.from('projects').select('id, name, status').eq('tenant_id', tenantId)
         .not('status', 'eq', 'مكتمل')
         .not('status', 'eq', 'ملغي').order('name'),
     ])
     setWarehouses(whRes.data || [])
     setProjects(projRes.data || [])
-  }, [tenant?.id])
+  }, [tenantId])
 
   const reloadKpis = useCallback(async () => {
-    if (!tenant) return
-    const base = () => supabase.from('materials').select('id', { count: 'exact', head: true }).eq('tenant_id', tenant.id)
+    if (!tenantId) return
+    const base = () => supabase.from('materials').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId)
     const [t, o, l, s] = await Promise.all([
       base(),
       base().lte('qty', 0),
@@ -53,22 +61,33 @@ export default function MaterialsLayout({ children }: { children: React.ReactNod
       base().eq('source', 'SEC'),
     ])
     setKpis({ total: t.count || 0, out: o.count || 0, low: l.count || 0, sec: s.count || 0 })
-  }, [tenant?.id])
+  }, [tenantId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    Promise.all([reloadShared(), reloadKpis()]).finally(() => setLoading(false))
-  }, [tenant?.id])
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void Promise.all([reloadShared(), reloadKpis()]).finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [reloadShared, reloadKpis, tenantId])
 
-  // ══ تحديث العدّادات عند التنقل بين التبويبات (بعد أي عملية) ══
-  useEffect(() => { reloadKpis() }, [pathname])
+  useEffect(() => {
+    if (lastKpiPath.current === pathname) return
+    lastKpiPath.current = pathname
+    const timer = window.setTimeout(() => { void reloadKpis() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [pathname, reloadKpis])
+
 
   const activeTab = TABS.find(t => pathname?.startsWith(t.href))
 
   return (
     <MaterialsContext.Provider value={{
-      tenantId: tenant?.id || null, branchId: activeBranch?.id ?? null,
+      tenantId: tenant?.id || null, branchId: branchId ?? null,
       warehouses, projects, loading, reloadShared, reloadKpis,
     }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
