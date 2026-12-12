@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
+import { WATHIQ_APPS, getActiveTab, getActiveWathiqApp } from '../src/lib/app-navigation.ts'
 
 const root = process.cwd()
 const source = readFileSync(join(root, 'src/lib/app-navigation.ts'), 'utf8')
@@ -22,11 +23,27 @@ console.log(`Validated ${modules.length} ERP apps and ${new Set(hrefs).size} rea
 
 const tabShell = readFileSync(join(root, 'src/components/layout/AppShellNavigation.tsx'), 'utf8')
 const globalTheme = readFileSync(join(root, 'src/app/globals.css'), 'utf8')
-assert.match(tabShell, /className="wq-tab-zone wq-unified-tab-zone"/, 'Every app must use the shared pill-tab component')
+assert.match(tabShell, /className="wq-unified-tab-zone"/, 'Every app must use the shared pill-tab component')
 assert.match(tabShell, /className="wq-module-navigation wq-unified-navigation"/, 'Every app must use the same tab navigation wrapper')
 assert.match(tabShell, /appId=\{active.id\} appIcon=\{active.icon\}/, 'All apps must receive semantic tab icons')
 assert.doesNotMatch(tabShell, /projectPills/, 'The styling must not be restricted to projects')
 assert.match(globalTheme, /\.wq-unified-tab-zone \.wq-tab-scroll/, 'Shared pill tab styling must exist')
-assert.match(globalTheme, /\.wq-unified-tab-zone \.wq-tab-entry\.is-active/, 'Active dropdown pill must use the common active style')
+assert.match(globalTheme, /\.wq-module-subtabs a\[aria-current\]/, 'Nested links must highlight the current page')
+assert.doesNotMatch(tabShell, /wq-tab-dropdown|isFinance/, 'All modules use the same navigation without nested dropdowns')
 assert.match(globalTheme, /@media \(max-width: 768px\)/, 'Mobile tab navigation must remain supported')
 console.log('All app tabs use one semantic-icon pill design.')
+
+for (const app of WATHIQ_APPS) {
+  for (const tab of app.tabs) {
+    assert.equal(getActiveWathiqApp(tab.href)?.id, app.id, tab.href)
+    assert.equal(getActiveTab(app.tabs, tab.href, app.subGroups)?.href, tab.href, tab.href)
+  }
+  for (const group of app.subGroups ?? []) {
+    assert(app.tabs.some(tab => tab.href === group.prefix), group.prefix)
+    for (const child of group.tabs) {
+      assert.equal(getActiveWathiqApp(child.href)?.id, app.id, child.href)
+      assert.equal(getActiveTab(app.tabs, child.href, app.subGroups)?.href, group.prefix, child.href)
+      assert.equal(getActiveTab(group.tabs, child.href)?.href, child.href, child.href)
+    }
+  }
+}

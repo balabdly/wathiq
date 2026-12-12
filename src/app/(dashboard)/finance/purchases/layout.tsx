@@ -80,7 +80,7 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         {/* ══ بطاقات KPI — إجمالي حقيقي بغض النظر عن الترقيم ══ */}
-        <div className="wq-finance-kpis">
+        <div className="wq-module-kpis">
           {[
             { label: 'إجمالي أوامر الشراء', value: kpis.totalPO,   color: '#e6820a', bg: '#fffbeb' },
             { label: 'إجمالي الفواتير',     value: kpis.totalInv,  color: '#c81e1e', bg: '#fef2f2' },
