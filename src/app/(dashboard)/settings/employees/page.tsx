@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Users, X, Save, Search, Shield, UserCheck, UserX, UserPlus, Trash2, UserMinus } from 'lucide-react'
@@ -41,8 +41,13 @@ type HREmp = {
 // isExternalLoginUser — من @/lib/userAccountKind
 
 // ══ مودال تنشيط موظف كمستخدم ══
+type ActivationSubmission = {
+  hrEmpId: number; name: string; username: string; password: string
+  role: string; permissions: string[]; is_active: boolean
+}
+
 function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
-  hrEmp: HREmp; onClose: () => void; onSave: (data: any) => Promise<void>; onGoToPermissions: () => void
+  hrEmp: HREmp; onClose: () => void; onSave: (data: ActivationSubmission) => Promise<void>; onGoToPermissions: () => void
 }) {
   const suggestedUsername = suggestUsernameFromEmployeeNumber(hrEmp.employee_number) || ''
   const [saving, setSaving] = useState(false)
@@ -56,16 +61,11 @@ function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
-  useEffect(() => {
-    if (!usernameManual) {
-      const next = suggestUsernameFromEmployeeNumber(hrEmp.employee_number)
-      if (next) setForm(f => ({ ...f, username: next }))
-    }
-  }, [hrEmp.id, hrEmp.employee_number, usernameManual])
+  const username = usernameManual ? form.username : suggestedUsername
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const u = validateLoginUsername(form.username)
+    const u = validateLoginUsername(username)
     if (!u.ok) { toast.error(u.error); return }
     const p = validateLoginPassword(form.password)
     if (!p.ok) { toast.error(p.error); return }
@@ -99,7 +99,7 @@ function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px' }}>{LOGIN_USERNAME_LABEL} *</label>
-                <input value={form.username}
+                <input value={username}
                   onChange={e => { setUsernameManual(true); set('username', e.target.value) }}
                   onMouseDown={e => e.stopPropagation()}
                   className="input" dir="ltr" placeholder={LOGIN_USERNAME_PLACEHOLDER} />
@@ -173,15 +173,15 @@ export default function EmployeesSettingsPage() {
   const [saving,      setSaving]      = useState(false)
   const [deleting,    setDeleting]    = useState(false)
 
-  useEffect(() => { load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [empRes, hrRes] = await Promise.all([
-      supabase.from('employees').select('id, name, role, username, permissions, is_active, phone, email, hr_employee_id, is_tenant_owner').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_employees').select('id, name, job_title, phone, email, employee_id, employee_number').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
+      supabase.from('employees').select('id, name, role, username, permissions, is_active, phone, email, hr_employee_id, is_tenant_owner').eq('tenant_id', tenantId).order('name'),
+      supabase.from('hr_employees').select('id, name, job_title, phone, email, employee_id, employee_number').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
     ])
+    if (!isCurrent()) return
     const emps = (empRes.data || []) as Emp[]
     setEmployees(emps)
     // الموظفون الذين لم يُفعّلوا كمستخدمين بعد
@@ -190,7 +190,17 @@ export default function EmployeesSettingsPage() {
     const activatedHrIds = new Set(emps.map(e => e.hr_employee_id).filter(Boolean))
     setHrEmployees(hrRows.filter(h => !activatedHrIds.has(h.id)))
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
 
   function selectEmp(emp: Emp) {
     setSelectedEmp(emp)
@@ -231,20 +241,19 @@ export default function EmployeesSettingsPage() {
       return
     }
     setSaving(true)
-    const payload: any = {
-      role: editForm.role,
-      username: u.value,
-      permissions: userPerms,
+    const changes = { role: editForm.role, username: u.value, permissions: userPerms }
+    const payload = {
+      ...changes,
       hr_employee_id: linkedHrId,
+      ...(editForm.password ? { password: await hashPassword(editForm.password) } : {}),
     }
-    if (editForm.password) payload.password = await hashPassword(editForm.password)
     const { error } = await supabase.from('employees').update(payload).eq('id', selectedEmp.id).eq('tenant_id', tenant.id)
     if (linkedHrId) {
       await supabase.from('hr_employees').update({ employee_id: selectedEmp.id }).eq('id', linkedHrId).eq('tenant_id', tenant.id)
     }
     setSaving(false)
     if (error) { toast.error('خطأ: ' + error.message); return }
-    const updated = { ...selectedEmp, ...payload }
+    const updated = { ...selectedEmp, ...changes, hr_employee_id: linkedHrId ?? undefined }
     setEmployees(prev => prev.map(e => e.id === selectedEmp.id ? updated : e))
     setSelectedEmp(updated)
     if (currentUser?.id === selectedEmp.id) {
@@ -254,7 +263,7 @@ export default function EmployeesSettingsPage() {
     toast.success('تم حفظ الصلاحيات ✅')
   }
 
-  async function handleActivate(data: any) {
+  async function handleActivate(data: ActivationSubmission) {
     if (!tenant) return
     const u = validateLoginUsername(data.username)
     if (!u.ok) { toast.error(u.error); return }
@@ -267,7 +276,7 @@ export default function EmployeesSettingsPage() {
     const limitCheck = await assertTenantUserLimit(supabase, tenant.id, (tenant as { max_users?: number }).max_users)
     if (!limitCheck.ok) { toast.error(limitCheck.error); return }
 
-    const payload: any = {
+    const payload = {
       tenant_id:       tenant.id,
       name:            data.name,
       role:            data.role,
@@ -275,8 +284,8 @@ export default function EmployeesSettingsPage() {
       permissions:     Array.from(new Set([...(data.permissions || []), 'dashboard', 'hr_self'])),
       is_active:       true,
       hr_employee_id:  data.hrEmpId,
+      ...(data.password ? { password: await hashPassword(data.password) } : {}),
     }
-    if (data.password) payload.password = await hashPassword(data.password)
     const { error } = await supabase.from('employees').insert(payload)
     if (error) { toast.error('خطأ: ' + error.message); return }
     await load()

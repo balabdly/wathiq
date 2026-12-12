@@ -5,6 +5,6 @@ import { useRouter } from 'next/navigation'
 
 export default function SalesIndexPage() {
   const router = useRouter()
-  useEffect(() => { router.replace('/finance/invoices/list') }, [])
+  useEffect(() => { router.replace('/finance/invoices/list') }, [router])
   return null
 }

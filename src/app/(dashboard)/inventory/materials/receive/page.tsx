@@ -1,7 +1,7 @@
 // src/app/(dashboard)/inventory/materials/receive/page.tsx
 // تبويب: أذون الاستلام (RCV) — كل ما يدخل المستودع: استلام من SEC/مورد + مرتجع موقع + مزال (سكراب)
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, Search, Printer, ChevronDown, ChevronUp, Paperclip, Filter } from 'lucide-react'
 import { useMaterials } from '../MaterialsContext'
@@ -40,9 +40,7 @@ export default function ReceiveVouchersPage() {
   const [search,   setSearch]   = useState('')
   const [filterWh, setFilterWh] = useState('')
 
-  useEffect(() => { if (tenantId && !ctxLoading) load() }, [tenantId, ctxLoading])
-
-  async function load() {
+  async function load(isCurrent: () => boolean = () => true) {
     if (!tenantId) return
     setLoading(true)
     let q = supabase.from('stock_ledger').select('*')
@@ -53,9 +51,21 @@ export default function ReceiveVouchersPage() {
       .not('movement_category', 'eq', 'تحويل')
     if (filterWh) q = q.eq('wh_name', filterWh)
     const { data } = await q
+    if (!isCurrent()) return
     setRows((data || []) as LedgerRow[])
     setLoading(false)
   }
+
+  const loadInitialVouchers = useEffectEvent((isCurrent: () => boolean) => { void load(isCurrent) })
+  useEffect(() => {
+    if (!tenantId || ctxLoading) return
+    let current = true
+    const timer = window.setTimeout(() => { loadInitialVouchers(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, ctxLoading])
 
   // ── تجميع السطور إلى أذون: txn_number موحد = إذن واحد، والسجلات القديمة كل سطر إذن مستقل ──
   const docs = useMemo<VoucherDoc[]>(() => {
@@ -146,7 +156,7 @@ export default function ReceiveVouchersPage() {
           <option value="">كل المستودعات</option>
           {warehouses.map(w => <option key={w.id} value={w.name}>{w.name}</option>)}
         </select>
-        <button onClick={load} className="btn btn-primary" style={{ fontSize: '0.82rem', padding: '8px 16px', background: ACCENT }}>
+        <button onClick={() => { void load() }} className="btn btn-primary" style={{ fontSize: '0.82rem', padding: '8px 16px', background: ACCENT }}>
           <Filter style={{ width: '13px', height: '13px' }} /> عرض
         </button>
       </div>

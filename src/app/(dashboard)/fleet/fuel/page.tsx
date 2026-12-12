@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Fuel, Upload, Settings, Search, FileSpreadsheet } from 'lucide-react'
@@ -137,23 +137,23 @@ export default function FleetFuelPage() {
 
   const dreesEnabled = isDreesFuelEnabled(fuelSettings)
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
-    const settings = await loadFleetFuelSettings(tenant.id)
+    const settings = await loadFleetFuelSettings(tenantId)
+    if (!isCurrent()) return
     setFuelSettings(settings)
 
     const [fRes, uRes, pRes, bRes] = await Promise.all([
       supabase.from('fleet_fuel_logs').select('*')
-        .eq('tenant_id', tenant.id).order('fill_date', { ascending: false }).limit(200),
+        .eq('tenant_id', tenantId).order('fill_date', { ascending: false }).limit(200),
       supabase.from('fleet_units').select('id,fleet_no,name,category,drees_card_no,plate_no')
-        .eq('tenant_id', tenant.id).eq('is_active', true),
-      supabase.from('projects').select('id,name').eq('tenant_id', tenant.id),
-      dreesEnabled || settings.fuel_mode === 'drees'
+        .eq('tenant_id', tenantId).eq('is_active', true),
+      supabase.from('projects').select('id,name').eq('tenant_id', tenantId),
+      isDreesFuelEnabled(settings) || settings.fuel_mode === 'drees'
         ? supabase.from('fleet_fuel_import_batches').select('*')
-            .eq('tenant_id', tenant.id).order('imported_at', { ascending: false }).limit(20)
+            .eq('tenant_id', tenantId).order('imported_at', { ascending: false }).limit(20)
         : Promise.resolve({ data: [] as ImportBatch[], error: null }),
     ])
 
@@ -167,16 +167,28 @@ export default function FleetFuelPage() {
       projectMap = new Map((projs || []).map(p => [p.id, { name: p.name }]))
     }
 
+    if (!isCurrent()) return
     setLogs(rows.map(row => ({
       ...row,
       unit: unitMap.get(row.unit_id),
       project: row.project_id ? projectMap.get(row.project_id) : undefined,
     })) as FuelLog[])
+    if (!isCurrent()) return
     setUnits(uRes.data || [])
     setProjects(pRes.data || [])
     setBatches(bRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
 
   async function handleSaveSettings(mode: FuelMode) {
     if (!tenant) return

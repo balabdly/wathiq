@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -306,21 +306,21 @@ export default function FleetCompliancePage() {
   const [renewDoc, setRenewDoc] = useState<Doc | null>(null)
   const [completeDoc, setCompleteDoc] = useState<Doc | null>(null)
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id, showArchived])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
 
     let q = supabase.from('fleet_compliance_docs')
       .select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .order('expiry_date', { ascending: true })
 
     if (!showArchived) q = q.eq('is_active', true)
 
     const dRes = await q
 
+    if (!isCurrent()) return
     if (dRes.error) {
       console.error('fleet_compliance_docs load:', dRes.error)
       toast.error('تعذّر تحميل الوثائق: ' + dRes.error.message)
@@ -334,8 +334,8 @@ export default function FleetCompliancePage() {
     const expenseIds = Array.from(new Set(rows.map(r => r.expense_id).filter((id): id is number => id != null)))
 
     const [uRes, vRes, poRes, expRes] = await Promise.all([
-      supabase.from('fleet_units').select('id,fleet_no,name').eq('tenant_id', tenant.id).eq('is_active', true),
-      fetchActiveVendors(tenant.id),
+      supabase.from('fleet_units').select('id,fleet_no,name').eq('tenant_id', tenantId).eq('is_active', true),
+      fetchActiveVendors(tenantId),
       poIds.length > 0
         ? supabase.from('finance_purchase_orders').select('id,po_number,status').in('id', poIds)
         : Promise.resolve({ data: [] as { id: number; po_number: string; status: string }[], error: null }),
@@ -363,11 +363,22 @@ export default function FleetCompliancePage() {
       }
     })
 
+    if (!isCurrent()) return
     setDocs(list)
     setUnits(uRes.data || [])
     setVendors(vRes)
     setLoading(false)
-  }
+  }, [tenantId, showArchived])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
 
   const activeDocs = docs.filter(d => d.is_active !== false)
   const filtered = docs.filter(d => !filter || d.status === filter)

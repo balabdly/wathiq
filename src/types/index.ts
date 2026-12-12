@@ -31,7 +31,7 @@ export type PmoPhase =
   | '1_RECEIPT' | '2_PREP' | '3_EXEC' | '4_MEASURE' | '5_CLOSE'
   | 'O&M_OPEN' | 'O&M_EXEC' | 'O&M_CLOSED'
 
-export type VisitType = 'جودة' | 'سلامة' | 'كهربائية' | 'ميدانية' | 'بيئة'
+export type VisitType = 'جودة' | 'سلامة' | 'كهربائية' | 'ميدانية' | 'بيئة' | 'متابعة'
 export type LedgerType = 'توريد' | 'صرف' | 'إرجاع للكهرباء' | 'نقل مخزني'
 
 // ── الشركة / المستأجر ──
@@ -151,7 +151,7 @@ export interface Visit {
   status: string
   specs: 'مطابق' | 'غير مطابق'
   entry_type?: string
-  severity?: string
+  severity?: string | null
   lifecycle?: string
   ncr_no?: string
   responsible_id?: number | null

@@ -2,7 +2,7 @@
 // تبويب: أذون الصرف — الخروج النهائي من الحوزة: صرف للتنفيذ (ISS) + إرجاع للعميل فائض/سكراب (RET)
 // (الاستعارة والتسوية في تبويب التحويل — إعادة توزيع داخلي لا خروج)
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, Search, Printer, ChevronDown, ChevronUp, Paperclip, Filter } from 'lucide-react'
 import { useMaterials } from '../MaterialsContext'
@@ -42,9 +42,7 @@ export default function IssueVouchersPage() {
   const [search,   setSearch]   = useState('')
   const [filterWh, setFilterWh] = useState('')
 
-  useEffect(() => { if (tenantId && !ctxLoading) load() }, [tenantId, ctxLoading])
-
-  async function load() {
+  async function load(isCurrent: () => boolean = () => true) {
     if (!tenantId) return
     setLoading(true)
     let q = supabase.from('stock_ledger').select('*')
@@ -53,10 +51,22 @@ export default function IssueVouchersPage() {
     q = q.in('type', ['صرف', 'إرجاع للعميل'])
     if (filterWh) q = q.eq('wh_name', filterWh)
     const { data } = await q
+    if (!isCurrent()) return
     // استبعاد ساق التحويل والاستعارات/التسويات (كلها في تبويب التحويل والاستعارة)
     setRows(((data || []) as LedgerRow[]).filter(r => r.movement_category !== 'تحويل' && !r.is_loan))
     setLoading(false)
   }
+
+  const loadInitialVouchers = useEffectEvent((isCurrent: () => boolean) => { void load(isCurrent) })
+  useEffect(() => {
+    if (!tenantId || ctxLoading) return
+    let current = true
+    const timer = window.setTimeout(() => { loadInitialVouchers(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, ctxLoading])
 
   // ── تجميع السطور إلى أذون: txn_number موحد = إذن واحد، والسجلات القديمة كل سطر إذن مستقل ──
   const docs = useMemo<VoucherDoc[]>(() => {
@@ -148,7 +158,7 @@ export default function IssueVouchersPage() {
           <option value="">كل المستودعات</option>
           {warehouses.map(w => <option key={w.id} value={w.name}>{w.name}</option>)}
         </select>
-        <button onClick={load} className="btn btn-primary" style={{ fontSize: '0.82rem', padding: '8px 16px', background: ACCENT }}>
+        <button onClick={() => { void load() }} className="btn btn-primary" style={{ fontSize: '0.82rem', padding: '8px 16px', background: ACCENT }}>
           <Filter style={{ width: '13px', height: '13px' }} /> عرض
         </button>
       </div>

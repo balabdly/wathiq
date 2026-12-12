@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save } from 'lucide-react'
@@ -144,33 +144,45 @@ export default function FleetAssignmentsPage() {
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [aRes, uRes, pRes, eRes] = await Promise.all([
       supabase.from('fleet_assignments').select('*, unit:fleet_units(id,fleet_no,name,category,operational_status,hour_meter,km_reading), project:projects(id,name), operator:hr_employees(id,name,job_title)')
-        .eq('tenant_id', tenant.id).order('start_date', { ascending: false }).limit(100),
+        .eq('tenant_id', tenantId).order('start_date', { ascending: false }).limit(100),
       supabase.from('fleet_units').select('id,fleet_no,name,category,sub_category,operational_status,hour_meter,km_reading')
-        .eq('tenant_id', tenant.id).eq('is_active', true),
-      supabase.from('projects').select('id,name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_employees').select('id,name,job_title').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
+        .eq('tenant_id', tenantId).eq('is_active', true),
+      supabase.from('projects').select('id,name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('hr_employees').select('id,name,job_title').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
     ])
+    if (!isCurrent()) return
     setAssignments((aRes.data || []).map(row => ({
       ...row,
       unit: unwrapJoin((row as { unit?: Unit | Unit[] }).unit),
       project: unwrapJoin((row as { project?: Project | Project[] }).project),
       operator: unwrapJoin((row as { operator?: Employee | Employee[] }).operator),
     })) as Assignment[])
+    if (!isCurrent()) return
     setUnits(uRes.data || [])
     setProjects(pRes.data || [])
     setEmployees(eRes.data || [])
     const unitIds = (uRes.data || []).map((u: Unit) => u.id)
-    const compMap = await loadActiveComplianceForUnits(tenant.id, unitIds)
+    const compMap = await loadActiveComplianceForUnits(tenantId, unitIds)
+    if (!isCurrent()) return
     setComplianceMap(compMap)
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
 
   async function completeAssignment(a: Assignment) {
     if (!tenant || !confirm('إنهاء التخصيص وإرجاع المعدة للمتاح؟')) return
