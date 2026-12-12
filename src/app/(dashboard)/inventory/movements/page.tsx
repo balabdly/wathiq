@@ -1,16 +1,19 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { printOperationReceipt } from '@/app/(dashboard)/inventory/materials/opsShared'
 import {
   ArrowDownToLine, ArrowUpFromLine, RotateCcw, ArrowLeftRight,
-  Search, Filter, Download, Printer, X, Package, ChevronLeft, ChevronRight
+  Search, Filter, Download, Printer, X, Package, ChevronLeft, ChevronRight, type LucideIcon
 } from 'lucide-react'
 
 // ══════════════════════════════════════════
 // Types & Constants
 // ══════════════════════════════════════════
+type NamedOption = { id: number; name: string }
+type MaterialOption = NamedOption & { unit: string }
+
 type LedgerEntry = {
   id: number; type: string; mat_name: string; mat_code?: string
   unit: string; qty: number; qty_before: number; qty_after: number
@@ -21,7 +24,7 @@ type LedgerEntry = {
   is_loan?: boolean; loan_from_project?: string; loan_to_project?: string
 }
 
-const MOVEMENT_META: Record<string, { color: string; bg: string; border: string; icon: any; sign: string; label: string }> = {
+const MOVEMENT_META: Record<string, { color: string; bg: string; border: string; icon: LucideIcon; sign: string; label: string }> = {
   // بالنوع الأصلي
   'استلام':        { color: '#0ea77b', bg: '#ecfdf5', border: '#86efac', icon: ArrowDownToLine, sign: '+', label: 'استلام'         },
   'صرف':           { color: '#c81e1e', bg: '#fef2f2', border: '#fecaca', icon: ArrowUpFromLine, sign: '-', label: 'صرف'             },
@@ -72,14 +75,18 @@ function printTypeForVoucher(lines: LedgerEntry[]): string {
 // الصفحة الرئيسية — دفتر الحركات (الطبقة التدقيقية: كشف حركة الصنف)
 // ══════════════════════════════════════════
 export default function InventoryMovementsPage() {
-  const { tenant } = useStore()
+  const tenantId = useStore(state => state.tenant?.id)
+  return <InventoryMovements key={tenantId} tenantId={tenantId} />
+}
+
+function InventoryMovements({ tenantId }: { tenantId?: string }) {
 
   const [entries,    setEntries]    = useState<LedgerEntry[]>([])
   const [total,      setTotal]      = useState(0)
   const [page,       setPage]       = useState(1)
   const [loading,    setLoading]    = useState(false)
-  const [warehouses, setWarehouses] = useState<any[]>([])
-  const [projects,   setProjects]   = useState<any[]>([])
+  const [warehouses, setWarehouses] = useState<NamedOption[]>([])
+  const [projects,   setProjects]   = useState<NamedOption[]>([])
 
   // فلاتر
   const [fSearch,   setFSearch]   = useState('')
@@ -91,7 +98,7 @@ export default function InventoryMovementsPage() {
   const [fDateTo,   setFDateTo]   = useState('')
 
   // قائمة المواد للفلتر
-  const [materials, setMaterials] = useState<any[]>([])
+  const [materials, setMaterials] = useState<MaterialOption[]>([])
   const [fVoucher,  setFVoucher]  = useState('')
 
   // KPIs
@@ -99,43 +106,52 @@ export default function InventoryMovementsPage() {
 
   const totalPages = Math.ceil(total / PAGE_SIZE)
 
-  useEffect(() => { if (tenant) loadBase() }, [tenant?.id])
-
-  async function loadBase() {
-    if (!tenant) return
+  const loadBase = useEffectEvent(async (isCurrent: () => boolean) => {
+    if (!tenantId) return
     const [whRes, projRes, matRes] = await Promise.all([
-      supabase.from('warehouses').select('id, name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('projects').select('id, name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('materials').select('id, name, unit').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
+      supabase.from('warehouses').select('id, name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('projects').select('id, name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('materials').select('id, name, unit').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
     ])
+    if (!isCurrent()) return
     setWarehouses(whRes.data || [])
     setProjects(projRes.data || [])
     setMaterials(matRes.data || [])
-    loadMovements(1)
-    loadKPIs()
-  }
+    void loadMovements(1)
+    void loadKPIs()
+  })
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadBase(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId])
 
   async function loadKPIs() {
-    if (!tenant) return
+    if (!tenantId) return
     const today      = new Date().toISOString().split('T')[0]
     const monthStart = today.slice(0, 8) + '01'
     // عدّادات خفيفة — لا جمع كميات مختلطة الوحدات (متر + قطعة = رقم بلا معنى)
     const [todayRes, todayTxns, monthRes, loansRes] = await Promise.all([
       supabase.from('stock_ledger').select('*', { count: 'exact', head: true })
-        .eq('tenant_id', tenant.id).gte('created_at', today),
+        .eq('tenant_id', tenantId).gte('created_at', today),
       supabase.from('stock_ledger').select('txn_number')
-        .eq('tenant_id', tenant.id).gte('created_at', today).not('txn_number', 'is', null),
+        .eq('tenant_id', tenantId).gte('created_at', today).not('txn_number', 'is', null),
       supabase.from('stock_ledger').select('*', { count: 'exact', head: true })
-        .eq('tenant_id', tenant.id).gte('created_at', monthStart),
+        .eq('tenant_id', tenantId).gte('created_at', monthStart),
       supabase.from('project_material_loans').select('*', { count: 'exact', head: true })
-        .eq('tenant_id', tenant.id).neq('status', 'مُعاد كلياً'),
+        .eq('tenant_id', tenantId).neq('status', 'مُعاد كلياً'),
     ])
     const todayVouchers = new Set((todayTxns.data || []).map(r => r.txn_number)).size
     setKpis({ todayMoves: todayRes.count || 0, todayVouchers, monthMoves: monthRes.count || 0, openLoans: loansRes.count || 0 })
   }
 
   async function loadMovements(p = 1, ov?: { type?: string; voucher?: string; reset?: boolean }) {
-    if (!tenant) return
+    if (!tenantId) return
     setLoading(true)
     const from = (p - 1) * PAGE_SIZE
 
@@ -151,7 +167,7 @@ export default function InventoryMovementsPage() {
 
     let q = supabase.from('stock_ledger')
       .select('*', { count: 'exact' })
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
       .range(from, from + PAGE_SIZE - 1)
 
@@ -187,9 +203,9 @@ export default function InventoryMovementsPage() {
   }
 
   async function fetchVoucherLines(txn: string): Promise<LedgerEntry[]> {
-    if (!tenant) return []
+    if (!tenantId) return []
     const { data } = await supabase.from('stock_ledger').select('*')
-      .eq('tenant_id', tenant.id).eq('txn_number', txn).order('id', { ascending: true })
+      .eq('tenant_id', tenantId).eq('txn_number', txn).order('id', { ascending: true })
     return (data || []) as LedgerEntry[]
   }
 
@@ -229,9 +245,9 @@ export default function InventoryMovementsPage() {
 
   // ══ طباعة كشف حركة رسمي للنتيجة المفلترة الحالية (بديل سند السطر المحذوف) ══
   async function printLedgerReport() {
-    if (!tenant) return
+    if (!tenantId) return
     let q = supabase.from('stock_ledger').select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false }).limit(1000)
     if (fType === '__استلام__')       q = q.in('movement_category', ['استلام_عهدة', 'استلام_عام', 'استلام_مقايسة'])
     else if (fType === '__صرف__')     q = q.in('movement_category', ['صرف_عهدة', 'صرف_عام'])
@@ -379,11 +395,11 @@ export default function InventoryMovementsPage() {
         </select>
         <select value={fProject} onChange={e => setFProject(e.target.value)} className="select" style={{ fontSize: '0.82rem' }}>
           <option value="">كل المشاريع</option>
-          {projects.map((p: any) => <option key={p.id} value={p.name}>{p.name}</option>)}
+          {projects.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
         </select>
         <select value={fMaterial} onChange={e => setFMaterial(e.target.value)} className="select" style={{ fontSize: '0.82rem', minWidth: '160px' }}>
           <option value="">كل المواد</option>
-          {materials.map((m: any) => <option key={m.id} value={m.name}>{m.name} ({m.unit})</option>)}
+          {materials.map(m => <option key={m.id} value={m.name}>{m.name} ({m.unit})</option>)}
         </select>
         <div>
           <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '4px', color: 'var(--text3)' }}>من تاريخ</label>

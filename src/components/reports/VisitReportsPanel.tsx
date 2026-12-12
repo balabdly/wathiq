@@ -1,8 +1,9 @@
 'use client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Search, X, Download } from 'lucide-react'
+import type { Visit } from '@/types'
 import { VISIT_REPORTS, VISIT_TYPES } from '@/lib/reports-config'
 
 type Props = {
@@ -10,35 +11,61 @@ type Props = {
   subtitle?: string
 }
 
-export function VisitReportsPanel({
+type VisitCounters = { total: number; ok: number; ncr: number }
+type VisitSummary = VisitCounters & { type: string; closed_ncr: number }
+type EngineerPerformance = VisitCounters & { engineer: string }
+type ProjectPerformance = VisitCounters & { project_id: number | string }
+type VisitReport =
+  | { kind: 'summary'; rows: VisitSummary[] }
+  | { kind: 'ncr'; rows: Visit[] }
+  | { kind: 'engineer'; rows: EngineerPerformance[] }
+  | { kind: 'project'; rows: ProjectPerformance[] }
+
+export function VisitReportsPanel(props: Props) {
+  const { tenant, activeBranch } = useStore()
+  return <ScopedVisitReports key={`${tenant?.id ?? ''}:${activeBranch?.id ?? ''}`} {...props} tenantId={tenant?.id} branchId={activeBranch?.id} />
+}
+
+function ScopedVisitReports({
   title = 'تقارير الزيارات الميدانية',
   subtitle = 'ملخص الزيارات، NCR، وأداء المهندسين والمشاريع',
-}: Props) {
-  const { tenant, activeBranch } = useStore()
+  tenantId, branchId,
+}: Props & { tenantId?: string; branchId?: number }) {
   const [asOf] = useState(() => Date.now())
   const [selected, setSelected] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [results, setResults] = useState<any[]>([])
+  const [result, setResult] = useState<VisitReport | null>(null)
+  const requestId = useRef(0)
+  const results = result?.rows ?? []
   const [fDateFrom, setFDateFrom] = useState('')
   const [fDateTo, setFDateTo] = useState('')
   const [fType, setFType] = useState('')
 
   const report = VISIT_REPORTS.find(r => r.id === selected)
 
+  function selectReport(id: string | null) {
+    requestId.current += 1
+    setSelected(id)
+    setResult(null)
+    setLoading(false)
+  }
+
   async function runReport() {
-    if (!tenant || !selected) return
+    if (!tenantId || !selected) return
+    const request = ++requestId.current
     setLoading(true)
-    setResults([])
-    let q = supabase.from('visits').select('*').eq('tenant_id', tenant.id)
-    if (activeBranch?.id) q = q.eq('branch_id', activeBranch.id)
+    setResult(null)
+    let q = supabase.from('visits').select('*').eq('tenant_id', tenantId)
+    if (branchId) q = q.eq('branch_id', branchId)
     if (fDateFrom) q = q.gte('date', fDateFrom)
     if (fDateTo) q = q.lte('date', fDateTo)
     if (fType) q = q.eq('type', fType)
-    const { data } = await q.order('date', { ascending: false })
+    const { data } = await q.order('date', { ascending: false }).overrideTypes<Visit[], { merge: false }>()
+    if (request !== requestId.current) return
     const visits = data || []
 
     if (selected === 'visits_summary') {
-      const grouped: Record<string, any> = {}
+      const grouped: Record<string, VisitSummary> = {}
       visits.forEach(v => {
         const k = v.type || 'أخرى'
         if (!grouped[k]) grouped[k] = { type: k, total: 0, ok: 0, ncr: 0, closed_ncr: 0 }
@@ -47,13 +74,13 @@ export function VisitReportsPanel({
         else grouped[k].ncr++
         if (v.resolved_report) grouped[k].closed_ncr++
       })
-      setResults(Object.values(grouped))
+      setResult({ kind: 'summary', rows: Object.values(grouped) })
     } else if (selected === 'ncr_open') {
-      setResults(visits.filter(v => v.specs === 'غير مطابق' && !v.resolved_report).sort((a, b) => (a.date > b.date ? 1 : -1)))
+      setResult({ kind: 'ncr', rows: visits.filter(v => v.specs === 'غير مطابق' && !v.resolved_report).sort((a, b) => (a.date > b.date ? 1 : -1)) })
     } else if (selected === 'ncr_closed') {
-      setResults(visits.filter(v => v.resolved_report))
+      setResult({ kind: 'ncr', rows: visits.filter(v => v.resolved_report) })
     } else if (selected === 'by_engineer') {
-      const grouped: Record<string, any> = {}
+      const grouped: Record<string, EngineerPerformance> = {}
       visits.forEach(v => {
         const k = v.engineer || 'غير محدد'
         if (!grouped[k]) grouped[k] = { engineer: k, total: 0, ok: 0, ncr: 0 }
@@ -61,9 +88,9 @@ export function VisitReportsPanel({
         if (v.specs === 'مطابق') grouped[k].ok++
         else grouped[k].ncr++
       })
-      setResults(Object.values(grouped).sort((a, b) => b.total - a.total))
+      setResult({ kind: 'engineer', rows: Object.values(grouped).sort((a, b) => b.total - a.total) })
     } else if (selected === 'by_project') {
-      const grouped: Record<string, any> = {}
+      const grouped: Record<string, ProjectPerformance> = {}
       visits.forEach(v => {
         const k = v.project_id || 'بدون مشروع'
         if (!grouped[k]) grouped[k] = { project_id: k, total: 0, ok: 0, ncr: 0 }
@@ -71,27 +98,26 @@ export function VisitReportsPanel({
         if (v.specs === 'مطابق') grouped[k].ok++
         else grouped[k].ncr++
       })
-      setResults(Object.values(grouped).sort((a, b) => b.ncr - a.ncr))
+      setResult({ kind: 'project', rows: Object.values(grouped).sort((a, b) => b.ncr - a.ncr) })
     }
     setLoading(false)
   }
 
   function exportCSV() {
     if (!results.length || !report) return
-    const flat = results.map(r => {
-      if (selected === 'visits_summary') {
-        return { نوع: r.type, الإجمالي: r.total, مطابق: r.ok, 'غير مطابق': r.ncr, 'NCR مغلقة': r.closed_ncr }
-      }
-      if (selected === 'by_engineer') {
-        return { المهندس: r.engineer, الإجمالي: r.total, مطابق: r.ok, 'غير مطابق': r.ncr }
-      }
-      if (selected === 'by_project') {
-        return { المشروع: r.project_id, الإجمالي: r.total, مطابق: r.ok, 'غير مطابق': r.ncr }
-      }
-      return r
-    })
+    if (!result) return
+    let flat: Record<string, unknown>[]
+    if (result.kind === 'summary') {
+      flat = result.rows.map(r => ({ نوع: r.type, الإجمالي: r.total, مطابق: r.ok, 'غير مطابق': r.ncr, 'NCR مغلقة': r.closed_ncr }))
+    } else if (result.kind === 'engineer') {
+      flat = result.rows.map(r => ({ المهندس: r.engineer, الإجمالي: r.total, مطابق: r.ok, 'غير مطابق': r.ncr }))
+    } else if (result.kind === 'project') {
+      flat = result.rows.map(r => ({ المشروع: r.project_id, الإجمالي: r.total, مطابق: r.ok, 'غير مطابق': r.ncr }))
+    } else {
+      flat = result.rows.map(r => ({ ...r }))
+    }
     const headers = Object.keys(flat[0])
-    const rows = flat.map(r => headers.map(h => String((r as any)[h] ?? '')).join(','))
+    const rows = flat.map(r => headers.map(h => String(r[h] ?? '')).join(','))
     const blob = new Blob(['\uFEFF' + [headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
@@ -108,7 +134,7 @@ export function VisitReportsPanel({
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '12px' }}>
         {VISIT_REPORTS.map(r => (
-          <button key={r.id} onClick={() => { setSelected(r.id); setResults([]) }}
+          <button key={r.id} onClick={() => selectReport(r.id)}
             style={{ textAlign: 'right', padding: '14px', borderRadius: '12px', border: `2px solid ${selected === r.id ? r.color : r.border}`, background: selected === r.id ? r.bg : 'white', cursor: 'pointer' }}>
             <div style={{ fontSize: '1.3rem', marginBottom: '5px' }}>{r.icon}</div>
             <div style={{ fontWeight: 700, fontSize: '0.875rem', color: selected === r.id ? r.color : '#1a1a2e', marginBottom: '3px' }}>{r.title}</div>
@@ -127,7 +153,7 @@ export function VisitReportsPanel({
                   <Download style={{ width: '13px', height: '13px' }} /> CSV
                 </button>
               )}
-              <button onClick={() => { setSelected(null); setResults([]) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
+              <button onClick={() => selectReport(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
                 <X style={{ width: '16px', height: '16px' }} />
               </button>
             </div>
@@ -152,10 +178,10 @@ export function VisitReportsPanel({
           </div>
           {results.length > 0 && (
             <div style={{ overflowX: 'auto' }}>
-              {selected === 'visits_summary' && (
+              {result?.kind === 'summary' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>{['نوع الزيارة', 'الإجمالي', 'مطابق', 'غير مطابق (NCR)', 'NCR مغلقة', 'نسبة المطابقة'].map(h => <th key={h} style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 600, color: '#6b7280', borderBottom: '1px solid var(--border)' }}>{h}</th>)}</tr></thead>
-                  <tbody>{results.map((r, i) => (
+                  <tbody>{result.rows.map((r, i) => (
                     <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.type}</td>
                       <td style={{ padding: '10px 14px', fontWeight: 700 }}>{r.total}</td>
@@ -167,10 +193,10 @@ export function VisitReportsPanel({
                   ))}</tbody>
                 </table>
               )}
-              {(selected === 'ncr_open' || selected === 'ncr_closed') && (
+              {result?.kind === 'ncr' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>{['التاريخ', 'النوع', 'المهندس', 'الموقع', 'المخالفة', selected === 'ncr_closed' ? 'تاريخ الإغلاق' : 'الأيام', selected === 'ncr_closed' ? 'أُغلق بواسطة' : ''].filter(Boolean).map(h => <th key={h} style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 600, color: '#6b7280', borderBottom: '1px solid var(--border)' }}>{h}</th>)}</tr></thead>
-                  <tbody>{results.map((r: any, i) => (
+                  <tbody>{result.rows.map((r, i) => (
                     <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '10px 14px', color: '#6b7280' }}>{r.date}</td>
                       <td style={{ padding: '10px 14px' }}><span className="badge badge-blue" style={{ fontSize: '0.68rem' }}>{r.type}</span></td>
@@ -184,12 +210,12 @@ export function VisitReportsPanel({
                   ))}</tbody>
                 </table>
               )}
-              {(selected === 'by_engineer' || selected === 'by_project') && (
+              {(result?.kind === 'engineer' || result?.kind === 'project') && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>{[selected === 'by_engineer' ? 'المهندس' : 'رقم المشروع', 'الإجمالي', 'مطابق', 'غير مطابق', 'نسبة المطابقة'].map(h => <th key={h} style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 600, color: '#6b7280', borderBottom: '1px solid var(--border)' }}>{h}</th>)}</tr></thead>
-                  <tbody>{results.map((r: any, i) => (
+                  <tbody>{result.rows.map((r, i) => (
                     <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.engineer || r.project_id}</td>
+                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>{'engineer' in r ? r.engineer : r.project_id}</td>
                       <td style={{ padding: '10px 14px', fontWeight: 700 }}>{r.total}</td>
                       <td style={{ padding: '10px 14px', color: '#0ea77b', fontWeight: 700 }}>{r.ok}</td>
                       <td style={{ padding: '10px 14px', color: '#c81e1e', fontWeight: 700 }}>{r.ncr}</td>

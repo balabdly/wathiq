@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/accounting/journal/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, Save, Trash2, ExternalLink } from 'lucide-react'
@@ -8,6 +8,8 @@ import Link from 'next/link'
 import toast from 'react-hot-toast'
 import { createJournalEntry } from '@/lib/journal'
 import type { Account, CostCenter, JournalEntry, JournalLine } from '@/lib/accounting-types'
+
+type JournalLineForm = Omit<JournalLine, 'debit' | 'credit'> & { debit: number | string; credit: number | string }
 
 const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 const Spinner = () => (
@@ -29,24 +31,32 @@ function JournalEntriesTab({ tenantId }: { tenantId: string }) {
 
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({ entry_date: today, description: '', status: 'معتمد' })
-  const [lines, setLines] = useState<JournalLine[]>([
+  const [lines, setLines] = useState<JournalLineForm[]>([
     { account_id: 0, cost_center_id: undefined, debit: 0, credit: 0, description: '' },
     { account_id: 0, cost_center_id: undefined, debit: 0, credit: 0, description: '' },
   ])
-  const setF = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const setF = <K extends keyof typeof form,>(k: K, v: typeof form[K]) => setForm(f => ({ ...f, [k]: v }))
 
-  useEffect(() => { loadData() }, [])
-
-  async function loadData() {
+  const loadData = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const [eRes, aRes, cRes] = await Promise.all([
       supabase.from('finance_journal_entries').select('*').eq('tenant_id', tenantId).order('entry_date', { ascending: false }).limit(100),
       supabase.from('finance_accounts').select('*').eq('tenant_id', tenantId).order('code'),
       supabase.from('finance_cost_centers').select('*').eq('tenant_id', tenantId).eq('is_active', true),
     ])
+    if (!isCurrent()) return
     setEntries(eRes.data || []); setAccounts(aRes.data || []); setCostCenters(cRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadData(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadData])
 
   async function loadEntryLines(entryId: number) {
     const { data } = await supabase.from('finance_journal_lines')
@@ -62,7 +72,7 @@ function JournalEntriesTab({ tenantId }: { tenantId: string }) {
     setExpandedId(entry.id)
   }
 
-  function updateLine(idx: number, k: keyof JournalLine, v: any) {
+  function updateLine<K extends keyof JournalLineForm>(idx: number, k: K, v: JournalLineForm[K]) {
     setLines(prev => { const n = [...prev]; n[idx] = { ...n[idx], [k]: v }; return n })
   }
   function addLine() { setLines(p => [...p, { account_id: 0, debit: 0, credit: 0, description: '' }]) }
@@ -273,11 +283,11 @@ function JournalEntriesTab({ tenantId }: { tenantId: string }) {
                       <td style={{ padding: '10px 14px' }}>
                         <span style={{
                           padding: '2px 8px', borderRadius: '20px', fontSize: '0.68rem', fontWeight: 600,
-                          background: (entry as any).entry_source === 'يدوي' ? '#eff6ff' : '#f0fdf4',
-                          color:      (entry as any).entry_source === 'يدوي' ? '#1a56db' : '#0ea77b',
-                          border: `1px solid ${(entry as any).entry_source === 'يدوي' ? '#bfdbfe' : '#bbf7d0'}`,
+                          background: entry.entry_source === 'يدوي' ? '#eff6ff' : '#f0fdf4',
+                          color:      entry.entry_source === 'يدوي' ? '#1a56db' : '#0ea77b',
+                          border: `1px solid ${entry.entry_source === 'يدوي' ? '#bfdbfe' : '#bbf7d0'}`,
                         }}>
-                          {(entry as any).entry_source === 'يدوي' ? '✏️ يدوي' : '⚙️ آلي'}
+                          {entry.entry_source === 'يدوي' ? '✏️ يدوي' : '⚙️ آلي'}
                         </span>
                       </td>
                       <td style={{ padding: '10px 14px', color: '#1a56db', fontWeight: 600, direction: 'ltr', textAlign: 'left' }}>{Number(entry.total_debit).toLocaleString()}</td>
@@ -335,5 +345,5 @@ function JournalEntriesTab({ tenantId }: { tenantId: string }) {
 export default function JournalEntriesPage() {
   const { tenant } = useStore()
   if (!tenant) return <Spinner />
-  return <JournalEntriesTab tenantId={tenant.id} />
+  return <JournalEntriesTab key={tenant.id} tenantId={tenant.id} />
 }

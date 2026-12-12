@@ -17,7 +17,7 @@ export type CostCenter = {
 export type JournalEntry = {
   id: number; tenant_id: string; entry_number: string; entry_date: string
   description: string; reference_type?: string; reference_id?: number
-  total_debit: number; total_credit: number; status: string
+  total_debit: number; total_credit: number; status: string; entry_source?: string | null
   lines?: JournalLine[]
 }
 export type JournalLine = {
