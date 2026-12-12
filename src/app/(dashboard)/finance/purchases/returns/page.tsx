@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/purchases/returns/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Trash2, Search, RotateCcw, Eye } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -9,12 +9,12 @@ import { ACC, getPurchaseDebitAccountCode } from '@/lib/account-codes'
 import { issuePurchaseReturnFromWarehouse } from '@/lib/inventory-purchase-bridge'
 import { useStore } from '@/hooks/useStore'
 import { usePurchases } from '../PurchasesContext'
-import type { PurchaseReturn, VendorInvoice, POItem, Vendor } from '@/lib/purchases-types'
+import type { PurchaseReturn, VendorInvoice, POItem, EditablePOItem, Vendor } from '@/lib/purchases-types'
 
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 
-function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: POItem[]) => void }) {
-  function update(idx: number, k: keyof POItem, v: any) {
+function ItemsTable({ items, onChange }: { items: EditablePOItem[]; onChange: (items: EditablePOItem[]) => void }) {
+  function update<K extends keyof EditablePOItem>(idx: number, k: K, v: EditablePOItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)
@@ -70,20 +70,30 @@ function TotalsBox({ subtotal, vatRate, vatAmount, total }: { subtotal: number; 
 // ════════════════════════════════════════
 function PurchaseReturnModal({ invoice, vendors, tenantId, onClose, onSave }: { invoice: VendorInvoice | null; vendors: Vendor[]; tenantId: string; onClose: () => void; onSave: () => void }) {
   const [saving, setSaving] = useState(false)
-  const [items, setItems] = useState<POItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [items, setItems] = useState<EditablePOItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({ return_number: '', return_date: today, return_type: 'مرتجع مشتريات', original_invoice_id: invoice?.id ? String(invoice.id) : '', vendor_id: invoice?.vendor_id ? String(invoice.vendor_id) : '', vat_rate: invoice?.vat_rate ?? 15, reason: '', status: 'مسودة', notes: '' })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
-  useEffect(() => { generateNumber(); if (invoice?.id) loadInvoiceItems() }, [])
-  async function generateNumber() {
-    const { count } = await supabase.from('finance_purchase_returns').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    set('return_number', `PR-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
-  }
-  async function loadInvoiceItems() {
-    const { data } = await supabase.from('finance_vendor_invoice_items').select('*').eq('invoice_id', invoice!.id).order('id')
-    if (data && data.length > 0) setItems(data.map(i => ({ ...i, id: undefined })))
-  }
+  const invoiceId = invoice?.id
+  useEffect(() => {
+    let current = true
+    void supabase.from('finance_purchase_returns').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
+      .then(({ count }) => {
+        if (!current) return
+        const number = `PR-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
+        setForm(previous => previous.return_number ? previous : { ...previous, return_number: number })
+      })
+    if (invoiceId) {
+      void supabase.from('finance_vendor_invoice_items').select('*').eq('invoice_id', invoiceId).order('id')
+        .overrideTypes<POItem[], { merge: false }>()
+        .then(({ data }) => {
+          if (current && data?.length) setItems(data.map(item => ({ ...item, id: undefined })))
+        })
+    }
+    return () => { current = false }
+  }, [invoiceId, tenantId])
+
   const selectedVendor = vendors.find(v => v.id === Number(form.vendor_id))
   const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
   const vatAmount = Math.round(subtotal * (Number(form.vat_rate) / 100) * 100) / 100
@@ -167,27 +177,36 @@ export default function PurchaseReturnsPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch]   = useState('')
   const [showReturnModal, setShowReturnModal] = useState(false)
-  const [viewReturn, setViewReturn] = useState<{ ret: any; items: any[]; loading: boolean } | null>(null)
+  const [viewReturn, setViewReturn] = useState<{ ret: PurchaseReturn; items: POItem[]; loading: boolean } | null>(null)
 
-  useEffect(() => { if (tenantId) loadReturns() }, [tenantId])
-
-  async function loadReturns() {
+  const loadReturns = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId) return
     setLoading(true)
     const { data } = await supabase.from('finance_purchase_returns').select('*').eq('tenant_id', tenantId).order('return_date', { ascending: false }).limit(200)
+    if (!isCurrent()) return
     setReturns(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function openViewReturn(ret: any) {
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadReturns(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadReturns])
+
+  async function openViewReturn(ret: PurchaseReturn) {
     setViewReturn({ ret, items: [], loading: true })
     const { data } = await supabase.from('finance_purchase_return_items').select('*').eq('return_id', ret.id).order('id')
-    setViewReturn({ ret, items: data || [], loading: false })
+    setViewReturn(previous => previous?.ret.id === ret.id ? { ret, items: data || [], loading: false } : previous)
   }
 
-  async function approveReturn(ret: any) {
+  async function approveReturn(ret: PurchaseReturn) {
     if (!confirm(`اعتماد المرتجع ${ret.return_number}؟\nسيُسجَّل القيد المحاسبي (تخفيض مستحق المورد) وينعكس على صافي الفاتورة.`)) return
-    let origInv: any = null
+    let origInv: Pick<VendorInvoice, 'id' | 'total_amount' | 'delivery_to' | 'status' | 'warehouse_id'> | null = null
     let retItems: { description: string; quantity: number; unit: string }[] = []
     if (ret.original_invoice_id) {
       const [{ data: inv }, { data: approved }, { data: items }] = await Promise.all([
@@ -239,7 +258,7 @@ export default function PurchaseReturnsPage() {
     loadReturns(); reloadKpis()
   }
 
-  async function deleteReturn(ret: any) {
+  async function deleteReturn(ret: PurchaseReturn) {
     if (!confirm(`حذف المسودة ${ret.return_number}؟`)) return
     await supabase.from('finance_purchase_return_items').delete().eq('return_id', ret.id)
     await supabase.from('finance_purchase_returns').delete().eq('id', ret.id)
@@ -247,7 +266,7 @@ export default function PurchaseReturnsPage() {
     loadReturns()
   }
 
-  async function cancelReturn(ret: any) {
+  async function cancelReturn(ret: PurchaseReturn) {
     if (!confirm(`إلغاء المرتجع المعتمد ${ret.return_number}؟\nسيُنشأ قيد عكسي يلغي أثره ويعيد مستحق المورد.`)) return
     const result = await reverseJournalByReference({
       tenantId: tenantId!,
@@ -345,7 +364,7 @@ export default function PurchaseReturnsPage() {
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                   <thead><tr style={{ background: 'var(--bg2)', borderBottom: '2px solid var(--border)' }}>{['البند', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'].map(h => <th key={h} style={{ padding: '8px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.7rem', whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
                   <tbody>
-                    {viewReturn.items.map((it: any, i: number) => (
+                    {viewReturn.items.map((it, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid var(--bg2)' }}>
                         <td style={{ padding: '8px 14px' }}>{it.description}</td>
                         <td style={{ padding: '8px 14px' }}>{Number(it.quantity).toLocaleString()}</td>

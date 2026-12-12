@@ -14,6 +14,11 @@ export type POItem = {
   id?: number; description: string; quantity: number; unit: string; unit_price: number; total: number
 }
 
+export type EditablePOItem = Omit<POItem, 'quantity' | 'unit_price'> & {
+  quantity: number | string
+  unit_price: number | string
+}
+
 export type PurchaseOrder = {
   id: number; po_number: string; po_date: string; expected_date?: string
   vendor_id?: number; vendor_name: string; vendor_vat?: string

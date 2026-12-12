@@ -25,85 +25,100 @@ type PurchaseReturn = {
   original_invoice_id?: number
 }
 
+type SupplierPayment = {
+  entry_number: string
+  entry_date: string
+  total_debit: number | string | null
+  reference_id: number | null
+}
+
 type Statement = {
   date: string; type: string; reference: string
   debit: number; credit: number; balance: number; description: string
 }
 
 export default function VendorProfilePage() {
-  const { tenant } = useStore()
+  const tenantId = useStore(state => state.tenant?.id)
   const router   = useRouter()
   const params   = useParams()
   const vendorId = Number(params.id)
 
+  return <VendorProfile key={`${tenantId ?? ''}:${vendorId}`} tenantId={tenantId} vendorId={vendorId} onBack={() => router.back()} />
+}
+
+function VendorProfile({ tenantId, vendorId, onBack }: { tenantId?: string; vendorId: number; onBack: () => void }) {
   const [vendor,    setVendor]    = useState<Vendor | null>(null)
   const [invoices,  setInvoices]  = useState<VendorInvoice[]>([])
   const [returns,   setReturns]   = useState<PurchaseReturn[]>([])
-  const [payments,  setPayments]  = useState<any[]>([])
+  const [payments,  setPayments]  = useState<SupplierPayment[]>([])
   const [statement, setStatement] = useState<Statement[]>([])
   const [loading,   setLoading]   = useState(true)
   const [activeTab, setActiveTab] = useState<'info' | 'statement' | 'invoices' | 'returns' | 'stats'>('statement')
 
-  useEffect(() => { if (tenant && vendorId) loadAll() }, [tenant?.id, vendorId])
+  useEffect(() => {
+    if (!tenantId || !vendorId) return
+    let current = true
 
-  async function loadAll() {
-    if (!tenant) return
-    setLoading(true)
+    async function loadAll() {
+      const [venRes, invRes, retRes] = await Promise.all([
+        supabase.from('finance_vendors').select('*').eq('tenant_id', tenantId).eq('id', vendorId).limit(1).overrideTypes<Vendor[], { merge: false }>(),
+        supabase.from('finance_vendor_invoices').select('*').eq('tenant_id', tenantId).eq('vendor_id', vendorId).order('invoice_date', { ascending: false }).overrideTypes<VendorInvoice[], { merge: false }>(),
+        supabase.from('finance_purchase_returns').select('*').eq('tenant_id', tenantId).eq('vendor_id', vendorId).order('return_date', { ascending: false }).overrideTypes<PurchaseReturn[], { merge: false }>(),
+      ])
 
-    const [venRes, invRes, retRes] = await Promise.all([
-      supabase.from('finance_vendors').select('*').eq('id', vendorId).single(),
-      supabase.from('finance_vendor_invoices').select('*').eq('tenant_id', tenant.id).eq('vendor_id', vendorId).order('invoice_date', { ascending: false }),
-      supabase.from('finance_purchase_returns').select('*').eq('tenant_id', tenant.id).eq('vendor_id', vendorId).order('return_date', { ascending: false }),
-    ])
+      const invData = invRes.data || []
+      const retData = retRes.data || []
 
-    setVendor(venRes.data)
-    const invData = invRes.data || []
-    const retData = retRes.data || []
-    setInvoices(invData)
-    setReturns(retData)
+      // الدفعات: من قيود دفع المورد المرتبطة بفواتيره (يلتقط الدفع الجزئي بدقة)
+      const invIds = invData.map(i => i.id)
+      let payData: SupplierPayment[] = []
+      if (invIds.length) {
+        const { data } = await supabase.from('finance_journal_entries')
+          .select('entry_number, entry_date, total_debit, reference_id')
+          .eq('tenant_id', tenantId).eq('reference_type', 'دفع مورد').in('reference_id', invIds)
+          .overrideTypes<SupplierPayment[], { merge: false }>()
+        payData = data || []
+      }
 
-    // الدفعات: من قيود دفع المورد المرتبطة بفواتيره (يلتقط الدفع الجزئي بدقة)
-    const invIds = invData.map((i: any) => i.id)
-    let payData: any[] = []
-    if (invIds.length) {
-      const { data } = await supabase.from('finance_journal_entries')
-        .select('entry_number, entry_date, total_debit, reference_id')
-        .eq('tenant_id', tenant.id).eq('reference_type', 'دفع مورد').in('reference_id', invIds)
-      payData = data || []
+      // ══ كشف الحساب: فاتورة (له) — مرتجع معتمد / دفعة (عليه) ══
+      const invMap: Record<number, string> = {}
+      invData.forEach(i => { invMap[i.id] = i.invoice_number })
+
+      const allEntries = [
+        ...invData
+          .filter(i => i.status !== 'مسودة')
+          .map(i => ({ date: i.invoice_date, type: 'فاتورة', ref: i.invoice_number, amount: Number(i.total_amount), isCredit: true, desc: `فاتورة ${i.invoice_number}` })),
+        ...retData
+          .filter(r => r.status === 'معتمد')
+          .map(r => ({ date: r.return_date, type: 'مرتجع', ref: r.return_number, amount: Number(r.total_amount), isCredit: false, desc: r.original_invoice_id ? `مرتجع على ${invMap[r.original_invoice_id] || ''}` : `مرتجع ${r.return_number}` })),
+        ...payData
+          .map(p => ({ date: p.entry_date, type: 'دفعة', ref: p.entry_number, amount: Number(p.total_debit), isCredit: false, desc: p.reference_id ? `سداد ${invMap[p.reference_id] || ''}` : 'دفعة' })),
+      ].sort((a, b) => a.date.localeCompare(b.date))
+
+      let runningBalance = 0
+      const entries: Statement[] = []
+      for (const e of allEntries) {
+        if (e.isCredit) runningBalance += e.amount
+        else            runningBalance -= e.amount
+        entries.push({
+          date: e.date, type: e.type, reference: e.ref,
+          credit: e.isCredit ? e.amount : 0,
+          debit:  e.isCredit ? 0 : e.amount,
+          balance: runningBalance,
+          description: e.desc,
+        })
+      }
+      if (!current) return
+      setVendor(venRes.data?.[0] ?? null)
+      setInvoices(invData)
+      setReturns(retData)
+      setPayments(payData)
+      setStatement(entries)
+      setLoading(false)
     }
-    setPayments(payData)
-
-    // ══ كشف الحساب: فاتورة (له) — مرتجع معتمد / دفعة (عليه) ══
-    const invMap: Record<number, string> = {}
-    invData.forEach((i: any) => { invMap[i.id] = i.invoice_number })
-
-    const allEntries = [
-      ...invData
-        .filter((i: any) => i.status !== 'مسودة')
-        .map((i: any) => ({ date: i.invoice_date, type: 'فاتورة', ref: i.invoice_number, amount: Number(i.total_amount), isCredit: true, desc: `فاتورة ${i.invoice_number}` })),
-      ...retData
-        .filter((r: any) => r.status === 'معتمد')
-        .map((r: any) => ({ date: r.return_date, type: 'مرتجع', ref: r.return_number, amount: Number(r.total_amount), isCredit: false, desc: r.original_invoice_id ? `مرتجع على ${invMap[r.original_invoice_id] || ''}` : `مرتجع ${r.return_number}` })),
-      ...payData
-        .map((p: any) => ({ date: p.entry_date, type: 'دفعة', ref: p.entry_number, amount: Number(p.total_debit), isCredit: false, desc: p.reference_id ? `سداد ${invMap[p.reference_id] || ''}` : 'دفعة' })),
-    ].sort((a, b) => a.date.localeCompare(b.date))
-
-    let runningBalance = 0
-    const entries: Statement[] = []
-    for (const e of allEntries) {
-      if (e.isCredit) runningBalance += e.amount
-      else            runningBalance -= e.amount
-      entries.push({
-        date: e.date, type: e.type, reference: e.ref,
-        credit: e.isCredit ? e.amount : 0,
-        debit:  e.isCredit ? 0 : e.amount,
-        balance: runningBalance,
-        description: e.desc,
-      })
-    }
-    setStatement(entries)
-    setLoading(false)
-  }
+    void loadAll()
+    return () => { current = false }
+  }, [tenantId, vendorId])
 
   if (loading) return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '80px' }}>
@@ -114,7 +129,7 @@ export default function VendorProfilePage() {
   if (!vendor) return (
     <div style={{ padding: '40px', textAlign: 'center' }}>
       <p style={{ color: '#9ca3af' }}>المورد غير موجود</p>
-      <button onClick={() => router.back()} className="btn btn-primary" style={{ marginTop: '16px' }}>رجوع</button>
+      <button onClick={onBack} className="btn btn-primary" style={{ marginTop: '16px' }}>رجوع</button>
     </div>
   )
 
@@ -132,11 +147,11 @@ export default function VendorProfilePage() {
   const overdueCount   = invoices.filter(i => !['مدفوعة', 'مرتجعة', 'مسودة'].includes(i.status) && i.due_date && i.due_date < today).length
 
   const TABS = [
-    { id: 'statement', label: '📊 كشف الحساب',   color: '#1a56db' },
-    { id: 'invoices',  label: '🧾 الفواتير',      color: '#c81e1e' },
-    { id: 'returns',   label: '↩️ المرتجعات',    color: '#6b7280' },
-    { id: 'stats',     label: '📈 الإحصائيات',   color: '#e6820a' },
-    { id: 'info',      label: '🏭 بيانات المورد', color: '#374151' },
+    { id: 'statement' as const, label: '📊 كشف الحساب',   color: '#1a56db' },
+    { id: 'invoices' as const,  label: '🧾 الفواتير',      color: '#c81e1e' },
+    { id: 'returns' as const,   label: '↩️ المرتجعات',    color: '#6b7280' },
+    { id: 'stats' as const,     label: '📈 الإحصائيات',   color: '#e6820a' },
+    { id: 'info' as const,      label: '🏭 بيانات المورد', color: '#374151' },
   ]
 
   const INV_BADGE: Record<string, string> = { 'مدفوعة': 'badge-green', 'معتمدة': 'badge-blue', 'مدفوعة جزئياً': 'badge-amber', 'مرتجعة': 'badge-red', 'مسودة': 'badge-gray' }
@@ -146,7 +161,7 @@ export default function VendorProfilePage() {
 
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-        <button onClick={() => router.back()}
+        <button onClick={onBack}
           style={{ padding: '8px', borderRadius: '10px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text3)', fontSize: '0.82rem' }}>
           <ArrowRight style={{ width: '16px', height: '16px' }} /> رجوع
         </button>
@@ -186,7 +201,7 @@ export default function VendorProfilePage() {
       {/* التابات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '6px', borderRadius: '14px', width: 'fit-content', flexWrap: 'wrap' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{ padding: '7px 14px', borderRadius: '10px', fontSize: '0.82rem', fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s',
               background: activeTab === t.id ? t.color : 'transparent',
               color: activeTab === t.id ? 'white' : 'var(--text3)',
