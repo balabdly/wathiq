@@ -615,7 +615,7 @@ export async function journalLeaveCompensation(params: {
 }
 
 /**
- * قيد مخصص مكافأة نهاية الخدمة الشهري (IAS 19)
+ * قيد التقدير الشهري لمخصص مكافأة نهاية الخدمة
  * مدين: مصروف مكافأة (5240) | دائن: مخصص نهاية خدمة (2420)
  */
 export async function journalEOSProvision(params: {

@@ -6,12 +6,12 @@ import { formatDate } from '@/lib/utils'
 import { Calendar, Plus, Pencil, Trash2, X, Save, Clock, CheckCircle2, XCircle, AlertTriangle, Info, Eye } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import toast from 'react-hot-toast'
-import { calcAnnualLeaveBalance } from '@/lib/hrLeaveCalculations'
+import { calcAnnualLeaveBalance, calcSickLeavePay } from '@/lib/hrLeaveCalculations'
 
 // ── أنواع الإجازات ──
 const LEAVE_TYPES = [
   { value: 'سنوية',     label: 'سنوية',          icon: '🌴', paid: 'كامل',  maxDays: null, note: '21 يوم (30 بعد 5 سنوات)' },
-  { value: 'مرضية',    label: 'مرضية',           icon: '🏥', paid: 'متدرج', maxDays: 120,  note: '30 كامل + 60 بـ75% + 30 بدون راتب' },
+  { value: 'مرضية',    label: 'مرضية',           icon: '🏥', paid: 'متدرج', maxDays: null, note: 'خلال سنة الإجازة المرضية: 30 كامل + 60 بـ75% + 30 بدون راتب' },
   { value: 'أمومة',    label: 'وضع/أمومة',       icon: '👶', paid: 'كامل',  maxDays: 84,   note: '12 أسبوع (84 يوم)' },
   { value: 'حج',       label: 'حج',              icon: '🕋', paid: 'كامل',  maxDays: 15,   note: 'مرة واحدة طوال الخدمة' },
   { value: 'زواج',     label: 'زواج',            icon: '💍', paid: 'كامل',  maxDays: 5,    note: '5 أيام' },
@@ -21,23 +21,6 @@ const LEAVE_TYPES = [
   { value: 'امتحانات', label: 'امتحانات',        icon: '📚', paid: 'كامل',  maxDays: null, note: 'بحسب جدول الاختبارات' },
   { value: 'بدون راتب',label: 'بدون راتب',       icon: '📋', paid: 'لا',    maxDays: null, note: 'باتفاق الطرفين' },
 ]
-
-// ── حساب أجر الإجازة المرضية ──
-function calcSickLeavePay(totalSickDaysThisYear: number, newDays: number) {
-  const prevDays = totalSickDaysThisYear
-  const afterDays = prevDays + newDays
-  let fullPayDays = 0, threeQuarterDays = 0, noPay = 0
-  for (let d = prevDays + 1; d <= afterDays; d++) {
-    if (d <= 30) fullPayDays++
-    else if (d <= 90) threeQuarterDays++
-    else noPay++
-  }
-  const parts = []
-  if (fullPayDays > 0) parts.push(`${fullPayDays} يوم بأجر كامل`)
-  if (threeQuarterDays > 0) parts.push(`${threeQuarterDays} يوم بـ 75%`)
-  if (noPay > 0) parts.push(`${noPay} يوم بدون راتب`)
-  return { fullPayDays, threeQuarterDays, noPay, breakdown: parts.join(' + ') || 'لا يوجد' }
-}
 
 type HREmployee = {
   id: number; employee_id?: number; hire_date?: string
@@ -88,9 +71,9 @@ const STATUS_COLOR: Record<string, string> = {
 // ══════════════════════════════════════
 // نافذة تقديم إجازة
 // ══════════════════════════════════════
-function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChangeStatus, lockEmployeeId, onClose, onSave }: {
+function LeaveModal({ leave, hrEmployees, approvedLeaves, approvedLeavesReady, annualTakenMap, canChangeStatus, lockEmployeeId, onClose, onSave }: {
   leave: Leave | null; hrEmployees: HREmployee[]
-  sickDaysMap: Record<number, number>; annualTakenMap: Record<number, number>
+  approvedLeaves: Leave[]; approvedLeavesReady: boolean; annualTakenMap: Record<number, number>
   canChangeStatus: boolean; lockEmployeeId?: number | null
   onClose: () => void; onSave: (d: LeaveSubmission) => Promise<void>
 }) {
@@ -114,14 +97,27 @@ function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChange
   const leaveTypeInfo = LEAVE_TYPES.find(t => t.value === form.leave_type)
   const annualTaken = selectedEmp ? (annualTakenMap[selectedEmp.id] || 0) : 0
   const annualBalance = selectedEmp ? calcAnnualLeaveBalance(selectedEmp.hire_date || '', annualTaken) : null
-  const sickDaysThisYear = selectedEmp ? (sickDaysMap[selectedEmp.id] || 0) : 0
-  const sickPayInfo = form.leave_type === 'مرضية' && days > 0 ? calcSickLeavePay(sickDaysThisYear, days) : null
+  const approvedSickLeaves = approvedLeaves.filter(item =>
+    item.employee_id === Number(form.employee_id) && item.status === 'موافق' &&
+    item.leave_type === 'مرضية' && item.id !== leave?.id
+  )
+  const sickPayInfo = form.leave_type === 'مرضية' && selectedEmp && approvedLeavesReady
+    ? calcSickLeavePay(approvedSickLeaves, form)
+    : null
+  const sickPayBreakdown = sickPayInfo ? [
+    sickPayInfo.fullPayDays && `${sickPayInfo.fullPayDays} يوم بأجر كامل`,
+    sickPayInfo.threeQuarterDays && `${sickPayInfo.threeQuarterDays} يوم بـ 75%`,
+    sickPayInfo.unpaidDays && `${sickPayInfo.unpaidDays} يوم بدون أجر`,
+    sickPayInfo.outsideEntitlementDays && `${sickPayInfo.outsideEntitlementDays} يوم خارج الاستحقاق النظامي للمراجعة`,
+  ].filter(Boolean).join(' + ') : null
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!form.employee_id) { toast.error('اختر الموظف'); return }
     if (!form.start_date || !form.end_date) { toast.error('أدخل التواريخ'); return }
     if (form.end_date < form.start_date || days <= 0) { toast.error('تواريخ الإجازة غير صحيحة'); return }
+    if (form.leave_type === 'مرضية' && !sickPayInfo) { toast.error('تعذّر احتساب الإجازة حتى يكتمل جلب السجل المعتمد'); return }
+    if (sickPayInfo?.overlaps) { toast.error('يتداخل الطلب مع إجازة مرضية معتمدة'); return }
     if (form.leave_type === 'سنوية' && annualBalance && days > annualBalance.balance) {
       if (!confirm(`تنبيه: الرصيد المتاح ${annualBalance.balance} يوم فقط، هل تريد المتابعة؟`)) return
     }
@@ -131,7 +127,7 @@ function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChange
       ...form,
       employee_id: lockEmployeeId || Number(form.employee_id),
       days,
-      sick_pay_info: sickPayInfo?.breakdown || null,
+      sick_pay_info: sickPayBreakdown || null,
     })
     setSaving(false)
   }
@@ -221,8 +217,8 @@ function LeaveModal({ leave, hrEmployees, sickDaysMap, annualTakenMap, canChange
               <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border)' }}>
                 <div style={{ padding: '8px 14px', background: '#1a56db', color: 'white', fontSize: '0.8rem', fontWeight: 700 }}>🏥 احتساب أجر الإجازة المرضية</div>
                 <div style={{ padding: '10px 14px', background: '#f9fafb', fontSize: '0.8rem' }}>
-                  <div style={{ marginBottom: '6px', color: 'var(--text3)' }}>مستهلك هذا العام: <strong>{sickDaysThisYear} يوم</strong></div>
-                  <div style={{ fontWeight: 600 }}>{sickPayInfo.breakdown}</div>
+                  <div style={{ marginBottom: '6px', color: 'var(--text3)' }}>تقدير أجر الطلب بحسب سنة الإجازة المرضية</div>
+                  <div style={{ fontWeight: 600 }}>{sickPayBreakdown}</div>
                 </div>
               </div>
             )}
@@ -402,6 +398,8 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
   const [showModal, setShowModal]       = useState(false)
   const [editLeave, setEditLeave]       = useState<Leave | null>(null)
   const [historyEmp, setHistoryEmp]     = useState<HREmployee | null>(null)
+  const [historyLeaves, setHistoryLeaves] = useState<Leave[]>([])
+  const historyRequest = useRef(0)
 
   const isAdmin = currentUser?.role === 'مدير عام'
   const isHRHead = currentUser?.role === 'مدير الموارد البشرية'
@@ -503,11 +501,15 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
 
   // ── جلب كل الإجازات لحساب الأرصدة (تاب رصيد) ──
   const [allLeaves, setAllLeaves] = useState<Leave[]>([])
+  const [approvedLeavesReady, setApprovedLeavesReady] = useState(false)
+  const approvedLeavesRequest = useRef(0)
   const loadApprovedLeaves = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId || (isSelfServiceOnly && !myHrEmployeeId)) return
+    const requestId = ++approvedLeavesRequest.current
+    const current = () => isCurrent() && approvedLeavesRequest.current === requestId
     const all: Leave[] = []
     const pageSize = 500
-    for (let offset = 0; isCurrent(); offset += pageSize) {
+    for (let offset = 0; current(); offset += pageSize) {
       let query = supabase.from('hr_leaves')
         .select('id, employee_id, leave_type, days, status, start_date, end_date, reason, sick_pay_info')
         .eq('tenant_id', tenantId)
@@ -517,13 +519,19 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
         .range(offset, offset + pageSize - 1)
         .overrideTypes<Leave[], { merge: false }>()
       if (error) {
-        if (isCurrent()) toast.error('تعذر جلب أرصدة الإجازات كاملة')
+        if (current()) {
+          setApprovedLeavesReady(false)
+          toast.error('تعذر جلب أرصدة الإجازات كاملة')
+        }
         return
       }
       all.push(...data)
       if (data.length < pageSize) break
     }
-    if (isCurrent()) setAllLeaves(all)
+    if (current()) {
+      setAllLeaves(all)
+      setApprovedLeavesReady(true)
+    }
   }, [tenantId, isSelfServiceOnly, myHrEmployeeId])
 
   useEffect(() => {
@@ -536,11 +544,6 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
   }, [loadApprovedLeaves])
 
   // ── الحسابات ──
-  const currentYear = new Date().getFullYear()
-  const sickDaysMap: Record<number, number> = {}
-  allLeaves.filter(l => l.leave_type === 'مرضية' && new Date(l.start_date).getFullYear() === currentYear)
-    .forEach(l => { sickDaysMap[l.employee_id] = (sickDaysMap[l.employee_id] || 0) + l.days })
-
   const annualTakenMap: Record<number, number> = {}
   allLeaves.filter(l => l.leave_type === 'سنوية')
     .forEach(l => { annualTakenMap[l.employee_id] = (annualTakenMap[l.employee_id] || 0) + l.days })
@@ -634,6 +637,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
     if (error) { toast.error('تعذر حذف الإجازة: ' + error.message); return }
     setLeaves(l => l.filter(x => x.id !== id))
     toast.success('تم الحذف')
+    void loadApprovedLeaves()
   }
 
   // ══ اعتماد/رفض المدير المباشر ══
@@ -650,6 +654,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
     const { error } = await supabase.from('hr_leaves').update(patch).eq('id', l.id)
     if (error) { toast.error('تعذر تحديث موافقة الإجازة: ' + error.message); return }
     setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, ...patch } : x))
+    if (newStatus === 'موافق') void loadApprovedLeaves()
     toast.success(newStatus === 'موافق' ? '✅ تمت الموافقة النهائية على الإجازة' : '✅ تمت موافقتك — الطلب الآن لدى مدير الإدارة')
   }
 
@@ -668,6 +673,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
     if (error) { toast.error('تعذر تحديث موافقة الإدارة: ' + error.message); return }
     setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, ...patch } : x))
     toast.success('✅ تمت الموافقة النهائية على الإجازة')
+    void loadApprovedLeaves()
   }
 
   async function handleRejectDept(l: Leave, note?: string) {
@@ -685,6 +691,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
     if (error) { toast.error('تعذر اعتماد الإجازة: ' + error.message); return }
     setLeaves(l => l.map(x => x.id === id ? { ...x, status: 'موافق' } : x))
     toast.success('✅ تم قبول الإجازة')
+    void loadApprovedLeaves()
   }
 
   async function handleReject(id: number) {
@@ -695,6 +702,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
   }
 
   const pending = leaves.filter(l => ['بانتظار الموافقة', 'قيد موافقة المدير المباشر', 'قيد موافقة مدير الإدارة'].includes(l.status)).length
+  const currentYear = new Date().getFullYear()
   const years = Array.from({ length: 6 }, (_, i) => String(currentYear - i))
 
   return (
@@ -772,14 +780,17 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
                               <button type="button"
                                 title="عرض سجل الإجازات"
                                 onClick={() => {
+                                  const requestId = ++historyRequest.current
                                   setHistoryEmp(emp)
+                                  setHistoryLeaves([])
                                   supabase.from('hr_leaves').select('*, employee:hr_employees!hr_leaves_employee_id_fkey(name)')
                                     .eq('tenant_id', tenant?.id || '').eq('employee_id', emp.id)
                                     .order('start_date', { ascending: false })
-                                    .then(({ data }) => setAllLeaves(prev => {
-                                      const others = prev.filter(l => l.employee_id !== emp.id)
-                                      return [...others, ...(data || [])]
-                                    }))
+                                    .then(({ data, error }) => {
+                                      if (requestId !== historyRequest.current) return
+                                      if (error) { toast.error('تعذّر جلب سجل الإجازات'); return }
+                                      setHistoryLeaves(data || [])
+                                    })
                                 }}
                                 style={{
                                   background: '#eff6ff', border: '1px solid #bfdbfe',
@@ -1003,7 +1014,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
       {showModal && (
         <LeaveModal
           leave={editLeave} hrEmployees={hrEmployees}
-          sickDaysMap={sickDaysMap} annualTakenMap={annualTakenMap}
+          approvedLeaves={allLeaves} approvedLeavesReady={approvedLeavesReady} annualTakenMap={annualTakenMap}
           canChangeStatus={isAdmin}
           lockEmployeeId={isSelfServiceOnly ? myHrEmployeeId : null}
           onClose={() => { setShowModal(false); setEditLeave(null) }}
@@ -1015,8 +1026,8 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
       {historyEmp && (
         <EmployeeLeaveHistory
           emp={historyEmp}
-          leaves={allLeaves.filter(l => l.employee_id === historyEmp.id) as Leave[]}
-          onClose={() => setHistoryEmp(null)}
+          leaves={historyLeaves}
+          onClose={() => { historyRequest.current++; setHistoryEmp(null) }}
         />
       )}
     </div>

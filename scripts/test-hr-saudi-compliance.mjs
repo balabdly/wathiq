@@ -14,7 +14,7 @@ function loadTypeScript(file) {
   return exports
 }
 const { calcGratuity, calcGOSI } = loadTypeScript('../src/app/(dashboard)/hr/hr_utils.ts')
-const { calcAnnualLeaveBalance } = loadTypeScript('../src/lib/hrLeaveCalculations.ts')
+const { calcAnnualLeaveBalance, calcSickLeavePay } = loadTypeScript('../src/lib/hrLeaveCalculations.ts')
 const { overtimeHourlyRate, dailyRate, calcAttendanceStats } =
   loadTypeScript('../src/lib/payrollAttendance.ts')
 
@@ -131,4 +131,45 @@ test('one recorded workday cannot create 25 fictitious absences', () => {
   assert.equal(r.absent_days, 0)
   assert.equal(r.overtime_hours, 2)
   assert.equal(r.absence_deduct, 0)
+})
+
+
+test('Article 117 sick leave consumes one entitlement across December and January', () => {
+  const result = calcSickLeavePay(
+    [{ start_date: '2025-12-02', end_date: '2025-12-30' }],
+    { start_date: '2025-12-31', end_date: '2026-01-03' },
+  )
+  assert.equal(result.fullPayDays, 1)
+  assert.equal(result.threeQuarterDays, 3)
+  assert.equal(result.unpaidDays, 0)
+})
+
+test('Article 117 counts overlapping history only once and flags overlapping requests', () => {
+  const history = [
+    { start_date: '2026-01-01', end_date: '2026-01-20' },
+    { start_date: '2026-01-11', end_date: '2026-01-25' },
+  ]
+  const result = calcSickLeavePay(history, { start_date: '2026-01-26', end_date: '2026-01-31' })
+  assert.equal(result.fullPayDays, 5)
+  assert.equal(result.threeQuarterDays, 1)
+  assert.equal(result.overlaps, false)
+  assert.equal(calcSickLeavePay(history, { start_date: '2026-01-24', end_date: '2026-01-26' }).overlaps, true)
+})
+
+test('Article 117 separates unpaid entitlement from days requiring review', () => {
+  const result = calcSickLeavePay([], { start_date: '2026-01-01', end_date: '2026-05-02' })
+  assert.equal(result.fullPayDays, 30)
+  assert.equal(result.threeQuarterDays, 60)
+  assert.equal(result.unpaidDays, 30)
+  assert.equal(result.outsideEntitlementDays, 2)
+})
+
+test('Article 117 opens a new sick-leave year after the prior entitlement expires', () => {
+  const result = calcSickLeavePay(
+    [{ start_date: '2025-03-01', end_date: '2025-04-30' }],
+    { start_date: '2026-02-28', end_date: '2026-03-02' },
+  )
+  assert.equal(result.threeQuarterDays, 1)
+  assert.equal(result.fullPayDays, 2)
+  assert.equal(calcSickLeavePay([], { start_date: '2026-02-30', end_date: '2026-03-02' }), null)
 })
