@@ -1,8 +1,9 @@
 'use client'
+import Image from 'next/image'
 import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
-import type { DisplayView } from '@/hooks/useStore'
+import type { DisplayPrefs, DisplayView } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Save, Building2, MapPin, Shield, AlertCircle, CheckCircle, Image as ImageIcon, Upload, X } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -25,6 +26,11 @@ const EMPTY: CompanyForm = {
 }
 
 export default function SettingsCompanyPage() {
+  const tenantId = useStore(state => state.tenant?.id)
+  return <ScopedCompanySettings key={tenantId} />
+}
+
+function ScopedCompanySettings() {
   const { tenant, setTenant } = useStore()
   const [form, setForm]         = useState<CompanyForm>(EMPTY)
   const [saving, setSaving]     = useState(false)
@@ -36,33 +42,37 @@ export default function SettingsCompanyPage() {
   const [uploadingLogo, setUploadingLogo] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { loadData() }, [tenant?.id])
-
-  async function loadData() {
-    if (!tenant) return
-    setLoading(true)
-    const { data } = await supabase.from('tenants').select('*').eq('id', tenant.id).single()
-    if (data) {
-      setForm({
-        name:        data.name        || '',
-        name_en:     data.name_en     || '',
-        cr_number:   data.cr_number   || '',
-        vat_number:  data.vat_number  || '',
-        phone:       data.phone       || '',
-        email:       data.email       || '',
-        website:     data.website     || '',
-        city:        data.city        || '',
-        district:    data.district    || '',
-        street:      data.street      || '',
-        postal_code: data.postal_code || '',
-        country:     data.country     || 'المملكة العربية السعودية',
-        iban:        data.iban        || '',
-        ceo_name:    data.ceo_name    || '',
-      })
-      setLogoUrl(data.logo_url || null)
+  const tenantId = tenant?.id
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    async function loadData(tenantId: string) {
+      const { data } = await supabase.from('tenants').select('*').eq('id', tenantId).single()
+      if (!current) return
+      if (data) {
+        setForm({
+          name:        data.name        || '',
+          name_en:     data.name_en     || '',
+          cr_number:   data.cr_number   || '',
+          vat_number:  data.vat_number  || '',
+          phone:       data.phone       || '',
+          email:       data.email       || '',
+          website:     data.website     || '',
+          city:        data.city        || '',
+          district:    data.district    || '',
+          street:      data.street      || '',
+          postal_code: data.postal_code || '',
+          country:     data.country     || 'المملكة العربية السعودية',
+          iban:        data.iban        || '',
+          ceo_name:    data.ceo_name    || '',
+        })
+        setLogoUrl(data.logo_url || null)
+      }
+      setLoading(false)
     }
-    setLoading(false)
-  }
+    void loadData(tenantId)
+    return () => { current = false }
+  }, [tenantId])
 
   const set = (k: keyof CompanyForm, v: string) => setForm(f => ({ ...f, [k]: v }))
 
@@ -122,7 +132,7 @@ export default function SettingsCompanyPage() {
     setLogoUrl(null)
     setLogoPreview(null)
     setLogoFile(null)
-    if (setTenant) setTenant({ ...tenant, logo_url: null } as any)
+    if (setTenant) setTenant({ ...tenant, logo_url: undefined })
     toast.success('تم حذف الشعار')
   }
 
@@ -155,8 +165,8 @@ export default function SettingsCompanyPage() {
 
   const { displayPrefs, updateDisplayPref, currentUser } = useStore()
 
-  async function saveDisplayPref(key: string, value: DisplayView) {
-    updateDisplayPref(key as any, value)
+  async function saveDisplayPref(key: keyof DisplayPrefs, value: DisplayView) {
+    updateDisplayPref(key, value)
     if (currentUser?.id) {
       const { supabase } = await import('@/lib/supabase')
       await supabase.from('employees').update({
@@ -166,11 +176,11 @@ export default function SettingsCompanyPage() {
   }
 
   const TABS = [
-    { id: 'basic',     label: '🏢 البيانات الأساسية' },
-    { id: 'address',   label: '📍 العنوان' },
-    { id: 'financial', label: '💰 البيانات المالية' },
-    { id: 'logo',      label: '🖼️ الشعار' },
-    { id: 'display',   label: '🎨 تفضيلات العرض' },
+    { id: 'basic' as const,     label: '🏢 البيانات الأساسية' },
+    { id: 'address' as const,   label: '📍 العنوان' },
+    { id: 'financial' as const, label: '💰 البيانات المالية' },
+    { id: 'logo' as const,      label: '🖼️ الشعار' },
+    { id: 'display' as const,   label: '🎨 تفضيلات العرض' },
   ]
 
   if (loading) return (
@@ -212,7 +222,7 @@ export default function SettingsCompanyPage() {
       {/* تابات */}
       <div style={{ display: 'flex', gap: '4px', background: '#f3f4f6', padding: '4px', borderRadius: '10px', width: 'fit-content' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id as any)}
+          <button key={t.id} onClick={() => setTab(t.id)}
             style={{ padding: '7px 16px', borderRadius: '7px', border: 'none', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600, transition: 'all 0.15s',
               background: tab === t.id ? 'var(--primary)' : 'transparent',
               color: tab === t.id ? 'white' : '#6b7280' }}>
@@ -375,7 +385,7 @@ export default function SettingsCompanyPage() {
                 <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '10px' }}>الشعار الحالي</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '16px', background: '#f8f9fa', borderRadius: '12px', border: '1px solid #e9ecef' }}>
                   <div style={{ width: '120px', height: '80px', borderRadius: '8px', overflow: 'hidden', background: 'white', border: '1px solid #e9ecef', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <img src={logoUrl} alt="شعار الشركة" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                    <Image unoptimized width={120} height={80} src={logoUrl} alt="شعار الشركة" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
                   </div>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: '0.82rem', color: '#374151', marginBottom: '8px' }}>✅ الشعار محمّل ويظهر على المستندات</div>
@@ -407,7 +417,7 @@ export default function SettingsCompanyPage() {
               >
                 {logoPreview ? (
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-                    <img src={logoPreview} alt="معاينة" style={{ maxWidth: '200px', maxHeight: '120px', objectFit: 'contain', borderRadius: '8px' }} />
+                    <Image unoptimized width={200} height={120} src={logoPreview} alt="معاينة" style={{ maxWidth: '200px', maxHeight: '120px', objectFit: 'contain', borderRadius: '8px' }} />
                     <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>انقر لتغيير الصورة</span>
                   </div>
                 ) : (
@@ -462,11 +472,11 @@ export default function SettingsCompanyPage() {
             🎨 اختر طريقة عرض البيانات الافتراضية في كل قسم. يمكنك تغييرها في أي وقت من داخل كل صفحة.
           </div>
           {[
-            { key: 'projects',  label: 'المشاريع',    options: ['kanban', 'cards', 'list'] },
-            { key: 'visits',    label: 'الزيارات',    options: ['list', 'cards'] },
-            { key: 'tasks',     label: 'المهام',      options: ['list', 'cards', 'kanban'] },
-            { key: 'employees', label: 'الموظفون',    options: ['list', 'cards'] },
-            { key: 'materials', label: 'الأذون والأرصدة', options: ['list', 'cards'] },
+            { key: 'projects' as const,  label: 'المشاريع',    options: ['kanban', 'cards', 'list'] },
+            { key: 'visits' as const,    label: 'الزيارات',    options: ['list', 'cards'] },
+            { key: 'tasks' as const,     label: 'المهام',      options: ['list', 'cards', 'kanban'] },
+            { key: 'employees' as const, label: 'الموظفون',    options: ['list', 'cards'] },
+            { key: 'materials' as const, label: 'الأذون والأرصدة', options: ['list', 'cards'] },
           ].map(item => (
             <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 0', borderBottom: '1px solid var(--border)' }}>
               <div>

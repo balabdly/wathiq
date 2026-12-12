@@ -3,7 +3,7 @@
 import NextImage from 'next/image'
 import { escapeHtml } from '@/lib/escape-html'
 import { qrImageDataUrl } from '@/lib/qr-image'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Search, Eye, Printer, Pencil, Trash2, FileText, Package, Tag, AlertCircle, CheckCircle, RotateCcw } from 'lucide-react'
@@ -40,12 +40,14 @@ function generateZATCAQR(company: Company, invoice: Partial<Invoice>): string {
 // ════════════════════════════════════════
 // مكوّن: بنود الفاتورة — مع اختيار من الكتالوج
 // ════════════════════════════════════════
+type EditableInvoiceItem = Omit<InvoiceItem, 'quantity' | 'unit_price'> & { quantity: number | string; unit_price: number | string }
+
 function ItemsTable({ items, onChange, catalogItems }: {
-  items: InvoiceItem[]
-  onChange: (items: InvoiceItem[]) => void
+  items: EditableInvoiceItem[]
+  onChange: (items: EditableInvoiceItem[]) => void
   catalogItems: CatalogItem[]
 }) {
-  function update(idx: number, k: keyof InvoiceItem, v: any) {
+  function update<K extends keyof EditableInvoiceItem>(idx: number, k: K, v: EditableInvoiceItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') {
@@ -232,14 +234,22 @@ function CatalogModal({ tenantId, onClose }: { tenantId: string; onClose: () => 
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
-  useEffect(() => { loadItems() }, [])
-
-  async function loadItems() {
+  const loadItems = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const { data } = await supabase.from('finance_catalog_items').select('*').eq('tenant_id', tenantId).order('item_type').order('name')
+    if (!isCurrent()) return
     setItems(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadItems(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadItems])
 
   function openAdd() { setEditItem(null); setForm({ name: '', item_type: 'خدمة', unit: 'وحدة', unit_price: '0', is_active: true }); setShowForm(true) }
   function openEdit(item: CatalogItem) { setEditItem(item); setForm({ name: item.name, item_type: item.item_type, unit: item.unit, unit_price: String(item.unit_price), is_active: item.is_active }); setShowForm(true) }
@@ -341,7 +351,7 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
   onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
-  const [items, setItems]   = useState<InvoiceItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [items, setItems]   = useState<EditableInvoiceItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const [attachments, setAttachments] = useState<FinanceAttachment[]>([])
   const today = new Date().toISOString().split('T')[0]
 
@@ -354,20 +364,24 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
+  const invoiceId = invoice?.id
   useEffect(() => {
-    if (invoice) { loadItems(); loadAttachments(tenantId, 'فاتورة مبيعات', invoice.id).then(setAttachments) }
-    else generateNumber()
-  }, [])
-
-  async function loadItems() {
-    const { data } = await supabase.from('finance_invoice_items').select('*').eq('invoice_id', invoice!.id).order('id')
-    if (data && data.length > 0) setItems(data)
-  }
-
-  async function generateNumber() {
-    const { count } = await supabase.from('finance_invoices').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    set('invoice_number', `INV-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
-  }
+    let current = true
+    if (invoiceId) {
+      void supabase.from('finance_invoice_items').select('*').eq('invoice_id', invoiceId).order('id')
+        .then(({ data }) => { if (current && data?.length) setItems(data) })
+      void loadAttachments(tenantId, 'فاتورة مبيعات', invoiceId)
+        .then(files => { if (current) setAttachments(files) })
+    } else {
+      void supabase.from('finance_invoices').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
+        .then(({ count }) => {
+          if (!current) return
+          const number = `INV-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
+          setForm(previous => previous.invoice_number ? previous : { ...previous, invoice_number: number })
+        })
+    }
+    return () => { current = false }
+  }, [invoiceId, tenantId])
 
   const selectedClient = clients.find(c => c.id === Number(form.client_id))
   const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
@@ -577,16 +591,23 @@ function PaymentModal({ invoice, tenantId, onClose, onSave }: { invoice: Invoice
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
+  const { id: invoiceId, total_amount: invoiceTotal } = invoice
   useEffect(() => {
-    supabase.from('finance_cash_accounts').select('*, fa:finance_accounts(code)').eq('tenant_id', tenantId).eq('is_active', true).order('name')
-      .then(({ data }) => setCashAccounts((data || []).map((a: any) => ({ ...a, account_code: a.fa?.code }))))
-    supabase.from('finance_credit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invoice.id)
+    let current = true
+    void supabase.from('finance_cash_accounts').select('*, fa:finance_accounts(code)').eq('tenant_id', tenantId).eq('is_active', true).order('name')
+      .overrideTypes<(CashAccount & { fa: { code: string } | null })[], { merge: false }>()
       .then(({ data }) => {
-        const cn = (data || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
-        setCnTotal(cn)
-        setNetDue(Math.max(0, Number(invoice.total_amount) - cn))
+        if (current) setCashAccounts((data || []).map(account => ({ ...account, account_code: account.fa?.code })))
       })
-  }, [])
+    void supabase.from('finance_credit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invoiceId)
+      .then(({ data }) => {
+        if (!current) return
+        const total = (data || []).reduce((sum, note) => sum + Number(note.total_amount), 0)
+        setCnTotal(total)
+        setNetDue(Math.max(0, Number(invoiceTotal) - total))
+      })
+    return () => { current = false }
+  }, [tenantId, invoiceId, invoiceTotal])
 
   const bankAccounts    = cashAccounts.filter(a => a.account_type === 'بنك' || a.account_type === 'حساب بنكي')
   const cashBoxes       = cashAccounts.filter(a => a.account_type === 'صندوق' || a.account_type === 'نقدية')
@@ -713,7 +734,7 @@ export default function SalesInvoicesListPage() {
   const [paymentInvoice, setPaymentInvoice]     = useState<Invoice | null>(null)
   const [showCatalogModal, setShowCatalogModal] = useState(false)
 
-  useEffect(() => { if (tenantId) { loadInvoices(1, filterStatus, search); loadCreditNotesFlags() } }, [tenantId])
+  const invoiceRequest = useRef(0)
 
   // ══ إشعارات دائنة (غير ملغاة) مجمعة حسب الفاتورة — لحساب الحالة العرضية والشارات ══
   const cnByInvoice: Record<number, number> = {}
@@ -731,6 +752,7 @@ export default function SalesInvoicesListPage() {
 
   async function loadInvoices(page: number, status: string, q: string) {
     if (!tenantId) return
+    const request = ++invoiceRequest.current
     setLoading(true)
     try {
       const from = (page - 1) * 50
@@ -739,17 +761,29 @@ export default function SalesInvoicesListPage() {
       if (status && status !== 'الكل') query = query.eq('status', status)
       if (q) query = query.or(`invoice_number.ilike.%${q}%,client_name.ilike.%${q}%`)
       const { data, count, error } = await query.range(from, to)
+      if (request !== invoiceRequest.current) return
       if (error) { console.error('[loadInvoices]', error.message); setInvoices([]); return }
       setInvoices(data || [])
       invPagination.setPage(page)
       invPagination.setTotal(count || 0)
     } catch (err) {
+      if (request !== invoiceRequest.current) return
       console.error('[loadInvoices] استثناء:', err)
       setInvoices([])
     } finally {
-      setLoading(false)
+      if (request === invoiceRequest.current) setLoading(false)
     }
   }
+
+  const loadInitialInvoices = useEffectEvent(() => {
+    void loadInvoices(1, filterStatus, search)
+    void loadCreditNotesFlags()
+  })
+  useEffect(() => {
+    if (!tenantId) return
+    const timer = window.setTimeout(() => { loadInitialInvoices() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [tenantId])
 
   async function handleViewInvoice(inv: Invoice) {
     const { data: items } = await supabase.from('finance_invoice_items').select('*').eq('invoice_id', inv.id).order('id')
