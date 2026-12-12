@@ -284,3 +284,21 @@ test('welcome draft requires planned start details and addresses the employee co
   assert.equal(draft.pathname, 'person@example.test')
   assert.match(draft.searchParams.get('body'), /2027-01-15.*08:00.*فرع الرياض.*فريق الموارد البشرية/s)
 })
+
+
+const { documentAlertLevel, documentDaysRemaining } = loadTypeScript('../src/lib/hrDocumentExpiry.ts')
+
+test('document expiry distinguishes due today from expired and respects each notice period', () => {
+  const today = '2026-12-12'
+  assert.equal(documentDaysRemaining('2026-12-11', today), -1)
+  assert.equal(documentDaysRemaining(today, today), 0)
+  assert.equal(documentDaysRemaining('2027-01-11', today), 30)
+  assert.equal(documentDaysRemaining(null, today), null)
+  assert.equal(documentAlertLevel(-1, 3), 'expired')
+  assert.equal(documentAlertLevel(0, 0), 'urgent')
+  assert.equal(documentAlertLevel(4, 3), 'none')
+  assert.equal(documentAlertLevel(10, 10), 'critical')
+  assert.equal(documentAlertLevel(30, 30), 'warning')
+  assert.equal(documentAlertLevel(31, 60), 'early')
+  assert.equal(documentAlertLevel(61, 60), 'none')
+})
