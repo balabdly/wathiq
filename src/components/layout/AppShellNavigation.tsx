@@ -6,7 +6,7 @@ import {
   ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag,
   UsersRound, UserRound, CalendarDays, Wallet, FileText, BarChart3, Settings2,
   ShoppingCart, Package, Warehouse, Truck, ShieldCheck, CheckCircle2, ClipboardCheck,
-  Landmark, Receipt, BriefcaseBusiness, TrendingUp, BookOpen, type LucideIcon,
+  Landmark, Receipt, ChevronLeft, BriefcaseBusiness, TrendingUp, BookOpen, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
@@ -216,7 +216,7 @@ function TabRow({
                 href={tab.href}
                 prefetch={false}
                 className={`wq-module-tab ${active ? 'is-active' : ''}`}
-                aria-current={active ? 'page' : undefined}
+                aria-current={active ? (appId === 'finance' && pathname !== tab.href ? 'location' : 'page') : undefined}
                 title={tab.label}
               >
                 <TabIcon size={17} strokeWidth={2} aria-hidden="true" />
@@ -287,9 +287,68 @@ export function ModuleTabs() {
   const tenant = useStore(state => state.tenant)
   const active = getActiveWathiqApp(pathname)
   const allowed = getAllowedWathiqApps(currentUser, tenant)
-  if (!active || !allowed.some(app => app.id === active.id)) return null
+  const financeNavigation = useRef<HTMLDivElement>(null)
+  const visible = allowed.some(app => app.id === active?.id)
+  const isFinance = active?.id === 'finance'
+
+  useEffect(() => {
+    const currentLinks = financeNavigation.current?.querySelectorAll<HTMLElement>('nav [aria-current]')
+    currentLinks?.forEach(link => {
+      const row = link.closest('nav')
+      if (!row) return
+      const bounds = row.getBoundingClientRect()
+      const item = link.getBoundingClientRect()
+      const left = item.left < bounds.left ? item.left - bounds.left - 6
+        : item.right > bounds.right ? item.right - bounds.right + 6 : 0
+      if (left !== 0) row.scrollBy({ left })
+    })
+  }, [pathname, isFinance, visible])
+
+  if (!active || !visible) return null
 
   const Icon = active.icon
+  const currentSection = isFinance ? getActiveTab(active.tabs, pathname) : undefined
+  const sectionGroup = active.subGroups?.find(group => group.prefix === currentSection?.href)
+  // Finance section roots redirect to their default child pages.
+  const sectionTabs = sectionGroup?.tabs.filter(tab => tab.href !== sectionGroup.prefix) ?? []
+  const currentPage = getActiveTab(sectionTabs, pathname)
+
+  if (isFinance) {
+    return (
+      <div className="wq-module-navigation wq-unified-navigation wq-finance-navigation" ref={financeNavigation}>
+        <div className="wq-module-heading">
+          <div className={`wq-module-heading-icon wq-tone-${active.tone}`} aria-hidden="true">
+            <Icon size={21} strokeWidth={1.9} />
+          </div>
+          <div className="wq-finance-location">
+            <strong>{active.label}</strong>
+            {sectionGroup && (
+              <>
+                <ChevronLeft size={15} aria-hidden="true" />
+                <span>{sectionGroup.label}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} appId={active.id} appIcon={active.icon} />
+        {sectionGroup && (
+          <nav className="wq-finance-subtabs" aria-label={`صفحات ${sectionGroup.label}`}>
+            {sectionTabs.map(tab => (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                prefetch={false}
+                aria-current={currentPage?.href === tab.href ? (pathname === tab.href ? 'page' : 'location') : undefined}
+              >
+                {tab.label}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="wq-module-navigation wq-unified-navigation">
       <div className="wq-module-heading">
