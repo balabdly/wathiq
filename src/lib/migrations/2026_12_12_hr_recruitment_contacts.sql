@@ -16,4 +16,20 @@ alter table public.hr_employees
     )
   );
 
+-- Offers include candidate contact details and proposed compensation.
+alter table public.hr_job_offers enable row level security;
+revoke all on public.hr_job_offers from public, anon;
+
+create policy hr_job_offers_hr_access on public.hr_job_offers
+as restrictive for all to authenticated
+using (
+  exists (
+    select 1 from public.employees actor
+    where actor.id = public.wathiq_current_employee_id(hr_job_offers.tenant_id)
+      and actor.tenant_id = hr_job_offers.tenant_id
+      and actor.is_active is true
+      and (actor.role in ('مدير عام', 'مدير الموارد البشرية') or to_jsonb(actor.permissions) ? 'hr')
+  )
+);
+
 commit;

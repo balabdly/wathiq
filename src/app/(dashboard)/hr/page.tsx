@@ -36,6 +36,7 @@ export default function HRPage() {
   const [editEmp,     setEditEmp]     = useState<HREmployee | null>(null)
 
   const isAdmin = currentUser?.role === 'مدير عام'
+  const canManageOffers = isAdmin || currentUser?.role === 'مدير الموارد البشرية' || !!currentUser?.permissions?.includes('hr')
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -126,7 +127,7 @@ export default function HRPage() {
 
       {/* التابات */}
       <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '12px', padding: '4px', gap: '4px', flexWrap: 'wrap' }}>
-        {TABS.map(tab => (
+        {TABS.filter(tab => tab.id !== 'joboffers' || canManageOffers).map(tab => (
           <button key={tab.id} onClick={() => { if (tab.id !== activeTab) setHireOffer(null); setActiveTab(tab.id) }}
             style={{
               flex: 1, minWidth: '120px', padding: '9px 16px', borderRadius: '9px', border: 'none',
@@ -151,7 +152,7 @@ export default function HRPage() {
         />
       )}
 
-      {activeTab === 'joboffers' && tenant && (
+      {activeTab === 'joboffers' && canManageOffers && tenant && (
         <JobOffers key={tenant.id} tenant={tenant} hrEmployees={hrEmployees} onHire={offer => {
           setHireOffer(offer)
           setActiveTab('hire')
