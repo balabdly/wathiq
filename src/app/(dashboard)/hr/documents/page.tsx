@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
@@ -41,22 +41,33 @@ function getAlertLevel(days: number | null): {
 // ══════════════════════════════════════
 // مودال إضافة / تعديل وثيقة
 // ══════════════════════════════════════
+type DocumentSubmission = Omit<Document, 'id' | 'employee' | 'file_data' | 'file_name'> & {
+  id?: number; file_data: string | null; file_name: string | null
+}
+
 function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
   doc: Document | null
   employees: HREmployee[]
   defaultEmployeeId?: number
   onClose: () => void
-  onSave: (d: any) => Promise<void>
+  onSave: (d: DocumentSubmission) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
   const [fileData, setFileData] = useState<{ name: string; data: string } | null>(
     doc?.file_data ? { name: doc.file_name || 'file', data: doc.file_data } : null
   )
   const fileRef = useRef<HTMLInputElement>(null)
+  const initialEmployeeId = String(doc?.employee_id || defaultEmployeeId || '')
+  const initialDocType = doc?.doc_type || 'هوية وطنية'
+  function suggestedDocumentName(employeeId: string, docType: string) {
+    const employee = employees.find(item => String(item.employee_id) === employeeId)
+    const firstName = employee?.employee?.name?.split(' ')[0]
+    return firstName && docType ? `${docType} — ${firstName}` : ''
+  }
   const [form, setForm] = useState({
-    employee_id:    doc?.employee_id    || defaultEmployeeId || '',
-    doc_type:       doc?.doc_type       || 'هوية وطنية',
-    name:           doc?.name           || '',
+    employee_id:    initialEmployeeId,
+    doc_type:       initialDocType,
+    name:           doc?.name || suggestedDocumentName(initialEmployeeId, initialDocType),
     doc_number:     doc?.doc_number     || '',
     place_of_issue: doc?.place_of_issue || '',
     issue_date:     doc?.issue_date     || '',
@@ -67,14 +78,14 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
-  // تعبئة اسم الوثيقة مقترح عند اختيار الموظف والنوع — قابل للتعديل
-  useEffect(() => {
-    if (form.employee_id && form.doc_type) {
-      const emp = employees.find(e => String(e.employee_id) === String(form.employee_id))
-      const empName = emp?.employee?.name?.split(' ')[0] || ''
-      if (empName) set('name', `${form.doc_type} — ${empName}`)
-    }
-  }, [form.employee_id, form.doc_type])
+  function changeDocumentIdentity(employeeId: string, docType: string) {
+    setForm(previous => ({
+      ...previous,
+      employee_id: employeeId,
+      doc_type: docType,
+      name: suggestedDocumentName(employeeId, docType) || previous.name,
+    }))
+  }
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
@@ -113,7 +124,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
             {/* الموظف */}
             <div>
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الموظف <span style={{ color: '#ef4444' }}>*</span></label>
-              <select value={form.employee_id} onChange={e => set('employee_id', e.target.value)} className="select" required>
+              <select value={form.employee_id} onChange={e => changeDocumentIdentity(e.target.value, form.doc_type)} className="select" required>
                 <option value="">— اختر موظف —</option>
                 {employees.map(e => (
                   <option key={e.employee_id} value={e.employee_id}>
@@ -126,7 +137,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>نوع الوثيقة</label>
-                <select value={form.doc_type} onChange={e => set('doc_type', e.target.value)} className="select">
+                <select value={form.doc_type} onChange={e => changeDocumentIdentity(form.employee_id, e.target.value)} className="select">
                   {DOC_TYPES.map(t => <option key={t}>{t}</option>)}
                 </select>
 
@@ -341,22 +352,22 @@ export default function DocumentsPage() {
   const isAdmin = currentUser?.role === 'مدير عام'
   const now = new Date()
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [docsRes, empRes] = await Promise.all([
       supabase.from('hr_documents')
         .select('*, employee:employees(name, role)')
-        .eq('tenant_id', tenant.id)
-        .order('expiry_date'),
+        .eq('tenant_id', tenantId)
+        .order('expiry_date').overrideTypes<Document[], { merge: false }>(),
       supabase.from('hr_employees')
         .select('id, employee_id, employee_number, employee:employees!hr_employees_employee_id_fkey(name, role)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .order('employee_number'),
     ])
+    if (!isCurrent()) return
     setDocs(docsRes.data || [])
     setHrEmployees((empRes.data || []).map((e) => ({
       id: e.id,
@@ -365,9 +376,19 @@ export default function DocumentsPage() {
       employee: Array.isArray(e.employee) ? e.employee[0] : e.employee,
     })))
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function handleSave(data: any) {
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
+
+  async function handleSave(data: DocumentSubmission) {
     if (!tenant) return
     const payload = { ...data, tenant_id: tenant.id }
     let error = null
@@ -465,11 +486,11 @@ export default function DocumentsPage() {
       {/* التابات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>
         {[
-          { id: 'by_employee', label: '👤 بالموظف' },
-          { id: 'alerts',      label: `🔔 التنبيهات${alertCount > 0 ? ` (${alertCount})` : ''}` },
-          { id: 'all',         label: '📋 كل الوثائق' },
+          { id: 'by_employee' as const, label: '👤 بالموظف' },
+          { id: 'alerts' as const,      label: `🔔 التنبيهات${alertCount > 0 ? ` (${alertCount})` : ''}` },
+          { id: 'all' as const,         label: '📋 كل الوثائق' },
         ].map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{
               padding: '7px 16px', borderRadius: '8px', fontSize: '0.85rem',
               fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s',

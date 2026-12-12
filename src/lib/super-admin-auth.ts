@@ -131,7 +131,7 @@ export async function clearSuperAdminCookie(): Promise<void> {
 }
 
 /** يُرجع NextResponse 401 إذا غير مصرح، وإلا null */
-export async function requireSuperAdmin(_request?: Request): Promise<NextResponse | null> {
+export const requireSuperAdmin: (request?: Request) => Promise<NextResponse | null> = async () => {
   await loadSuperAdminConfig()
   const cookieStore = await cookies()
   const token = cookieStore.get(SUPER_ADMIN_COOKIE)?.value

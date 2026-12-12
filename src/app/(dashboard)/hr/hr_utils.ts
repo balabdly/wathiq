@@ -98,9 +98,8 @@ export function calcGOSI(
   nationality: string,
   basicSalary: number,
   housingAllow: number,
-  _transportAllow = 0,
-  scheme: GosiScheme = 'existing',
-  contributionDate = new Date().toISOString().slice(0, 10),
+  ...[, scheme = 'existing', contributionDate = new Date().toISOString().slice(0, 10)]:
+    [transportAllow?: number, scheme?: GosiScheme, contributionDate?: string]
 ) {
   const base = gosiContributoryWage(basicSalary, housingAllow)
   const round = (amount: number) => Math.round(amount * 100) / 100

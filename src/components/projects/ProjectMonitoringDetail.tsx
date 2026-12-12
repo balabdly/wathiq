@@ -4,7 +4,7 @@ import Link from 'next/link'
 import DocumentRegister from '@/components/documents/DocumentRegister'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { fetchProjectPlanning } from '@/lib/project-planning-service'
+import { fetchProjectPlanning, type ProjectPlanning } from '@/lib/project-planning-service'
 import { fetchBoqVersions } from '@/lib/pmc-service'
 import { fetchProjectTeamAssignments } from '@/lib/project-execution-service'
 import { fetchTeamWithMembers } from '@/lib/project-teams'
@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { formatTeamTypeLabel, ASSIGNMENT_STATUS_LABEL, ASSIGNMENT_STATUS_STYLE } from '@/lib/project-teams'
 import type { ProjectTeamAssignment } from '@/lib/project-teams'
-import type { Project } from '@/types'
+import type { Project, Visit } from '@/types'
 
 type Attachment = {
   id?: number; file_name: string; file_path: string
@@ -136,95 +136,105 @@ export default function ProjectMonitoringDetail({
   const [tab, setTab] = useState<PhaseTab>('initiation')
   const [loading, setLoading] = useState(true)
   const [attachments, setAttachments] = useState<Attachment[]>([])
-  const [visits, setVisits] = useState<any[]>([])
-  const [planning, setPlanning] = useState<any>(null)
-  const [execution, setExecution] = useState<any>(null)
-  const [closure, setClosure] = useState<any>(null)
+  const [visits, setVisits] = useState<(Visit & { visit_type?: string })[]>([])
+  const [planning, setPlanning] = useState<ProjectPlanning | null>(null)
+  const [execution, setExecution] = useState<{
+    team: Awaited<ReturnType<typeof fetchTeamWithMembers>>['team']
+    engineer?: string
+    logCount: number
+    lastLogDate?: string
+  } | null>(null)
+  const [closure, setClosure] = useState<ProjectClosure | null>(null)
   const [boqSummary, setBoqSummary] = useState({ materials: 0, works: 0, lines: 0 })
   const [teamAssignments, setTeamAssignments] = useState<ProjectTeamAssignment[]>([])
   const [phaseHistory, setPhaseHistory] = useState<ProjectPhaseHistoryRow[]>([])
   const [closureFiles, setClosureFiles] = useState<Attachment[]>([])
 
+  const tenantId = tenant?.id
+  const { id: projectId, team_id: teamId, pmo_phase: pmoPhase, created_at: createdAt, engineer } = project
+
   useEffect(() => {
-    if (!tenant) return
-    loadAll()
-  }, [tenant?.id, project.id])
+    if (!tenantId) return
+    let current = true
+    async function loadAll(tenantId: string) {
+      const [planRes, attachRes, visitsRes, boqRes, closureRes, logsRes, logCountRes, teamRes, assignRes, historyRes] = await Promise.all([
+        fetchProjectPlanning(tenantId, projectId),
+        supabase.from('project_attachments').select('*').eq('tenant_id', tenantId).eq('project_id', projectId).order('created_at', { ascending: false }),
+        supabase.from('visits').select('*').eq('tenant_id', tenantId).eq('project_id', projectId).order('date', { ascending: false }).overrideTypes<(Visit & { visit_type?: string })[], { merge: false }>(),
+        fetchBoqVersions(tenantId, projectId),
+        supabase.from('project_closure').select('*').eq('tenant_id', tenantId).eq('project_id', projectId).limit(1).overrideTypes<ProjectClosure[], { merge: false }>(),
+        supabase.from('team_project_logs').select('log_date, created_at').eq('tenant_id', tenantId).eq('project_id', projectId).order('created_at', { ascending: false }).limit(1),
+        supabase.from('team_project_logs').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('project_id', projectId),
+        teamId
+          ? fetchTeamWithMembers(supabase, tenantId, teamId)
+          : Promise.resolve({ team: null, members: [] }),
+        fetchProjectTeamAssignments(tenantId, projectId, teamId),
+        fetchProjectPhaseHistory(tenantId, projectId, {
+          pmo_phase: pmoPhase,
+          created_at: createdAt,
+        }),
+      ])
 
-  async function loadAll() {
-    if (!tenant) return
-    setLoading(true)
-    const [planRes, attachRes, visitsRes, boqRes, closureRes, logsRes, logCountRes, teamRes, assignRes, historyRes] = await Promise.all([
-      fetchProjectPlanning(tenant.id, project.id),
-      supabase.from('project_attachments').select('*').eq('tenant_id', tenant.id).eq('project_id', project.id).order('created_at', { ascending: false }),
-      supabase.from('visits').select('*').eq('tenant_id', tenant.id).eq('project_id', project.id).order('date', { ascending: false }),
-      fetchBoqVersions(tenant.id, project.id),
-      supabase.from('project_closure').select('*').eq('tenant_id', tenant.id).eq('project_id', project.id).maybeSingle(),
-      supabase.from('team_project_logs').select('log_date, created_at').eq('tenant_id', tenant.id).eq('project_id', project.id).order('created_at', { ascending: false }).limit(1),
-      supabase.from('team_project_logs').select('id', { count: 'exact', head: true }).eq('tenant_id', tenant.id).eq('project_id', project.id),
-      (project as Project & { team_id?: number }).team_id
-        ? fetchTeamWithMembers(supabase, tenant.id, (project as Project & { team_id?: number }).team_id!)
-        : Promise.resolve({ team: null, members: [] }),
-      fetchProjectTeamAssignments(tenant.id, project.id, (project as Project & { team_id?: number }).team_id),
-      fetchProjectPhaseHistory(tenant.id, project.id, {
-        pmo_phase: (project as Project & { pmo_phase?: string }).pmo_phase,
-        created_at: project.created_at,
-      }),
-    ])
+      if (!current) return
+      setPlanning(planRes.planning)
+      const c = closureRes.data?.[0] ?? null
+      setClosure(c)
+      setTeamAssignments(assignRes)
+      setPhaseHistory(historyRes)
 
-    setPlanning(planRes.planning)
-    setClosure(closureRes.data)
-    setTeamAssignments(assignRes)
-    setPhaseHistory(historyRes)
+      if (c) {
+        const fileEntries: { category: string; path?: string | null; name?: string | null }[] = [
+          { category: 'الإغلاق — شهادة الإنجاز', path: c.completion_certificate_file_path, name: c.completion_certificate_file_name },
+          { category: 'الإغلاق — المستخلص الجزئي', path: c.partial_invoice_file_path, name: c.partial_invoice_file_name },
+          { category: 'الإغلاق — المستخلص النهائي', path: c.final_invoice_file_path, name: c.final_invoice_file_name },
+          { category: 'الإغلاق — إتمام الأعمال', path: c.work_completion_file_path, name: c.work_completion_file_name },
+          { category: 'الإغلاق — إخلاء الطرف', path: c.clearance_file_path, name: c.clearance_file_name },
+        ]
+        const signed = await Promise.all(fileEntries.filter(e => e.path).map(async e => {
+          const { data: urlData } = await supabase.storage.from('project-attachments').createSignedUrl(e.path!, 3600)
+          return {
+            file_path: e.path!,
+            file_name: e.name || e.category,
+            category: e.category,
+            file_type: 'application/pdf',
+            public_url: urlData?.signedUrl,
+          } as Attachment
+        }))
+        if (!current) return
+        setClosureFiles(signed)
+      } else {
+        setClosureFiles([])
+      }
 
-    const c = closureRes.data as ProjectClosure | null
-    if (c) {
-      const fileEntries: { category: string; path?: string | null; name?: string | null }[] = [
-        { category: 'الإغلاق — شهادة الإنجاز', path: c.completion_certificate_file_path, name: c.completion_certificate_file_name },
-        { category: 'الإغلاق — المستخلص الجزئي', path: c.partial_invoice_file_path, name: c.partial_invoice_file_name },
-        { category: 'الإغلاق — المستخلص النهائي', path: c.final_invoice_file_path, name: c.final_invoice_file_name },
-        { category: 'الإغلاق — إتمام الأعمال', path: c.work_completion_file_path, name: c.work_completion_file_name },
-        { category: 'الإغلاق — إخلاء الطرف', path: c.clearance_file_path, name: c.clearance_file_name },
-      ]
-      const signed = await Promise.all(fileEntries.filter(e => e.path).map(async e => {
-        const { data: urlData } = await supabase.storage.from('project-attachments').createSignedUrl(e.path!, 3600)
-        return {
-          file_path: e.path!,
-          file_name: e.name || e.category,
-          category: e.category,
-          file_type: 'application/pdf',
-          public_url: urlData?.signedUrl,
-        } as Attachment
+      setExecution({
+        team: teamRes.team,
+        engineer: engineer,
+        logCount: logCountRes.count ?? 0,
+        lastLogDate: logsRes.data?.[0]?.log_date || logsRes.data?.[0]?.created_at?.slice(0, 10),
+      })
+
+      const withUrls = await Promise.all((attachRes.data || []).map(async (a: Attachment) => {
+        const { data: urlData } = await supabase.storage.from('project-attachments').createSignedUrl(a.file_path, 3600)
+        return { ...a, public_url: urlData?.signedUrl }
       }))
-      setClosureFiles(signed)
-    } else {
-      setClosureFiles([])
+      if (!current) return
+      setAttachments(withUrls)
+      setVisits(visitsRes.data || [])
+
+      const active = (boqRes.data || []).find(v => v.status === 'ACTIVE') || (boqRes.data || [])[0]
+      let mats = 0
+      let works = 0
+      for (const l of active?.lines || []) {
+        const cat = l.line_category === 'MATERIAL' || l.notes?.includes('line_category:MATERIAL') ? 'MATERIAL' : 'WORK'
+        if (cat === 'MATERIAL') mats++
+        else works++
+      }
+      setBoqSummary({ materials: mats, works: works, lines: (active?.lines || []).length })
+      setLoading(false)
     }
-
-    setExecution({
-      team: teamRes.team,
-      engineer: (project as Project & { engineer?: string }).engineer,
-      logCount: logCountRes.count ?? 0,
-      lastLogDate: logsRes.data?.[0]?.log_date || logsRes.data?.[0]?.created_at?.slice(0, 10),
-    })
-
-    const withUrls = await Promise.all((attachRes.data || []).map(async (a: Attachment) => {
-      const { data: urlData } = await supabase.storage.from('project-attachments').createSignedUrl(a.file_path, 3600)
-      return { ...a, public_url: urlData?.signedUrl }
-    }))
-    setAttachments(withUrls)
-    setVisits(visitsRes.data || [])
-
-    const active = (boqRes.data || []).find(v => v.status === 'ACTIVE') || (boqRes.data || [])[0]
-    let mats = 0
-    let works = 0
-    for (const l of active?.lines || []) {
-      const cat = l.line_category === 'MATERIAL' || l.notes?.includes('line_category:MATERIAL') ? 'MATERIAL' : 'WORK'
-      if (cat === 'MATERIAL') mats++
-      else works++
-    }
-    setBoqSummary({ materials: mats, works: works, lines: (active?.lines || []).length })
-    setLoading(false)
-  }
+    void loadAll(tenantId)
+    return () => { current = false }
+  }, [tenantId, projectId, teamId, pmoPhase, createdAt, engineer])
 
   const p = project as Project & {
     pmo_phase?: string

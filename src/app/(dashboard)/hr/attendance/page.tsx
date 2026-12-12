@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
@@ -475,15 +475,20 @@ function CheckoutModal({ record, onClose, onSave }: {
   )
 }
 
+type AttendanceEmployee = { id: number; name: string; job_title?: string | null }
+type AttendanceSubmission = Omit<Attendance, 'id' | 'employee' | 'check_in' | 'check_out'> & {
+  id?: number; check_in: string | null; check_out: string | null
+}
+
 function AttendanceModal({ record, employees, onClose, onSave }: {
   record: Attendance | null
-  employees: any[]
+  employees: AttendanceEmployee[]
   onClose: () => void
-  onSave: (d: any) => Promise<void>
+  onSave: (d: AttendanceSubmission) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
-    employee_id: record?.employee_id || '',
+    employee_id: record?.employee_id ? String(record.employee_id) : '',
     date: record?.date || new Date().toISOString().split('T')[0],
     status: record?.status || 'حضور',
     check_in: record?.check_in || '',
@@ -536,7 +541,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الموظف <span style={{ color: '#ef4444' }}>*</span></label>
               <select value={form.employee_id} onChange={e => set('employee_id', e.target.value)} className="select" required>
                 <option value="">— اختر موظف —</option>
-                {employees.map(e => <option key={e.id} value={e.id}>{e.name} — {e.role}</option>)}
+                {employees.map(e => <option key={e.id} value={e.id}>{e.name} — {e.job_title || '—'}</option>)}
               </select>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -612,7 +617,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
 export default function AttendancePage() {
   const { tenant, activeBranch, currentUser } = useStore()
   const [records, setRecords] = useState<Attendance[]>([])
-  const [hrEmployees, setHrEmployees] = useState<any[]>([])
+  const [hrEmployees, setHrEmployees] = useState<AttendanceEmployee[]>([])
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [filterDate, setFilterDate] = useState('')
@@ -623,29 +628,39 @@ export default function AttendancePage() {
   const [checkoutRecord, setCheckoutRecord] = useState<Attendance | null>(null)
   const isAdmin = currentUser?.role === 'مدير عام'
 
-  useEffect(() => { load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [attendanceRes, empRes] = await Promise.all([
       supabase.from('hr_attendance')
         .select('*, employee:hr_employees!hr_attendance_employee_id_fkey(name, job_title)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .order('date', { ascending: false })
-        .limit(200),
+        .limit(200).overrideTypes<Attendance[], { merge: false }>(),
       supabase.from('hr_employees')
         .select('id, name, job_title')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .order('name'),
     ])
+    if (!isCurrent()) return
     setRecords(attendanceRes.data || [])
     setHrEmployees(empRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function handleSave(data: any) {
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
+
+  async function handleSave(data: AttendanceSubmission) {
     if (!tenant) return
     const payload = { ...data, tenant_id: tenant.id, branch_id: activeBranch?.id }
     if (data.id) await supabase.from('hr_attendance').update(payload).eq('id', data.id)

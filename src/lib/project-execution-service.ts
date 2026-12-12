@@ -145,13 +145,10 @@ export async function fetchProjectTeamAssignments(
   })) as ProjectTeamAssignment[]
 }
 
-export async function assignExecutionTeam(
-  tenantId: string,
-  projectId: number,
-  teamId: number | null,
-  _leadName?: string | null,
-  _leadId?: number | null,
-) {
+export const assignExecutionTeam: (
+  tenantId: string, projectId: number, teamId: number | null,
+  leadName?: string | null, leadId?: number | null,
+) => Promise<void> = async (tenantId, projectId, teamId) => {
   if (!teamId) {
     await clearProjectTeamSequence(tenantId, projectId)
     return

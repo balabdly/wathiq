@@ -1,6 +1,6 @@
 'use client'
 import { getErrorMessage } from '@/lib/utils'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -10,7 +10,7 @@ import EmployeesList from './components/EmployeesList'
 import HireEmployee  from './components/HireEmployee'
 import Terminations  from './components/Terminations'
 import JobOffers     from './components/JobOffers'
-import HRModal       from './components/HRModal'
+import HRModal, { type EmployeeManager, type HREmployeeEditSubmission } from './components/HRModal'
 
 type TabId = 'employees' | 'joboffers' | 'hire' | 'terminations'
 
@@ -28,32 +28,34 @@ export default function HRPage() {
   const [activeTab,   setActiveTab]   = useState<TabId>('employees')
   const [stats,       setStats]       = useState({ total: 0, active: 0, saudi: 0, expats: 0, totalSalaries: 0 })
   const [departments, setDepartments] = useState<Department[]>([])
-  const [managers,    setManagers]    = useState<any[]>([])
+  const [managers,    setManagers]    = useState<EmployeeManager[]>([])
   const [hrEmployees, setHREmployees] = useState<HREmployee[]>([])
   const [showModal,   setShowModal]   = useState(false)
   const [editEmp,     setEditEmp]     = useState<HREmployee | null>(null)
 
   const isAdmin = currentUser?.role === 'مدير عام'
 
-  useEffect(() => { if (tenant) loadStats() }, [tenant?.id])
-
-  // فتح مودال التعديل إذا جاء من صفحة تفاصيل الموظف
   useEffect(() => {
-    const editId = searchParams?.get('editEmp') || sessionStorage.getItem('hr_edit_emp')
-    if (!editId || !hrEmployees.length) return
-    sessionStorage.removeItem('hr_edit_emp')
-    const emp = hrEmployees.find(e => String(e.id) === editId)
-    if (emp) { setEditEmp(emp); setShowModal(true) }
+    const timer = window.setTimeout(() => {
+      const editId = searchParams?.get('editEmp') || sessionStorage.getItem('hr_edit_emp')
+      if (!editId || !hrEmployees.length) return
+      sessionStorage.removeItem('hr_edit_emp')
+      const employee = hrEmployees.find(item => String(item.id) === editId)
+      if (employee) { setEditEmp(employee); setShowModal(true) }
+    }, 0)
+    return () => { window.clearTimeout(timer) }
   }, [hrEmployees, searchParams])
 
-  async function loadStats() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const loadStats = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     const [statsRes, mgRes, deptRes, empRes] = await Promise.all([
-      supabase.from('hr_employees').select('nationality, basic_salary, housing_allow, transport_allow, other_allow, is_active').eq('tenant_id', tenant.id),
-      supabase.from('employees').select('id, name, role').eq('tenant_id', tenant.id).eq('is_active', true),
-      supabase.from('hr_departments').select('*, manager:employees(name, role)').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_employees').select('*').eq('tenant_id', tenant.id).eq('is_active', true).order('employee_number'),
+      supabase.from('hr_employees').select('nationality, basic_salary, housing_allow, transport_allow, other_allow, is_active').eq('tenant_id', tenantId),
+      supabase.from('employees').select('id, name, role').eq('tenant_id', tenantId).eq('is_active', true),
+      supabase.from('hr_departments').select('*, manager:employees(name, role)').eq('tenant_id', tenantId).order('name'),
+      supabase.from('hr_employees').select('*').eq('tenant_id', tenantId).eq('is_active', true).order('employee_number'),
     ])
+    if (!isCurrent()) return
     const all = statsRes.data || []
     setStats({
       total:        all.length,
@@ -65,15 +67,23 @@ export default function HRPage() {
     setManagers(mgRes.data || [])
     setDepartments((deptRes.data || []) as Department[])
     setHREmployees((empRes.data || []) as HREmployee[])
-  }
+  }, [tenantId])
 
-  async function handleSave(data: any) {
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadStats(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadStats])
+
+  async function handleSave(data: HREmployeeEditSubmission) {
     if (!tenant) return
     try {
-      const isEdit = !!(data.id)
-      if (isEdit) {
+      if (data.id) {
         const updateId = data.id
-        const hrPayload: Record<string, any> = {
+        const hrPayload = {
           first_name: data.first_name || null, father_name: data.father_name || null,
           grandfather_name: data.grandfather_name || null, family_name: data.family_name || null,
           first_name_en: data.first_name_en || null, family_name_en: data.family_name_en || null,
@@ -90,7 +100,6 @@ export default function HRPage() {
           iqama_number: data.iqama_number || null, iqama_expiry: data.iqama_expiry || null,
           notes: data.notes || null,
         }
-        Object.keys(hrPayload).forEach(k => { if (hrPayload[k] === undefined) delete hrPayload[k] })
         const { error } = await supabase.from('hr_employees').update(hrPayload).eq('id', updateId)
         if (error) throw error
         toast.success('تم التعديل ✅')

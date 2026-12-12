@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
@@ -15,7 +15,7 @@ type Job = {
   experience_years: number; education?: string
   salary_min?: number; salary_max?: number; show_salary: boolean
   description?: string; requirements?: string; benefits?: string
-  questions: any[]; status: string; deadline?: string
+  questions: string[]; status: string; deadline?: string
   created_at: string; applicants_count?: number
 }
 
@@ -25,7 +25,7 @@ type Applicant = {
   nationality?: string; gender?: string; education?: string
   experience_years: number; current_job?: string
   expected_salary?: number; cv_data?: string; cv_name?: string
-  answers: any[]; status: string; notes?: string
+  answers: { question: string; answer: string }[]; status: string; notes?: string
   interviewed_at?: string; created_at: string
   job?: { title: string }
 }
@@ -381,7 +381,7 @@ function ApplicantModal({ applicant, onClose, onUpdate }: {
           {applicant.answers?.length > 0 && (
             <div>
               <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '8px', color: 'var(--text3)' }}>إجابات المتقدم</div>
-              {applicant.answers.map((a: any, i: number) => (
+              {applicant.answers.map((a, i) => (
                 <div key={i} style={{ padding: '10px 14px', background: '#f8fafc', borderRadius: '8px', marginBottom: '6px', fontSize: '0.82rem' }}>
                   <div style={{ fontWeight: 600, color: '#374151', marginBottom: '4px' }}>{a.question}</div>
                   <div style={{ color: 'var(--text3)' }}>{a.answer}</div>
@@ -450,44 +450,62 @@ export default function JobsPage() {
 
   const isAdmin = ['مدير عام', 'مدير الموارد البشرية'].includes((currentUser?.role as string) || '')
 
-  useEffect(() => { loadAll() }, [tenant?.id])
-  useEffect(() => { if (view === 'applicants' || view === 'pipeline') loadApplicants() }, [view])
-
-  async function loadAll() {
-    if (!tenant) return
-    setLoading(true)
-    // جلب الأقسام
-    const { data: depts } = await supabase.from('hr_departments')
-      .select('name').eq('tenant_id', tenant.id).order('name')
-    setDepts((depts || []).map((d) => d.name))
-    await loadJobs()
-    setLoading(false)
-  }
-
-  async function loadJobs() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const loadJobs = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     const { data } = await supabase.from('hr_jobs')
-      .select('*').eq('tenant_id', tenant.id)
+      .select('*').eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
-    // عدد المتقدمين
+      .overrideTypes<Job[], { merge: false }>()
+    if (!isCurrent()) return
     const withCount = await Promise.all((data || []).map(async job => {
       const { count } = await supabase.from('hr_applicants')
-        .select('*', { count: 'exact', head: true }).eq('job_id', job.id)
+        .select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('job_id', job.id)
       return { ...job, applicants_count: count || 0 }
     }))
-    setJobs(withCount)
-  }
+    if (isCurrent()) setJobs(withCount)
+  }, [tenantId])
 
-  async function loadApplicants() {
-    if (!tenant) return
+  const loadApplicants = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const { data } = await supabase.from('hr_applicants')
       .select('*, job:hr_jobs(title)')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
+      .overrideTypes<Applicant[], { merge: false }>()
+    if (!isCurrent()) return
     setApplicants(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(async () => {
+      setLoading(true)
+      const { data: departments } = await supabase.from('hr_departments')
+        .select('name').eq('tenant_id', tenantId).order('name')
+      if (!current) return
+      setDepts((departments || []).map(dept => dept.name))
+      await loadJobs(() => current)
+      if (current) setLoading(false)
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadJobs])
+
+  useEffect(() => {
+    if (view === 'jobs') return
+    let current = true
+    const timer = window.setTimeout(() => { void loadApplicants(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [view, loadApplicants])
 
   async function deleteJob(id: number) {
     if (!confirm('حذف هذه الوظيفة وجميع طلباتها؟')) return
@@ -564,11 +582,11 @@ export default function JobsPage() {
       {/* تبويبات العرض */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>
         {[
-          { id: 'jobs',       label: '💼 الوظائف' },
-          { id: 'applicants', label: '👥 المتقدمون' },
-          { id: 'pipeline',   label: '🔄 Pipeline' },
+          { id: 'jobs' as const,       label: '💼 الوظائف' },
+          { id: 'applicants' as const, label: '👥 المتقدمون' },
+          { id: 'pipeline' as const,   label: '🔄 Pipeline' },
         ].map(t => (
-          <button key={t.id} onClick={() => { setView(t.id as any); setSearch(''); setStatusFilter(''); setJobFilter('') }}
+          <button key={t.id} onClick={() => { setView(t.id); setSearch(''); setStatusFilter(''); setJobFilter('') }}
             style={{ padding: '7px 16px', borderRadius: '8px', border: 'none', cursor: 'pointer',
               fontSize: '0.875rem', fontWeight: 600, transition: 'all 0.2s',
               background: view === t.id ? '#1a56db' : 'transparent',

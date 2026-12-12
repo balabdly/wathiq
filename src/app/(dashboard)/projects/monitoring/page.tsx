@@ -860,6 +860,7 @@ export default function ProjectsPage() {
   if (detailProject) {
     return (
       <ProjectMonitoringDetail
+        key={detailProject.id}
         project={projects.find(p => p.id === detailProject.id) || detailProject}
         onBack={() => setDetail(null)}
       />

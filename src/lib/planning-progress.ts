@@ -25,8 +25,8 @@ function sectionResolved(
 export function computePlanningProgress(
   planning: ProjectPlanning | null | undefined,
   costItemsCount = 0,
-  _materialLinesCount = 0,
-  boqCounts: BoqCategoryCounts = { materials: 0, works: 0 },
+  ...[, boqCounts = { materials: 0, works: 0 }]:
+    [materialLinesCount?: number, boqCounts?: BoqCategoryCounts]
 ): PlanningProgress {
   if (!planning) {
     return { percent: 0, completed: 0, total: PLANNING_SECTIONS, label: 'لم يبدأ', isComplete: false, boqReady: false }
