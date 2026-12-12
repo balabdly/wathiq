@@ -7,55 +7,75 @@ import toast from 'react-hot-toast'
 
 type Supplier = { id: number; name: string; category: string }
 type Project  = { id: number; name: string }
-type Props = { suppliers: Supplier[]; projects: Project[]; editItem?: any; onClose: () => void; onSave: () => void }
+type SupplierEvalRecord = {
+  id: number
+  compliance_score?: number | string | null
+  corrective_needed?: boolean | null
+  delivery_score?: number | string | null
+  eval_date?: string | null
+  eval_period?: string | null
+  evaluator_name?: string | null
+  notes?: string | null
+  project_id?: number | string | null
+  quality_score?: number | string | null
+  safety_score?: number | string | null
+  strengths?: string | null
+  supplier_id?: number | string | null
+  weaknesses?: string | null
+}
+
+type Props = { suppliers: Supplier[]; projects: Project[]; editItem?: SupplierEvalRecord | null; onClose: () => void; onSave: () => void }
+
+const ScoreRow = ({ label, value, color, onChange }: { label: string; value: number; color: string; onChange: (score: number) => void }) => (
+  <div>
+    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 6 }}>{label}</label>
+    <div style={{ display: 'flex', gap: 6 }}>
+      {[1,2,3,4,5].map(n => (
+        <button key={n} type="button" onClick={() => onChange(n)}
+          style={{ flex: 1, padding: '8px', borderRadius: 8, border: '2px solid', cursor: 'pointer', fontSize: '0.9rem', fontFamily: 'inherit', transition: 'all 0.1s',
+            borderColor: value === n ? color : 'var(--border)',
+            background: value === n ? color + '15' : 'white',
+            color: value === n ? color : 'var(--text3)', fontWeight: value === n ? 700 : 400 }}>
+          {n}
+        </button>
+      ))}
+    </div>
+  </div>
+)
 
 export default function SupplierEvalModal({ suppliers, projects, editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
-    supplier_id:       editItem?.supplier_id       || '',
-    project_id:        editItem?.project_id        || '',
+    supplier_id:       String(editItem?.supplier_id || ''),
+    project_id:        String(editItem?.project_id || ''),
     eval_date:         editItem?.eval_date         || new Date().toISOString().split('T')[0],
     eval_period:       editItem?.eval_period        || '',
-    quality_score:     editItem?.quality_score     || '',
-    delivery_score:    editItem?.delivery_score    || '',
-    compliance_score:  editItem?.compliance_score  || '',
-    safety_score:      editItem?.safety_score      || '',
+    quality_score:     (editItem?.quality_score || '') as string | number,
+    delivery_score:    (editItem?.delivery_score || '') as string | number,
+    compliance_score:  (editItem?.compliance_score || '') as string | number,
+    safety_score:      (editItem?.safety_score || '') as string | number,
     evaluator_name:    editItem?.evaluator_name    || '',
     strengths:         editItem?.strengths         || '',
     weaknesses:        editItem?.weaknesses        || '',
     corrective_needed: editItem?.corrective_needed || false,
     notes:             editItem?.notes             || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // حساب المتوسط تلقائياً
   const scores = [form.quality_score, form.delivery_score, form.compliance_score, form.safety_score]
     .map(Number).filter(s => s > 0)
   const avgScore = scores.length > 0 ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : null
 
-  const ScoreRow = ({ label, field, color }: { label: string; field: string; color: string }) => (
-    <div>
-      <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 6 }}>{label}</label>
-      <div style={{ display: 'flex', gap: 6 }}>
-        {[1,2,3,4,5].map(n => (
-          <button key={n} type="button" onClick={() => set(field, n)}
-            style={{ flex: 1, padding: '8px', borderRadius: 8, border: '2px solid', cursor: 'pointer', fontSize: '0.9rem', fontFamily: 'inherit', transition: 'all 0.1s',
-              borderColor: Number((form as any)[field]) === n ? color : 'var(--border)',
-              background: Number((form as any)[field]) === n ? color + '15' : 'white',
-              color: Number((form as any)[field]) === n ? color : 'var(--text3)', fontWeight: Number((form as any)[field]) === n ? 700 : 400 }}>
-            {n}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
 
   async function handleSave() {
     if (!form.supplier_id || !form.eval_date) { toast.error('المورد والتاريخ مطلوبان'); return }
     setSaving(true)
-    const payload: Record<string, any> = {
-      ...form,
+    const { project_id, ...fields } = form
+    const payload = {
+      ...fields,
       tenant_id: tenant?.id,
       supplier_id: Number(form.supplier_id),
       quality_score:    form.quality_score    ? Number(form.quality_score)    : null,
@@ -63,9 +83,8 @@ export default function SupplierEvalModal({ suppliers, projects, editItem, onClo
       compliance_score: form.compliance_score ? Number(form.compliance_score) : null,
       safety_score:     form.safety_score     ? Number(form.safety_score)     : null,
       overall_score:    avgScore ? Number(avgScore) : null,
+      ...(project_id ? { project_id: Number(project_id) } : {}),
     }
-    if (form.project_id) payload.project_id = Number(form.project_id)
-    else delete payload.project_id
 
     const { error } = editItem
       ? await supabase.from('quality_supplier_evaluations').update(payload).eq('id', editItem.id)
@@ -121,10 +140,10 @@ export default function SupplierEvalModal({ suppliers, projects, editItem, onClo
           {/* محاور التقييم */}
           <div style={{ background: '#f8fafc', borderRadius: 10, padding: 14, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: 2 }}>محاور التقييم (1 = ضعيف جداً، 5 = ممتاز)</div>
-            <ScoreRow label="جودة المنتج / الخدمة" field="quality_score" color="#1a56db" />
-            <ScoreRow label="الالتزام بالتسليم في الوقت المحدد" field="delivery_score" color="#7c3aed" />
-            <ScoreRow label="الامتثال للمواصفات التقنية" field="compliance_score" color="#0ea77b" />
-            <ScoreRow label="السلامة والبيئة (QHSE ترابط)" field="safety_score" color="#e6820a" />
+            <ScoreRow label="جودة المنتج / الخدمة" value={Number(form.quality_score)} onChange={score => set('quality_score', score)} color="#1a56db" />
+            <ScoreRow label="الالتزام بالتسليم في الوقت المحدد" value={Number(form.delivery_score)} onChange={score => set('delivery_score', score)} color="#7c3aed" />
+            <ScoreRow label="الامتثال للمواصفات التقنية" value={Number(form.compliance_score)} onChange={score => set('compliance_score', score)} color="#0ea77b" />
+            <ScoreRow label="السلامة والبيئة (QHSE ترابط)" value={Number(form.safety_score)} onChange={score => set('safety_score', score)} color="#e6820a" />
 
             {avgScore && (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', borderRadius: 8, marginTop: 4,
@@ -162,7 +181,7 @@ export default function SupplierEvalModal({ suppliers, projects, editItem, onClo
 
           {form.corrective_needed && (
             <div style={{ padding: '8px 12px', background: '#fffbeb', borderRadius: 8, fontSize: '0.76rem', color: '#92400e' }}>
-              ⚠️ بعد الحفظ، اذهب لتاب "إجراءات التحسين المستمر" وأنشئ CAPA مرتبطة بهذا المورد
+              ⚠️ بعد الحفظ، اذهب لتاب &quot;إجراءات التحسين المستمر&quot; وأنشئ CAPA مرتبطة بهذا المورد
             </div>
           )}
         </div>

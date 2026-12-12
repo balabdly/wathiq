@@ -1,6 +1,6 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
-import { FileText, Image, Paperclip, Send, Upload, X } from 'lucide-react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { FileText, Image as ImageIcon, Paperclip, Send, Upload, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '@/lib/supabase'
 import { TEAM_TYPE_STYLE, type TeamProjectLog } from '@/lib/project-teams'
@@ -33,8 +33,13 @@ export default function ProjectDetailsModal({
     return (members[project.team_id] || []).some(m => m.employee_id === currentUserEmployeeId)
   }, [canEdit, project.team_id, currentUserEmployeeId, team, members])
 
-  useEffect(() => {
+  const runLoadLogsEffect = useEffectEvent(() => {
     loadLogs()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadLogsEffect(), 0)
+    return () => window.clearTimeout(timer)
   }, [project.id])
 
   async function loadLogs() {
@@ -202,7 +207,7 @@ export default function ProjectDetailsModal({
                               border: '1px solid #e5e7eb', fontSize: '0.72rem', color: '#1a56db', textDecoration: 'none',
                             }}
                           >
-                            {f.file_type?.startsWith('image/') ? <Image style={{ width: '12px', height: '12px' }} /> : f.file_type?.includes('pdf') ? <FileText style={{ width: '12px', height: '12px' }} /> : <Paperclip style={{ width: '12px', height: '12px' }} />}
+                            {f.file_type?.startsWith('image/') ? <ImageIcon aria-hidden="true" style={{ width: '12px', height: '12px' }} /> : f.file_type?.includes('pdf') ? <FileText style={{ width: '12px', height: '12px' }} /> : <Paperclip style={{ width: '12px', height: '12px' }} />}
                             {f.file_name}
                           </a>
                         ))}

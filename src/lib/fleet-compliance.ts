@@ -1,7 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { nextDocNumber } from '@/lib/journal'
 import { fetchActiveVendors } from '@/lib/fleet-procurement'
-import type { Vendor } from '@/lib/purchases-types'
 
 export { fetchActiveVendors }
 

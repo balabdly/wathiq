@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { fetchTeamWorkload, countUnassignedActiveProjects, type TeamWorkloadRow } from '@/lib/team-workload'
@@ -14,10 +14,6 @@ export default function WorkloadTab() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
-  useEffect(() => {
-    if (tenant && activeBranch) loadData()
-  }, [tenant?.id, activeBranch?.id])
-
   async function loadData() {
     if (!tenant || !activeBranch) return
     setLoading(true)
@@ -30,6 +26,15 @@ export default function WorkloadTab() {
     setUnassigned(countUnassignedActiveProjects(projects || []))
     setLoading(false)
   }
+
+  const runLoadDataEffect = useEffectEvent(() => {
+    if (tenant && activeBranch) loadData()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadDataEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, activeBranch?.id])
 
   const filtered = rows.filter(r =>
     !search || r.team_name.includes(search) || r.team_type.includes(search),

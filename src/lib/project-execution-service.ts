@@ -1,7 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import { statusForPhase } from '@/lib/sec-workflow'
 import { updateProjectPmoPhase } from '@/lib/project-phase-history-service'
-import { fetchProjectBoqCategoryCounts } from '@/lib/pmc-service'
 import { computePlanningProgress, type PlanningProgress } from '@/lib/planning-progress'
 import type { ProjectPlanning } from '@/lib/project-planning-service'
 import type { ProjectTeam, TeamProjectLog, ProjectTeamAssignment, TeamAssignmentStatus } from '@/lib/project-teams'
@@ -147,13 +145,10 @@ export async function fetchProjectTeamAssignments(
   })) as ProjectTeamAssignment[]
 }
 
-export async function assignExecutionTeam(
-  tenantId: string,
-  projectId: number,
-  teamId: number | null,
-  _leadName?: string | null,
-  _leadId?: number | null,
-) {
+export const assignExecutionTeam: (
+  tenantId: string, projectId: number, teamId: number | null,
+  leadName?: string | null, leadId?: number | null,
+) => Promise<void> = async (tenantId, projectId, teamId) => {
   if (!teamId) {
     await clearProjectTeamSequence(tenantId, projectId)
     return

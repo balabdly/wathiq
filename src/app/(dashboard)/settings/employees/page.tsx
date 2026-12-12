@@ -1,9 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Users, Pencil, X, Save, Search, Shield, UserCheck, UserX, RefreshCw, UserPlus, Trash2, UserMinus } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { Users, X, Save, Search, Shield, UserCheck, UserX, UserPlus, Trash2, UserMinus } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { hashPassword } from '@/lib/auth'
 import { syncUserCookie } from '@/lib/authCookie'
@@ -15,7 +14,6 @@ import {
   canDeleteLoginAccount,
   canDisableLoginAccount,
 } from '@/lib/userAccountKind'
-import { DEFAULT_ROLES_PERMS, PERMISSION_GROUPS } from '@/lib/permissions-config'
 import { UserPermissionsEditor } from '@/components/settings/UserPermissionsEditor'
 import {
   suggestUsernameFromEmployeeNumber,
@@ -27,19 +25,6 @@ import {
   LOGIN_USERNAME_PLACEHOLDER,
 } from '@/lib/loginUsername'
 import { assertTenantUserLimit } from '@/lib/tenant-user-limit'
-
-const ALL_PERMISSIONS = [
-  { key: 'dashboard',      label: 'لوحة التحكم' },
-  { key: 'projects_view',  label: 'المشاريع' },
-  { key: 'visits',         label: 'الزيارات الفنية' },
-  { key: 'inventory',      label: 'المخزون' },
-  { key: 'purchases',      label: 'المشتريات' },
-  { key: 'qhse',           label: 'السلامة والجودة' },
-  { key: 'employees',      label: 'الموارد البشرية' },
-  { key: 'reports',        label: 'التقارير' },
-  { key: 'finance',        label: 'المالية والمحاسبة' },
-  { key: 'fleet',          label: 'الأسطول' },
-]
 
 type Emp = {
   id: number; name: string; role: string; username?: string
@@ -56,8 +41,13 @@ type HREmp = {
 // isExternalLoginUser — من @/lib/userAccountKind
 
 // ══ مودال تنشيط موظف كمستخدم ══
+type ActivationSubmission = {
+  hrEmpId: number; name: string; username: string; password: string
+  role: string; permissions: string[]; is_active: boolean
+}
+
 function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
-  hrEmp: HREmp; onClose: () => void; onSave: (data: any) => Promise<void>; onGoToPermissions: () => void
+  hrEmp: HREmp; onClose: () => void; onSave: (data: ActivationSubmission) => Promise<void>; onGoToPermissions: () => void
 }) {
   const suggestedUsername = suggestUsernameFromEmployeeNumber(hrEmp.employee_number) || ''
   const [saving, setSaving] = useState(false)
@@ -68,18 +58,14 @@ function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
     role:        hrEmp.job_title || '',
     permissions: [] as string[],
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
-  useEffect(() => {
-    if (!usernameManual) {
-      const next = suggestUsernameFromEmployeeNumber(hrEmp.employee_number)
-      if (next) setForm(f => ({ ...f, username: next }))
-    }
-  }, [hrEmp.id, hrEmp.employee_number, usernameManual])
+  const username = usernameManual ? form.username : suggestedUsername
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const u = validateLoginUsername(form.username)
+    const u = validateLoginUsername(username)
     if (!u.ok) { toast.error(u.error); return }
     const p = validateLoginPassword(form.password)
     if (!p.ok) { toast.error(p.error); return }
@@ -113,7 +99,7 @@ function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px' }}>{LOGIN_USERNAME_LABEL} *</label>
-                <input value={form.username}
+                <input value={username}
                   onChange={e => { setUsernameManual(true); set('username', e.target.value) }}
                   onMouseDown={e => e.stopPropagation()}
                   className="input" dir="ltr" placeholder={LOGIN_USERNAME_PLACEHOLDER} />
@@ -165,115 +151,10 @@ function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
 // ── DEFAULT_ROLES_PERMS — من @/lib/permissions-config
 
 // ══ مودال تعديل صلاحيات مستخدم موجود ══
-function EditPermissionsModal({ emp, onClose, onSave }: {
-  emp: Emp; onClose: () => void; onSave: (data: any) => Promise<void>
-}) {
-  const [saving, setSaving] = useState(false)
-  const [userPerms, setUserPerms] = useState<string[]>(emp.permissions || [])
-  const [form, setForm] = useState({
-    role:      emp.role || '',
-    username:  emp.username || '',
-    password:  '',
-    is_active: emp.is_active,
-  })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
-
-  function togglePerm(key: string) {
-    setUserPerms(prev => prev.includes(key) ? prev.filter(p => p !== key) : [...prev, key])
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setSaving(true)
-    await onSave({ id: emp.id, name: emp.name, ...form, permissions: userPerms })
-    setSaving(false)
-  }
-
-  return (
-    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: '560px' }} onClick={e => e.stopPropagation()}>
-        <div className="modal-header">
-          <h3 style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Shield style={{ width: '18px', height: '18px', color: '#1a56db' }} />
-            تعديل صلاحيات {emp.name}
-          </h3>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)' }}><X style={{ width: '18px', height: '18px' }} /></button>
-        </div>
-        <form onSubmit={handleSubmit}>
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px' }}>اسم المستخدم</label>
-                <input value={form.username} onChange={e => set('username', e.target.value)} onMouseDown={e => e.stopPropagation()} className="input" dir="ltr" />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px' }}>كلمة مرور جديدة</label>
-                <input type="password" value={form.password} onChange={e => set('password', e.target.value)} onMouseDown={e => e.stopPropagation()} className="input" dir="ltr" placeholder="اتركه فارغاً للإبقاء" />
-              </div>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px' }}>الدور الوظيفي</label>
-              <input value={form.role} onChange={e => set('role', e.target.value)} onMouseDown={e => e.stopPropagation()} className="input" />
-            </div>
-
-            {/* تطبيق دور جاهز */}
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px', color: 'var(--text3)' }}>تطبيق دور جاهز:</label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                {Object.keys(DEFAULT_ROLES_PERMS).map(role => (
-                  <button key={role} type="button"
-                    onClick={() => setUserPerms(DEFAULT_ROLES_PERMS[role])}
-                    style={{ padding: '3px 10px', borderRadius: '20px', border: '1px solid var(--border)', background: form.role === role ? '#eff6ff' : 'white', color: form.role === role ? '#1a56db' : 'var(--text3)', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer' }}>
-                    {role}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* الصلاحيات */}
-            <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '8px' }}>
-                الصلاحيات <span style={{ color: '#6b7280', fontWeight: 400 }}>({userPerms.length} مختارة)</span>
-              </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '280px', overflowY: 'auto', padding: '2px' }}>
-                {PERMISSION_GROUPS.map(group => (
-                  <div key={group.label}>
-                    <div style={{ fontSize: '0.7rem', fontWeight: 700, color: group.color, marginBottom: '5px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                      <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: group.color }} /> {group.label}
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                      {group.perms.map(perm => {
-                        const active = userPerms.includes(perm.id)
-                        return (
-                          <button key={perm.id} type="button" onClick={() => togglePerm(perm.id)}
-                            style={{ padding: '4px 10px', borderRadius: '7px', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, transition: 'all 0.1s', border: `2px solid ${active ? group.color : '#e5e7eb'}`, background: active ? group.color + '15' : 'white', color: active ? group.color : 'var(--text3)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            {perm.icon} {perm.label}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div className="modal-footer">
-            <button type="button" onClick={onClose} className="btn btn-ghost">إلغاء</button>
-            <button type="submit" disabled={saving} className="btn btn-primary">
-              {saving ? <span style={{ width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.8s linear infinite' }} /> : <Save style={{ width: '14px', height: '14px' }} />}
-              حفظ التعديلات
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  )
-}
 
 // ══ الصفحة الرئيسية ══
 export default function EmployeesSettingsPage() {
   const { tenant, currentUser, setCurrentUser } = useStore()
-  const router = useRouter()
   const [employees,   setEmployees]   = useState<Emp[]>([])
   const [hrEmployees, setHrEmployees] = useState<HREmp[]>([])
   const [allHrEmployees, setAllHrEmployees] = useState<HREmp[]>([])
@@ -281,8 +162,6 @@ export default function EmployeesSettingsPage() {
   const [search,      setSearch]      = useState('')
   const [activeTab,   setActiveTab]   = useState<'active' | 'inactive' | 'hr_pending' | 'external'>('active')
   const [showModal,    setShowModal]    = useState(false)
-  const [showEdit,    setShowEdit]    = useState(false)
-  const [editEmp,     setEditEmp]     = useState<Emp | null>(null)
   const [activateHr,  setActivateHr]  = useState<HREmp | null>(null)
   const isAdmin = currentUser?.role === 'مدير عام'
   // Split View state
@@ -294,15 +173,15 @@ export default function EmployeesSettingsPage() {
   const [saving,      setSaving]      = useState(false)
   const [deleting,    setDeleting]    = useState(false)
 
-  useEffect(() => { load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [empRes, hrRes] = await Promise.all([
-      supabase.from('employees').select('id, name, role, username, permissions, is_active, phone, email, hr_employee_id, is_tenant_owner').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('hr_employees').select('id, name, job_title, phone, email, employee_id, employee_number').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
+      supabase.from('employees').select('id, name, role, username, permissions, is_active, phone, email, hr_employee_id, is_tenant_owner').eq('tenant_id', tenantId).order('name'),
+      supabase.from('hr_employees').select('id, name, job_title, phone, email, employee_id, employee_number').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
     ])
+    if (!isCurrent()) return
     const emps = (empRes.data || []) as Emp[]
     setEmployees(emps)
     // الموظفون الذين لم يُفعّلوا كمستخدمين بعد
@@ -311,7 +190,17 @@ export default function EmployeesSettingsPage() {
     const activatedHrIds = new Set(emps.map(e => e.hr_employee_id).filter(Boolean))
     setHrEmployees(hrRows.filter(h => !activatedHrIds.has(h.id)))
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
 
   function selectEmp(emp: Emp) {
     setSelectedEmp(emp)
@@ -352,20 +241,19 @@ export default function EmployeesSettingsPage() {
       return
     }
     setSaving(true)
-    const payload: any = {
-      role: editForm.role,
-      username: u.value,
-      permissions: userPerms,
+    const changes = { role: editForm.role, username: u.value, permissions: userPerms }
+    const payload = {
+      ...changes,
       hr_employee_id: linkedHrId,
+      ...(editForm.password ? { password: await hashPassword(editForm.password) } : {}),
     }
-    if (editForm.password) payload.password = await hashPassword(editForm.password)
     const { error } = await supabase.from('employees').update(payload).eq('id', selectedEmp.id).eq('tenant_id', tenant.id)
     if (linkedHrId) {
       await supabase.from('hr_employees').update({ employee_id: selectedEmp.id }).eq('id', linkedHrId).eq('tenant_id', tenant.id)
     }
     setSaving(false)
     if (error) { toast.error('خطأ: ' + error.message); return }
-    const updated = { ...selectedEmp, ...payload }
+    const updated = { ...selectedEmp, ...changes, hr_employee_id: linkedHrId ?? undefined }
     setEmployees(prev => prev.map(e => e.id === selectedEmp.id ? updated : e))
     setSelectedEmp(updated)
     if (currentUser?.id === selectedEmp.id) {
@@ -375,7 +263,7 @@ export default function EmployeesSettingsPage() {
     toast.success('تم حفظ الصلاحيات ✅')
   }
 
-  async function handleActivate(data: any) {
+  async function handleActivate(data: ActivationSubmission) {
     if (!tenant) return
     const u = validateLoginUsername(data.username)
     if (!u.ok) { toast.error(u.error); return }
@@ -388,7 +276,7 @@ export default function EmployeesSettingsPage() {
     const limitCheck = await assertTenantUserLimit(supabase, tenant.id, (tenant as { max_users?: number }).max_users)
     if (!limitCheck.ok) { toast.error(limitCheck.error); return }
 
-    const payload: any = {
+    const payload = {
       tenant_id:       tenant.id,
       name:            data.name,
       role:            data.role,
@@ -396,8 +284,8 @@ export default function EmployeesSettingsPage() {
       permissions:     Array.from(new Set([...(data.permissions || []), 'dashboard', 'hr_self'])),
       is_active:       true,
       hr_employee_id:  data.hrEmpId,
+      ...(data.password ? { password: await hashPassword(data.password) } : {}),
     }
-    if (data.password) payload.password = await hashPassword(data.password)
     const { error } = await supabase.from('employees').insert(payload)
     if (error) { toast.error('خطأ: ' + error.message); return }
     await load()
@@ -405,21 +293,6 @@ export default function EmployeesSettingsPage() {
     toast.success('✅ تم تنشيط ' + data.name + ' كمستخدم')
   }
 
-  async function handleEdit(data: any) {
-    if (!tenant) return
-    const payload: any = {
-      role:      data.role,
-      username:  data.username || null,
-      permissions: data.permissions, // نحفظ permissions من المودال
-      is_active: data.is_active,
-    }
-    if (data.password) payload.password = await hashPassword(data.password)
-    const { error } = await supabase.from('employees').update(payload).eq('id', data.id)
-    if (error) { toast.error('خطأ: ' + error.message); return }
-    await load()
-    setShowEdit(false); setEditEmp(null)
-    toast.success('تم التعديل ✅')
-  }
 
   async function handleToggleActive(emp: Emp) {
     if (!tenant) return
@@ -584,7 +457,7 @@ export default function EmployeesSettingsPage() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ padding: '10px 14px', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '0.82rem', color: '#1a56db' }}>
-              💡 هؤلاء الموظفون مضافون في الموارد البشرية — اضغط "تنشيط" لمنحهم صلاحية الدخول للنظام
+              💡 هؤلاء الموظفون مضافون في الموارد البشرية — اضغط &quot;تنشيط&quot; لمنحهم صلاحية الدخول للنظام
             </div>
             {filteredHr.map(h => (
               <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 16px', borderRadius: '12px', background: 'white', border: '1px solid #e5e7eb' }}>

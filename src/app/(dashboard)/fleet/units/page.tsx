@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Pencil, Search, Download, Upload } from 'lucide-react'
@@ -179,24 +179,35 @@ export default function FleetUnitsPage() {
   const [editUnit, setEditUnit] = useState<Unit | null>(null)
   const [dreesEnabled, setDreesEnabled] = useState(false)
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
-    const settings = await loadFleetFuelSettings(tenant.id)
+    const settings = await loadFleetFuelSettings(tenantId)
+    if (!isCurrent()) return
     setDreesEnabled(isDreesFuelEnabled(settings))
-    await ensureDvirTemplates(tenant.id)
+    await ensureDvirTemplates(tenantId)
     const [uRes, aRes] = await Promise.all([
       supabase.from('fleet_units').select('*, asset:finance_assets(asset_no,name)')
-        .eq('tenant_id', tenant.id).eq('is_active', true).order('fleet_no'),
+        .eq('tenant_id', tenantId).eq('is_active', true).order('fleet_no'),
       supabase.from('finance_assets').select('id,asset_no,name,category')
-        .eq('tenant_id', tenant.id).neq('status', 'مُستبعَد').order('asset_no'),
+        .eq('tenant_id', tenantId).neq('status', 'مُستبعَد').order('asset_no'),
     ])
+    if (!isCurrent()) return
     setUnits(uRes.data || [])
     setAssets(aRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
 
   const filtered = units.filter(u => {
     const q = !search || u.name.includes(search) || u.fleet_no.includes(search) || (u.plate_no || '').includes(search)

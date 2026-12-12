@@ -43,26 +43,27 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
   const [form, setForm] = useState({
     code:            project?.code                                    || '',
     name:            project?.name                                    || '',
-    client_id:       (project as any)?.client_id ? String((project as any).client_id) : '',
+    client_id:       project?.client_id ? String(project.client_id) : '',
     type:            project?.type                                    || '',
     status:          project?.status                                  || 'تحت التخطيط',
-    workflow_type:   (project as any)?.workflow_type                  || 'FULL_SEC' as WorkflowType,
-    billing_model:   (project as any)?.billing_model                  || 'SPLIT_50_50' as BillingModel,
-    pmo_phase:       (project as any)?.pmo_phase                      || '1_RECEIPT' as PmoPhase,
-    wo_number:       (project as any)?.wo_number                      || '',
-    wo_source:       (project as any)?.wo_source                      || 'UDS' as WoSource,
-    sec_contract_no: (project as any)?.sec_contract_no                || '4400023458',
-    team_id:         (project as any)?.team_id ? String((project as any).team_id) : '',
+    workflow_type:   project?.workflow_type                  || 'FULL_SEC' as WorkflowType,
+    billing_model:   project?.billing_model                  || 'SPLIT_50_50' as BillingModel,
+    pmo_phase:       project?.pmo_phase                      || '1_RECEIPT' as PmoPhase,
+    wo_number:       project?.wo_number                      || '',
+    wo_source:       project?.wo_source                      || 'UDS' as WoSource,
+    sec_contract_no: project?.sec_contract_no                || '4400023458',
+    team_id:         project?.team_id ? String(project.team_id) : '',
     engineer:        project?.engineer                                || '',
-    estimated_value: (project as any)?.estimated_value?.toString()   || (project as any)?.value?.toString() || '',
-    actual_value:    (project as any)?.actual_value?.toString()      || '',
+    estimated_value: project?.estimated_value?.toString()   || project?.value?.toString() || '',
+    actual_value:    project?.actual_value?.toString()      || '',
     progress:        project?.progress                                ?? 0,
     start_date:      project?.start_date                              || '',
     end_date:        project?.end_date                                || '',
-    location:        (project as any)?.location                      || '',
-    description:     (project as any)?.description                   || '',
+    location:        project?.location                      || '',
+    description:     project?.description                   || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function handleWorkflowChange(wf: WorkflowType) {
     const phase = defaultPmoPhase(wf)
@@ -82,45 +83,52 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
 
   const showActualValue = ['قيد الإغلاق', 'مكتمل'].includes(form.status)
 
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
+
   useEffect(() => {
-    if (!tenant) return
+    if (!tenantId) return
+    let current = true
 
     supabase.from('hr_employees')
       .select('id, name, job_title')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('is_active', true)
       .order('name')
       .then(({ data }) => {
+        if (!current) return
         const all = data || []
         const eng = all.filter(e => ENGINEERING_TITLES.some(t => (e.job_title || '').includes(t)))
         setEngineers(eng.length > 0 ? eng : all)
       })
 
-    if (activeBranch) {
+    if (branchId) {
       supabase.from('teams')
         .select('id, name, lead_id')
-        .eq('tenant_id', tenant.id)
-        .eq('branch_id', activeBranch.id)
+        .eq('tenant_id', tenantId)
+        .eq('branch_id', branchId)
         .eq('is_active', true)
         .order('name')
-        .then(({ data }) => setTeams(data || []))
+        .then(({ data }) => { if (current) setTeams(data || []) })
     }
 
     supabase.from('finance_clients')
       .select('id, name, vat_number')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('is_active', true)
       .order('name')
-      .then(({ data }) => setClients(data || []))
+      .then(({ data }) => { if (current) setClients(data || []) })
 
     // جلب أنواع المشاريع
     supabase.from('project_types')
       .select('code, name')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('is_active', true)
       .order('name')
-      .then(({ data }) => setTypes(data && data.length > 0 ? data : DEFAULT_TYPES))
-  }, [tenant?.id, activeBranch?.id])
+      .then(({ data }) => { if (current) setTypes(data && data.length > 0 ? data : DEFAULT_TYPES) })
+
+    return () => { current = false }
+  }, [tenantId, branchId])
 
   function handleTeamChange(teamId: string) {
     set('team_id', teamId)
@@ -167,7 +175,7 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
       end_date:        form.end_date        || undefined,
       location:        form.location        || undefined,
       description:     form.description     || undefined,
-    } as any)
+    })
     setSaving(false)
   }
 
@@ -249,7 +257,7 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
                 </div>
                 <div>
                   <label style={lbl}>نموذج التحصيل</label>
-                  <select value={form.billing_model} onChange={e => set('billing_model', e.target.value)} className="select">
+                  <select value={form.billing_model} onChange={e => set('billing_model', e.target.value as BillingModel)} className="select">
                     {BILLING_MODELS.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
                   </select>
                 </div>
@@ -260,7 +268,7 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
                 </div>
                 <div>
                   <label style={lbl}>مصدر WO</label>
-                  <select value={form.wo_source} onChange={e => set('wo_source', e.target.value)} className="select">
+                  <select value={form.wo_source} onChange={e => set('wo_source', e.target.value as WoSource)} className="select">
                     {WO_SOURCES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
                   </select>
                 </div>
@@ -336,7 +344,7 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
             {/* الحالة */}
             <div>
               <label style={lbl}>حالة المشروع</label>
-              <select value={form.status} onChange={e => set('status', e.target.value)} className="select">
+              <select value={form.status} onChange={e => set('status', e.target.value as typeof form.status)} className="select">
                 {['تحت التخطيط', 'قيد التنفيذ', 'قيد الإغلاق', 'مكتمل', 'متأخر', 'موقوف', 'ملغي'].map(s => (
                   <option key={s}>{s}</option>
                 ))}

@@ -9,7 +9,7 @@ import type { Visit, Project } from '@/types'
 import PhotoUploader from './PhotoUploader'
 
 // أنواع المتابعة البسيطة — لا تحتاج checklist أو دورة حياة
-const FOLLOWUP_TYPES = ['كهربائية', 'ميدانية', 'متابعة']
+const FOLLOWUP_TYPES: Visit['type'][] = ['كهربائية', 'ميدانية', 'متابعة']
 
 // أنواع QHSE المتخصصة — تحتاج صفحاتها الخاصة
 const QHSE_TYPES: Record<string, { label: string; icon: string; path: string; color: string }> = {
@@ -26,7 +26,7 @@ const lbl: React.CSSProperties = {
 export default function VisitModal({ visit, projects, allowedTypes, onClose, onSave }: {
   visit: Visit | null
   projects: Project[]
-  allowedTypes?: string[]
+  allowedTypes?: Visit['type'][]
   onClose: () => void
   onSave: (data: Partial<Visit>) => Promise<void>
 }) {
@@ -41,14 +41,15 @@ export default function VisitModal({ visit, projects, allowedTypes, onClose, onS
     type:     (visit?.type    || 'كهربائية') as string,
     date:     visit?.date     || new Date().toISOString().split('T')[0],
     engineer: visit?.engineer || '',
-    project_id:  visit?.project_id || ('' as any),
+    project_id:  visit?.project_id || '',
     location:    visit?.location   || '',
     specs:    (visit?.specs   || 'مطابق') as Visit['specs'],
     corrective:  visit?.corrective || '',
     notes:       visit?.notes      || '',
-    severity: (visit as any)?.severity || 'متوسط',
+    severity: visit?.severity || 'متوسط',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // الأنواع المتاحة في هذا المودال (متابعة فقط بشكل افتراضي)
   const availableTypes = (allowedTypes && allowedTypes.length > 0
@@ -60,29 +61,27 @@ export default function VisitModal({ visit, projects, allowedTypes, onClose, onS
   const isQhseType = Object.keys(QHSE_TYPES).includes(form.type)
   const qhseInfo   = QHSE_TYPES[form.type]
 
+  const tenantId = tenant?.id
+  const isNewVisit = !visit
   useEffect(() => {
-    if (!tenant) return
-    const pid = form.project_id ? Number(form.project_id) : null
-    if (pid) {
-      supabase.from('projects')
-        .select('team_id, engineer, lead_id')
-        .eq('id', pid)
-        .eq('tenant_id', tenant.id)
-        .single()
-        .then(async ({ data: proj }) => {
-          const opts = await fetchAssigneeOptions(supabase, tenant.id, proj?.team_id)
-          setEngineers(opts)
-          if (!visit && proj?.engineer && !form.engineer) {
-            set('engineer', proj.engineer)
-          } else if (!visit && !form.engineer && proj?.team_id) {
-            const lead = opts.find(o => o.role_in_team === 'قائد')
-            if (lead) set('engineer', lead.name)
-          }
-        })
-    } else {
-      fetchAssigneeOptions(supabase, tenant.id, null).then(setEngineers)
+    if (!tenantId) return
+    let current = true
+    async function loadAssignees(id: string) {
+      const pid = form.project_id ? Number(form.project_id) : null
+      const { data: project } = pid
+        ? await supabase.from('projects').select('team_id, engineer').eq('id', pid).eq('tenant_id', id).single()
+        : { data: null }
+      const options = await fetchAssigneeOptions(supabase, id, project?.team_id ?? null)
+      if (!current) return
+      setEngineers(options)
+      if (!isNewVisit || !project) return
+      const suggested = project.engineer || options.find(option => option.role_in_team === 'قائد')?.name
+      if (suggested) setForm(previous => previous.engineer ? previous : { ...previous, engineer: suggested })
     }
-  }, [tenant?.id, form.project_id])
+
+    void loadAssignees(tenantId)
+    return () => { current = false }
+  }, [tenantId, form.project_id, isNewVisit])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -90,20 +89,20 @@ export default function VisitModal({ visit, projects, allowedTypes, onClose, onS
     setSaving(true)
     const payload: Partial<Visit> = {
       ...(visit ? { id: visit.id } : {}),
-      type:        form.type as any,
+      type:        form.type as Visit['type'],
+      lifecycle:   'رصد',
       date:        form.date,
       engineer:    form.engineer,
-      project_id:  form.project_id || undefined,
+      project_id:  form.project_id ? Number(form.project_id) : undefined,
       location:    form.location   || undefined,
       notes:       form.notes      || undefined,
       attachments: photos.length > 0 ? photos.map(p => ({ name: p.name, data: p.data })) : undefined,
     }
-    ;(payload as any).lifecycle = 'رصد'
     if (!visit) {
       payload.specs  = form.specs
       payload.status = form.specs === 'مطابق' ? 'مغلق' : 'مفتوح'
       payload.corrective = form.specs === 'غير مطابق' ? form.corrective : undefined
-      ;(payload as any).severity = form.specs === 'غير مطابق' ? form.severity : null
+      payload.severity = form.specs === 'غير مطابق' ? form.severity : null
     }
     await onSave(payload)
     setSaving(false)
@@ -129,7 +128,7 @@ export default function VisitModal({ visit, projects, allowedTypes, onClose, onS
               <label style={lbl}>نوع الزيارة</label>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {/* أنواع المتابعة */}
-                {FOLLOWUP_TYPES.map(t => (
+                {availableTypes.map(t => (
                   <button key={t} type="button" onClick={() => set('type', t)}
                     style={{ padding: '7px 14px', borderRadius: 8, border: '2px solid', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600, fontFamily: 'inherit',
                       borderColor: form.type === t ? '#0ea77b' : 'var(--border)',

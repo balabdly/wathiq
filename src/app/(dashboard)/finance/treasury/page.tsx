@@ -5,6 +5,6 @@ import { useRouter } from 'next/navigation'
 
 export default function TreasuryIndexPage() {
   const router = useRouter()
-  useEffect(() => { router.replace('/finance/treasury/accounts') }, [])
+  useEffect(() => { router.replace('/finance/treasury/accounts') }, [router])
   return null
 }

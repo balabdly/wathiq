@@ -34,6 +34,7 @@ export type CreateJournalParams = {
   referenceId?:  number
   lines:         JournalLine[]
   source?:       'آلي' | 'يدوي'
+  approveVendorInvoiceId?: number
 }
 
 export type JournalResult = {
@@ -223,69 +224,38 @@ export async function createJournalEntry(
     return null
   }
 
-  // ══ 3. إدراج رأس القيد ══
-  const { data: entry, error: entryError } = await supabase
-    .from('finance_journal_entries')
-    .insert({
-      tenant_id:      tenantId,
-      entry_number:   entryNumber,
-      entry_date:     date,
-      description,
-      reference_type: referenceType,
-      reference_id:   referenceId ?? null,
-      total_debit:    totalDebit,
-      total_credit:   totalCredit,
-      status:         'معتمد',
-      entry_source:   source,
+  const postingLines = validLines.map(line => ({
+    account_id: codeMap.get(line.accountCode)!,
+    debit: line.debit,
+    credit: line.credit,
+    description: line.description || null,
+    cost_center_id: line.costCenterId ?? null,
+  }))
+  const { data: entryId, error: entryError } = params.approveVendorInvoiceId
+    ? await supabase.rpc('wathiq_approve_vendor_invoice', {
+      p_tenant: tenantId, p_invoice_id: params.approveVendorInvoiceId,
+      p_number: entryNumber, p_lines: postingLines,
     })
-    .select('id')
-    .single()
-
-  if (entryError || !entry) {
-    console.error('[journal] خطأ في إنشاء القيد:', entryError?.message)
-    return null
-  }
-
-  // ══ 4. إدراج أسطر القيد (batch insert واحد) ══
-  const { error: linesError } = await supabase
-    .from('finance_journal_lines')
-    .insert(
-      validLines.map(l => ({
-        entry_id:       entry.id,
-        account_id:     codeMap.get(l.accountCode)!,
-        debit:          l.debit,
-        credit:         l.credit,
-        description:    l.description || null,
-        cost_center_id: l.costCenterId ?? null,
-      }))
-    )
-
-  if (linesError) {
-    console.error('[journal] خطأ في إدراج الأسطر:', linesError.message)
-    // The header and lines are currently separate writes. Explicitly verify
-    // compensation so a failed rollback is never reported as safely resolved.
-    const { error: rollbackError } = await supabase.from('finance_journal_entries')
-      .delete().eq('id', entry.id).eq('tenant_id', tenantId)
-    if (rollbackError) {
-      console.error('[journal] URGENT: orphaned journal header', {
-        entryId: entry.id, entryNumber, rollbackError: rollbackError.message,
-      })
-      const { default: toast } = await import('react-hot-toast')
-      toast.error(`تعذر إكمال القيد ${entryNumber} والتراجع عنه. راجع رقم القيد لدى المحاسب قبل إعادة المحاولة.`, { duration: 12000 })
-    }
+    : await supabase.rpc('wathiq_post_journal_entry', {
+      p_tenant: tenantId, p_number: entryNumber, p_date: date, p_description: description,
+      p_reference_type: referenceType, p_reference_id: referenceId ?? null,
+      p_source: source, p_lines: postingLines,
+    })
+  if (entryError || !entryId) {
+    console.error('[journal] خطأ في ترحيل القيد:', entryError?.message)
     return null
   }
 
   await logAudit({
     tenantId: tenantId,
     tableName: 'finance_journal_entries',
-    recordId: entry.id,
+    recordId: entryId,
     action: 'INSERT',
     newData: { entry_number: entryNumber, description, total_debit: totalDebit, total_credit: totalCredit },
   })
 
   return {
-    entryId:      entry.id,
+    entryId,
     entryNumber,
     skippedCodes,
   }
@@ -683,7 +653,6 @@ export async function journalDepreciation(params: {
     journalLines.push({ accountCode: l.expenseCode, debit: l.amount, credit: 0, description: l.description, costCenterId: cc })
     journalLines.push({ accountCode: l.accumCode,   debit: 0, credit: l.amount, description: `مجمع — ${l.description}` })
   }
-  const total = params.lines.reduce((s, l) => s + l.amount, 0)
   return createJournalEntry({
     tenantId:      params.tenantId,
     date:          params.date,

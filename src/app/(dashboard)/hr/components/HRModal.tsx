@@ -1,19 +1,29 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { formatDate } from '@/lib/utils'
-import { X, Save, Building2, Briefcase } from 'lucide-react'
+import { X, Save } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { HREmployee, Department, JobTitle } from '../hr_types'
-import { calcGOSI } from '../hr_utils'
+import { calcGOSI, gosiContributoryWage } from '../hr_utils'
+
+export type EmployeeManager = { id: number; name: string; role: string }
+export type HREmployeeEditSubmission = {
+  id?: number; employee_id?: number; emp_name: string
+  first_name: string; father_name: string; grandfather_name: string | null; family_name: string
+  first_name_en: string | null; family_name_en: string | null; national_id: string
+  nationality: string; birth_date: string; gender: string; marital_status: string
+  hire_date: string; contract_type: string; work_location: string; job_title: string; department: string
+  direct_manager: number | null; basic_salary: number; housing_allow: number
+  transport_allow: number; other_allow: number; gosi_enrolled: boolean; gosi_pct: number
+  bank_name: string; iban: string; iqama_number: string; iqama_expiry: string | null; notes: string
+}
 
 export default function HREmployeeModal({ emp, departments, managers, onClose, onSave }: {
   emp: HREmployee | null
   departments: Department[]
-  managers: any[]
+  managers: EmployeeManager[]
   onClose: () => void
-  onSave: (d: any) => Promise<void>
+  onSave: (d: HREmployeeEditSubmission) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
   const [tab, setTab] = useState<'personal' | 'salary' | 'bank'>('personal')
@@ -40,10 +50,10 @@ export default function HREmployeeModal({ emp, departments, managers, onClose, o
     department:       emp?.department       || '',
     job_title:        emp?.job_title        || '',
     direct_manager:   emp?.direct_manager   ? String(emp.direct_manager) : '',
-    basic_salary:     emp?.basic_salary     ?? 0,
-    housing_allow:    emp?.housing_allow    ?? 0,
-    transport_allow:  emp?.transport_allow  ?? 0,
-    other_allow:      emp?.other_allow      ?? 0,
+    basic_salary:     (emp?.basic_salary     ?? 0) as number | string,
+    housing_allow:    (emp?.housing_allow    ?? 0) as number | string,
+    transport_allow:  (emp?.transport_allow  ?? 0) as number | string,
+    other_allow:      (emp?.other_allow      ?? 0) as number | string,
     gosi_enrolled:    emp?.gosi_enrolled    ?? true,
     bank_name:        emp?.bank_name        || '',
     iban:             emp?.iban             || '',
@@ -51,7 +61,8 @@ export default function HREmployeeModal({ emp, departments, managers, onClose, o
     iqama_expiry:     emp?.iqama_expiry     || '',
     notes:            emp?.notes            || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const noEnter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') e.preventDefault() }
 
   function buildFullName(first: string, father: string, grandfather: string, family: string): string {
@@ -60,42 +71,32 @@ export default function HREmployeeModal({ emp, departments, managers, onClose, o
 
   const isSaudi = form.nationality === 'سعودي'
   const gosi = calcGOSI(form.nationality, Number(form.basic_salary), Number(form.housing_allow), Number(form.transport_allow))
-const gosiBase = Number(form.basic_salary) + Number(form.housing_allow) + Number(form.transport_allow)
+  const gosiBase = gosiContributoryWage(Number(form.basic_salary), Number(form.housing_allow))
   const totalAllowances = Number(form.housing_allow) + Number(form.transport_allow) + Number(form.other_allow)
   const grossSalary = Number(form.basic_salary) + totalAllowances
   const netSalary = grossSalary - (form.gosi_enrolled ? gosi.employeeDeduction : 0)
 
-  // عند تغيير القسم — جلب مسمياته وتعيين المدير تلقائياً
-  async function handleDeptChange(deptName: string) {
-    set('department', deptName)
-    set('job_title', '')
+  const selectedDepartment = departments.find(department => department.name === form.department)
+  const departmentId = selectedDepartment?.id
 
-    if (!deptName) {
-      setJobTitlesForDept([])
-      return
-    }
-
-    const dept = departments.find(d => d.name === deptName)
-    if (dept) {
-      // تعيين مدير القسم تلقائياً
-      if (dept.manager_id) set('direct_manager', String(dept.manager_id))
-
-      // جلب المسميات المرتبطة بهذا القسم
-      const { data } = await supabase
-        .from('hr_job_titles')
-        .select('*')
-        .eq('department_id', dept.id)
-        .order('name')
-      setJobTitlesForDept(data || [])
-    } else {
-      setJobTitlesForDept([])
-    }
+  function handleDeptChange(deptName: string) {
+    const department = departments.find(item => item.name === deptName)
+    setJobTitlesForDept([])
+    setForm(previous => ({
+      ...previous,
+      department: deptName,
+      job_title: '',
+      direct_manager: department?.manager_id ? String(department.manager_id) : previous.direct_manager,
+    }))
   }
 
-  // عند فتح النافذة إذا كان هناك قسم محدد مسبقاً
   useEffect(() => {
-    if (form.department) handleDeptChange(form.department)
-  }, [])
+    if (!departmentId) return
+    let current = true
+    void supabase.from('hr_job_titles').select('*').eq('department_id', departmentId).order('name')
+      .then(({ data }) => { if (current) setJobTitlesForDept(data || []) })
+    return () => { current = false }
+  }, [departmentId])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -131,6 +132,7 @@ const gosiBase = Number(form.basic_salary) + Number(form.housing_allow) + Number
       marital_status: form.marital_status,
       hire_date: form.hire_date,
       contract_type: form.contract_type,
+      work_location: form.work_location,
       job_title: form.job_title,
       department: form.department,
       direct_manager: form.direct_manager && Number(form.direct_manager) > 0 ? Number(form.direct_manager) : null,
@@ -160,11 +162,11 @@ const gosiBase = Number(form.basic_salary) + Number(form.housing_allow) + Number
         {/* تابات النافذة */}
         <div style={{ display: 'flex', gap: '4px', padding: '10px 20px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)' }}>
           {[
-            { id: 'personal', label: '📋 البيانات الشخصية' },
-            { id: 'salary',   label: '💰 الراتب والتأمينات' },
-            { id: 'bank',     label: '🏦 البنك والإقامة' },
+            { id: 'personal' as const, label: '📋 البيانات الشخصية' },
+            { id: 'salary' as const,   label: '💰 الراتب والتأمينات' },
+            { id: 'bank' as const,     label: '🏦 البنك والإقامة' },
           ].map(t => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id as any)}
+            <button key={t.id} type="button" onClick={() => setTab(t.id)}
               style={{
                 padding: '6px 14px', borderRadius: '8px', fontSize: '0.8rem',
                 fontWeight: 600, border: 'none', cursor: 'pointer',

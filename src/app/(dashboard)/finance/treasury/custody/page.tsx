@@ -1,6 +1,7 @@
 // src/app/(dashboard)/finance/treasury/custody/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { getErrorMessage } from '@/lib/utils'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Users, Wallet } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -28,7 +29,8 @@ function CustodyModal({ employees, projects, cashAccounts, tenantId, onClose, on
     cash_account_id: cashAccounts[0]?.id ? String(cashAccounts[0].id) : '',
     notes:           '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.employee_name.trim()) { toast.error('اسم الموظف مطلوب'); return }
@@ -42,7 +44,7 @@ function CustodyModal({ employees, projects, cashAccounts, tenantId, onClose, on
       const custodyNo = (await nextDocNumber(tenantId, 'CUS', 'CUS'))!
       const amount = Number(form.amount)
 
-      const payload: Record<string, any> = {
+      const payload = {
         tenant_id: tenantId, custody_no: custodyNo,
         custody_date: form.custody_date,
         employee_name: form.employee_name.trim(),
@@ -51,10 +53,10 @@ function CustodyModal({ employees, projects, cashAccounts, tenantId, onClose, on
         due_date: form.due_date || null,
         settled_amount: 0, status: 'مفتوحة',
         notes: form.notes || null,
+        ...(form.cash_account_id ? { cash_account_id: Number(form.cash_account_id) } : {}),
+        ...(form.project_id ? { project_id: Number(form.project_id) } : {}),
+        ...(form.employee_id ? { employee_id: Number(form.employee_id) } : {}),
       }
-      if (form.employee_id)     payload.employee_id     = Number(form.employee_id)
-      if (form.project_id)      payload.project_id      = Number(form.project_id)
-      if (form.cash_account_id) payload.cash_account_id = Number(form.cash_account_id)
 
       const { error } = await supabase.from('finance_employee_custody').insert(payload)
       if (error) throw error
@@ -111,7 +113,7 @@ function CustodyModal({ employees, projects, cashAccounts, tenantId, onClose, on
       }
       toast.success('✅ تم إصدار العهدة وتسجيل القيد')
       onSave()
-    } catch (err: any) { toast.error('خطأ: ' + err.message) }
+    } catch (err) { toast.error('خطأ: ' + getErrorMessage(err)) }
     finally { setSaving(false) }
   }
 
@@ -208,7 +210,8 @@ function LoanModal({ employees, cashAccounts, tenantId, onClose, onSave }: {
     cash_account_id: cashAccounts[0]?.id ? String(cashAccounts[0].id) : '',
     notes:           '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const amount = Number(form.amount) || 0
   const installAmt = Number(form.installments) > 0 ? Math.ceil(amount / Number(form.installments)) : amount
@@ -223,18 +226,18 @@ function LoanModal({ employees, cashAccounts, tenantId, onClose, onSave }: {
     try {
       const loanNo = (await nextDocNumber(tenantId, 'LN', 'LN'))!
 
-      const payload: Record<string, any> = {
+      const payload = {
         tenant_id: tenantId, custody_no: loanNo,
         custody_date: form.loan_date,
         employee_name: form.employee_name.trim(),
         custody_type: 'سلفة راتب',
         amount, purpose: `سلفة — ${form.repay_method} — ${form.installments} قسط`,
         settled_amount: 0, status: 'مفتوحة',
+        ...(form.employee_id ? { employee_id: Number(form.employee_id) } : {}),
+        ...(form.cash_account_id ? { cash_account_id: Number(form.cash_account_id) } : {}),
         notes: form.notes ? `طريقة السداد: ${form.repay_method} | عدد الأقساط: ${form.installments}
 ${form.notes}` : `طريقة السداد: ${form.repay_method} | عدد الأقساط: ${form.installments}`,
       }
-      if (form.employee_id)     payload.employee_id     = Number(form.employee_id)
-      if (form.cash_account_id) payload.cash_account_id = Number(form.cash_account_id)
 
       const { error } = await supabase.from('finance_employee_custody').insert(payload)
       if (error) throw error
@@ -288,7 +291,7 @@ ${form.notes}` : `طريقة السداد: ${form.repay_method} | عدد الأ�
       }
       toast.success('✅ تم تسجيل السلفة والقيد المحاسبي')
       onSave()
-    } catch (err: any) { toast.error('خطأ: ' + err.message) }
+    } catch (err) { toast.error('خطأ: ' + getErrorMessage(err)) }
     finally { setSaving(false) }
   }
 
@@ -387,7 +390,8 @@ function SettleCustodyModal({ custody, cashAccounts, tenantId, onClose, onSave }
     cash_account_id: cashAccounts[0]?.id ? String(cashAccounts[0].id) : '',
     notes:           '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const settledAmt = Number(form.settled_amount) || 0
   const returnAmt  = remaining - settledAmt
@@ -493,15 +497,24 @@ export default function CustodyPage() {
   const [showSettleModal,  setShowSettleModal]  = useState(false)
   const [settleCustody,    setSettleCustody]    = useState<Custody | null>(null)
 
-  useEffect(() => { if (tenantId) loadCustodies() }, [tenantId])
-
-  async function loadCustodies() {
+  const loadCustodies = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId) return
     setLoading(true)
-    const { data } = await supabase.from('finance_employee_custody').select('*, project:projects(name)').eq('tenant_id', tenantId).order('custody_date', { ascending: false })
+    const { data } = await supabase.from('finance_employee_custody').select('*, project:projects(name)').eq('tenant_id', tenantId).order('custody_date', { ascending: false }).overrideTypes<Custody[], { merge: false }>()
+    if (!isCurrent()) return
     setCustodies(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadCustodies(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadCustodies])
 
   const activeCash = cashAccounts.filter(a => a.is_active)
 
@@ -544,7 +557,7 @@ export default function CustodyPage() {
                       <td style={{ padding: '10px 12px', fontWeight: 600 }}>{c.employee_name}</td>
                       <td style={{ padding: '10px 12px' }}><span className="badge badge-amber" style={{ fontSize: '0.72rem' }}>{c.custody_type}</span></td>
                       <td style={{ padding: '10px 12px', fontSize: '0.82rem', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.purpose}</td>
-                      <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{(c as any).project?.name || '—'}</td>
+                      <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{c.project?.name || '—'}</td>
                       <td style={{ padding: '10px 12px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>{c.custody_date}</td>
                       <td style={{ padding: '10px 12px', fontSize: '0.78rem', whiteSpace: 'nowrap', color: isOverdue ? '#c81e1e' : 'inherit' }}>
                         {c.due_date || '—'} {isOverdue && '⚠️'}

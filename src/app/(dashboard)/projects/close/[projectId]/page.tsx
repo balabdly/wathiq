@@ -121,13 +121,20 @@ export default function CloseProjectPage() {
     setFinalAmount(c?.final_invoice_amount != null ? String(c.final_invoice_amount) : suggested.final)
     setLessons(c?.lessons_learned || '')
     setNotes(c?.closure_notes || '')
-  }, [tenant?.id, projectId])
+  }, [tenant, projectId])
 
   useEffect(() => {
     if (!tenant || !projectId) return
-    setLoading(true)
-    reload().finally(() => setLoading(false))
-  }, [tenant?.id, projectId, reload])
+    let current = true
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      reload().finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenant, projectId, reload])
 
   async function patchClosure(patch: Partial<Omit<ProjectClosure, 'id' | 'tenant_id' | 'project_id'>>) {
     if (!tenant || !canEdit) return

@@ -5,7 +5,9 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvWater } from './types'
+
+type Props = { editItem?: EnvWater | null; onClose: () => void; onSave: () => void }
 
 export default function EnvWaterModal({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
@@ -14,16 +16,17 @@ export default function EnvWaterModal({ editItem, onClose, onSave }: Props) {
   const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']
   const [form, setForm] = useState({
     month:          editItem?.month          || MONTHS[now.getMonth()],
-    year:           editItem?.year           || now.getFullYear(),
+    year:           String(editItem?.year || now.getFullYear()),
     source:         editItem?.source         || '',
-    consumption_m3: editItem?.consumption_m3 || '',
-    recycled_m3:    editItem?.recycled_m3    || 0,
-    treated_m3:     editItem?.treated_m3     || 0,
-    target_m3:      editItem?.target_m3      || '',
-    cost:           editItem?.cost           || 0,
+    consumption_m3: String(editItem?.consumption_m3 || ''),
+    recycled_m3:    String(editItem?.recycled_m3 || 0),
+    treated_m3:     String(editItem?.treated_m3 || 0),
+    target_m3:      String(editItem?.target_m3 || ''),
+    cost:           String(editItem?.cost || 0),
     notes:          editItem?.notes          || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.source || !form.consumption_m3) { toast.error('المصدر والكمية مطلوبان'); return }

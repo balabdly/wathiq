@@ -1,8 +1,8 @@
 // src/app/(dashboard)/finance/expenses/payments/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Trash2, ArrowUpRight, ArrowDownRight } from 'lucide-react'
+import { Plus, X, Trash2, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { createJournalEntry, getCashAccountCode, nextDocNumber, confirmCashSpend } from '@/lib/journal'
 import { ACC } from '@/lib/account-codes'
@@ -36,16 +36,21 @@ function VoucherModal({ type, cashAccounts, accounts, costCenters, clients, vend
     status: 'معتمد',
     notes: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const isReceipt = type === 'قبض'
 
-  useEffect(() => { generateNumber() }, [])
-
-  async function generateNumber() {
-    const { count } = await supabase.from('finance_treasury').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    const prefix = isReceipt ? 'RCV' : 'PAY'
-    set('reference_no', `${prefix}-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
-  }
+  useEffect(() => {
+    let current = true
+    void supabase.from('finance_treasury').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
+      .then(({ count }) => {
+        if (!current) return
+        const prefix = isReceipt ? 'RCV' : 'PAY'
+        const number = `${prefix}-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
+        setForm(previous => previous.reference_no ? previous : { ...previous, reference_no: number })
+      })
+    return () => { current = false }
+  }, [tenantId, isReceipt])
 
   async function handleSave() {
     if (!form.amount || Number(form.amount) <= 0) { toast.error('المبلغ مطلوب'); return }
@@ -62,7 +67,7 @@ function VoucherModal({ type, cashAccounts, accounts, costCenters, clients, vend
     if (new RegExp(`^${docType}-\\d{4}-\\d{4}$`).test(finalRefNo)) {
       finalRefNo = (await nextDocNumber(tenantId, docType, docType)) || finalRefNo
     }
-    const payload: Record<string, any> = {
+    const payload = {
       tenant_id: tenantId,
       transaction_no: finalRefNo,
       transaction_date: form.transaction_date,
@@ -73,11 +78,11 @@ function VoucherModal({ type, cashAccounts, accounts, costCenters, clients, vend
       party_name: form.party_name || null,
       status: form.status,
       notes: form.notes || null,
+      ...(form.project_id ? { project_id: Number(form.project_id) } : {}),
+      ...(form.cost_center_id ? { cost_center_id: Number(form.cost_center_id) } : {}),
+      ...(form.account_id ? { account_id: Number(form.account_id) } : {}),
+      ...(form.cash_account_id ? { cash_account_id: Number(form.cash_account_id) } : {}),
     }
-    if (form.cash_account_id) payload.cash_account_id = Number(form.cash_account_id)
-    if (form.account_id)      payload.account_id      = Number(form.account_id)
-    if (form.cost_center_id)  payload.cost_center_id  = Number(form.cost_center_id)
-    if (form.project_id)      payload.project_id      = Number(form.project_id)
 
     const { data: trxData, error } = await supabase.from('finance_treasury').insert(payload).select('id').single()
     if (error) { toast.error('خطأ: ' + error.message); setSaving(false); return }
@@ -233,23 +238,37 @@ function VoucherModal({ type, cashAccounts, accounts, costCenters, clients, vend
 // الصفحة
 // ════════════════════════════════════════
 export default function PaymentsPage() {
+  const tenantId = useExpenses().tenantId
+  return <ScopedVouchers key={tenantId} />
+}
+
+function ScopedVouchers() {
   const { tenantId, cashAccounts, accounts, costCenters, clients, vendors, projects } = useExpenses()
   const [vouchers, setVouchers]   = useState<Transaction[]>([])
   const [loading, setLoading]     = useState(false)
   const [showVoucher, setShowVoucher] = useState(false)
 
-  useEffect(() => { if (tenantId) loadVouchers() }, [tenantId])
-
-  async function loadVouchers() {
+  const loadVouchers = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId) return
     setLoading(true)
     const { data } = await supabase.from('finance_treasury')
       .select('*, cash_account:finance_cash_accounts(name), project:projects(name)')
       .eq('tenant_id', tenantId).eq('type', 'صرف')
-      .order('transaction_date', { ascending: false }).limit(100)
+      .order('transaction_date', { ascending: false }).limit(100).overrideTypes<Transaction[], { merge: false }>()
+    if (!isCurrent()) return
     setVouchers(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadVouchers(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadVouchers])
 
   async function handleDeleteVoucher(id: number) {
     if (!confirm('حذف هذا السند؟')) return
@@ -276,7 +295,7 @@ export default function PaymentsPage() {
         ].map(kpi => (
           <div key={kpi.label} className="card" style={{ padding: '14px 16px', background: kpi.bg }}>
             <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>
-              {(kpi as any).isCount ? kpi.value : fmt(Number(kpi.value)) + ' ر.س'}
+              {kpi.isCount ? kpi.value : fmt(Number(kpi.value)) + ' ر.س'}
             </div>
             <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
           </div>
@@ -312,8 +331,8 @@ export default function PaymentsPage() {
                     <td style={{ padding: '10px 12px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>{v.transaction_date}</td>
                     <td style={{ padding: '10px 12px', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.description}</td>
                     <td style={{ padding: '10px 12px', fontSize: '0.82rem' }}>{v.party_name || '—'}</td>
-                    <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#1a56db', fontWeight: 600 }}>{(v as any).project?.name || '—'}</td>
-                    <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{(v as any).cash_account?.name || '—'}</td>
+                    <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#1a56db', fontWeight: 600 }}>{v.project?.name || '—'}</td>
+                    <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{v.cash_account?.name || '—'}</td>
                     <td style={{ padding: '10px 12px', fontWeight: 700, color: '#c81e1e', whiteSpace: 'nowrap' }}>
                       -{fmt(v.amount)} ر.س
                     </td>

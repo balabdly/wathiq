@@ -1,13 +1,20 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { fetchAllPlanningProjects } from '@/lib/project-planning-service'
 import { PlanningContext, type PlanningContextValue } from './PlanningContext'
 
 export default function PlanningLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant } = useStore()
+  const tenantId = tenant?.id
   const pathname = usePathname()
+  const lastKpiPath = useRef(pathname)
   const isProjectDetail = /\/projects\/planning\/\d+/.test(pathname || '')
 
   const [projects, setProjects] = useState<PlanningContextValue['projects']>([])
@@ -15,14 +22,14 @@ export default function PlanningLayout({ children }: { children: React.ReactNode
   const [kpis, setKpis] = useState({ total: 0, complete: 0, inProgress: 0 })
 
   const reload = useCallback(async () => {
-    if (!tenant) return
-    const { data } = await fetchAllPlanningProjects(tenant.id)
+    if (!tenantId) return
+    const { data } = await fetchAllPlanningProjects(tenantId)
     setProjects(data || [])
-  }, [tenant?.id])
+  }, [tenantId])
 
   const reloadKpis = useCallback(async () => {
-    if (!tenant) return
-    const { data } = await fetchAllPlanningProjects(tenant.id)
+    if (!tenantId) return
+    const { data } = await fetchAllPlanningProjects(tenantId)
     const list = data || []
     const complete = list.filter(p => p.planningProgress?.isComplete).length
     setKpis({
@@ -30,16 +37,26 @@ export default function PlanningLayout({ children }: { children: React.ReactNode
       complete,
       inProgress: list.length - complete,
     })
-  }, [tenant?.id])
+  }, [tenantId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    Promise.all([reload(), reloadKpis()]).finally(() => setLoading(false))
-  }, [tenant?.id, reload, reloadKpis])
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void Promise.all([reload(), reloadKpis()]).finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [reload, reloadKpis, tenantId])
 
-  useEffect(() => { reloadKpis() }, [pathname, reloadKpis])
-
+  useEffect(() => {
+    if (lastKpiPath.current === pathname) return
+    lastKpiPath.current = pathname
+    const timer = window.setTimeout(() => { void reloadKpis() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [pathname, reloadKpis])
   const ctx: PlanningContextValue = {
     tenantId: tenant?.id || null,
     projects,

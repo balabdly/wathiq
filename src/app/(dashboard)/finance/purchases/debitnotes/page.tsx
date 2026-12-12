@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/purchases/debitnotes/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Trash2, Search, FileText, Eye, Pencil } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -8,12 +8,12 @@ import { createJournalEntry, nextDocNumber, reverseJournalByReference } from '@/
 import { ACC, getPurchaseDebitAccountCode } from '@/lib/account-codes'
 import { useStore } from '@/hooks/useStore'
 import { usePurchases } from '../PurchasesContext'
-import type { DebitNote, VendorInvoice, POItem, Vendor } from '@/lib/purchases-types'
+import type { DebitNote, VendorInvoice, POItem, EditablePOItem, Vendor } from '@/lib/purchases-types'
 
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 
-function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: POItem[]) => void }) {
-  function update(idx: number, k: keyof POItem, v: any) {
+function ItemsTable({ items, onChange }: { items: EditablePOItem[]; onChange: (items: EditablePOItem[]) => void }) {
+  function update<K extends keyof EditablePOItem>(idx: number, k: K, v: EditablePOItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)
@@ -71,7 +71,7 @@ function DebitNoteModal({ note, vendors, vendorInvoices, tenantId, onClose, onSa
   note: DebitNote | null; vendors: Vendor[]; vendorInvoices: VendorInvoice[]; tenantId: string; onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
-  const [items, setItems] = useState<POItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [items, setItems] = useState<EditablePOItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({
     note_number: note?.note_number || '', note_date: note?.note_date || today,
@@ -79,20 +79,27 @@ function DebitNoteModal({ note, vendors, vendorInvoices, tenantId, onClose, onSa
     vendor_id: note?.vendor_id ? String(note.vendor_id) : '',
     vat_rate: note?.vat_rate ?? 15, reason: note?.reason || '', notes: note?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
+  const noteId = note?.id
   useEffect(() => {
-    if (note) {
-      supabase.from('finance_debit_note_items').select('*').eq('note_id', note.id).order('id')
-        .then(({ data }) => { if (data && data.length > 0) setItems(data.map((i: any) => ({ ...i, id: undefined }))) })
+    let current = true
+    if (noteId) {
+      void supabase.from('finance_debit_note_items').select('*').eq('note_id', noteId).order('id')
+        .overrideTypes<POItem[], { merge: false }>()
+        .then(({ data }) => {
+          if (current && data?.length) setItems(data.map(item => ({ ...item, id: undefined })))
+        })
     } else {
-      generateNumber()
+      void nextDocNumber(tenantId, 'DN', 'DN').then(value => {
+        if (!current) return
+        const number = value || `DN-${new Date().getFullYear()}-0001`
+        setForm(previous => previous.note_number ? previous : { ...previous, note_number: number })
+      })
     }
-  }, [])
-
-  async function generateNumber() {
-    set('note_number', (await nextDocNumber(tenantId, 'DN', 'DN')) || `DN-${new Date().getFullYear()}-0001`)
-  }
+    return () => { current = false }
+  }, [noteId, tenantId])
 
   function handleInvoiceSelect(invId: string) {
     set('original_invoice_id', invId)
@@ -125,7 +132,7 @@ function DebitNoteModal({ note, vendors, vendorInvoices, tenantId, onClose, onSa
         supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invId).eq('status', 'معتمد'),
       ])
       const origTotal = Number(origInv?.total_amount || 0)
-      const prevTotal = (prevNotes || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const prevTotal = (prevNotes || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       const available = origTotal - prevTotal
       if (origTotal > 0 && total > available + 0.01) {
         toast.error(
@@ -223,40 +230,45 @@ export default function DebitNotesPage() {
   const [search, setSearch]   = useState('')
   const [showDebitModal, setShowDebitModal] = useState(false)
   const [editDebit, setEditDebit]           = useState<DebitNote | null>(null)
-  const [viewDebit, setViewDebit]           = useState<{ note: any; items: any[]; loading: boolean } | null>(null)
+  const [viewDebit, setViewDebit]           = useState<{ note: DebitNote; items: POItem[]; loading: boolean } | null>(null)
 
-  useEffect(() => { if (tenantId) { loadDebitNotes(); loadLightInvoices() } }, [tenantId])
-
-  async function loadDebitNotes() {
+  const loadDebitNotes = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId) return
     setLoading(true)
     const { data } = await supabase.from('finance_debit_notes').select('*').eq('tenant_id', tenantId).order('note_date', { ascending: false }).limit(200)
+    if (!isCurrent()) return
     setDebitNotes(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function loadLightInvoices() {
+  useEffect(() => {
     if (!tenantId) return
-    const { data } = await supabase.from('finance_vendor_invoices').select('*').eq('tenant_id', tenantId).order('invoice_date', { ascending: false })
-    setVendorInvoices(data || [])
-  }
+    let current = true
+    const timer = window.setTimeout(() => { void loadDebitNotes(() => current) }, 0)
+    void supabase.from('finance_vendor_invoices').select('*').eq('tenant_id', tenantId).order('invoice_date', { ascending: false })
+      .then(({ data }) => { if (current) setVendorInvoices(data || []) })
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadDebitNotes])
 
-  async function openViewDebit(note: any) {
+  async function openViewDebit(note: DebitNote) {
     setViewDebit({ note, items: [], loading: true })
     const { data } = await supabase.from('finance_debit_note_items').select('*').eq('note_id', note.id).order('id')
-    setViewDebit({ note, items: data || [], loading: false })
+    setViewDebit(previous => previous?.note.id === note.id ? { note, items: data || [], loading: false } : previous)
   }
 
-  async function approveDebitNote(note: any) {
+  async function approveDebitNote(note: DebitNote) {
     if (!confirm(`اعتماد الإشعار المدين ${note.note_number}؟\nسيُسجَّل القيد المحاسبي (تخفيض مستحق المورد) وينعكس على صافي الفاتورة.`)) return
-    let origInv: any = null
+    let origInv: Pick<VendorInvoice, 'id' | 'total_amount' | 'delivery_to' | 'status'> | null = null
     if (note.original_invoice_id) {
       const [{ data: inv }, { data: approved }] = await Promise.all([
         supabase.from('finance_vendor_invoices').select('id, total_amount, delivery_to, status').eq('id', note.original_invoice_id).single(),
         supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', note.original_invoice_id).eq('status', 'معتمد'),
       ])
       origInv = inv
-      const prevApproved = (approved || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const prevApproved = (approved || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       const invTotal = Number(inv?.total_amount || 0)
       if (invTotal > 0 && prevApproved + Number(note.total_amount) > invTotal + 0.01) {
         toast.error(`⛔ الفاتورة ${invTotal.toLocaleString()} ر.س وعليها إشعارات معتمدة بـ ${prevApproved.toLocaleString()} ر.س — المتاح: ${Math.max(0, invTotal - prevApproved).toLocaleString()} ر.س فقط`, { duration: 7000 })
@@ -277,7 +289,7 @@ export default function DebitNotesPage() {
     await supabase.from('finance_debit_notes').update({ status: 'معتمد' }).eq('id', note.id)
     if (origInv) {
       const { data: nowApproved } = await supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', origInv.id).eq('status', 'معتمد')
-      const sumApproved = (nowApproved || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const sumApproved = (nowApproved || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       if (sumApproved >= Number(origInv.total_amount) - 0.01) {
         await supabase.from('finance_vendor_invoices').update({ status: 'مرتجعة' }).eq('id', origInv.id)
       }
@@ -286,7 +298,7 @@ export default function DebitNotesPage() {
     loadDebitNotes(); reloadKpis()
   }
 
-  async function deleteDebitNote(note: any) {
+  async function deleteDebitNote(note: DebitNote) {
     if (!confirm(`حذف المسودة ${note.note_number}؟`)) return
     await supabase.from('finance_debit_note_items').delete().eq('note_id', note.id)
     await supabase.from('finance_debit_notes').delete().eq('id', note.id)
@@ -294,7 +306,7 @@ export default function DebitNotesPage() {
     loadDebitNotes()
   }
 
-  async function cancelDebitNote(note: any) {
+  async function cancelDebitNote(note: DebitNote) {
     if (!confirm(`إلغاء الإشعار المعتمد ${note.note_number}؟\nسيُنشأ قيد عكسي يلغي أثره ويعيد مستحق المورد.`)) return
     const result = await reverseJournalByReference({
       tenantId: tenantId!,
@@ -310,7 +322,7 @@ export default function DebitNotesPage() {
         supabase.from('finance_vendor_invoices').select('id, total_amount, status').eq('id', note.original_invoice_id).single(),
         supabase.from('finance_debit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', note.original_invoice_id).eq('status', 'معتمد'),
       ])
-      const sum = (stillApproved || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
+      const sum = (stillApproved || []).reduce((s: number, n) => s + Number(n.total_amount), 0)
       if (inv?.status === 'مرتجعة' && sum < Number(inv.total_amount) - 0.01) {
         await supabase.from('finance_vendor_invoices').update({ status: 'معتمدة' }).eq('id', inv.id)
       }
@@ -397,7 +409,7 @@ export default function DebitNotesPage() {
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                   <thead><tr style={{ background: 'var(--bg2)', borderBottom: '2px solid var(--border)' }}>{['البند', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'].map(h => <th key={h} style={{ padding: '8px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.7rem', whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
                   <tbody>
-                    {viewDebit.items.map((it: any, i: number) => (
+                    {viewDebit.items.map((it, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid var(--bg2)' }}>
                         <td style={{ padding: '8px 14px' }}>{it.description}</td>
                         <td style={{ padding: '8px 14px' }}>{Number(it.quantity).toLocaleString()}</td>

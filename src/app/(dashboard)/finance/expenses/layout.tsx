@@ -17,7 +17,13 @@ const TABS = [
 ]
 
 export default function ExpensesLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant } = useStore()
+  const tenantId = tenant?.id
   const pathname = usePathname()
 
   const [accounts, setAccounts]         = useState<Account[]>([])
@@ -29,14 +35,14 @@ export default function ExpensesLayout({ children }: { children: React.ReactNode
   const [loading, setLoading]           = useState(true)
 
   const reloadShared = useCallback(async () => {
-    if (!tenant) return
+    if (!tenantId) return
     const [accRes, ccRes, projRes, venRes, cliRes, cashRes] = await Promise.all([
-      supabase.from('finance_accounts').select('id,code,name,account_type,is_parent').eq('tenant_id', tenant.id).eq('is_active', true).order('code'),
-      supabase.from('finance_cost_centers').select('id,code,name').eq('tenant_id', tenant.id).eq('is_active', true),
-      supabase.from('projects').select('id,name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('finance_vendors').select('id,name').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
-      supabase.from('finance_clients').select('id,name').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
-      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenant.id).eq('is_active', true),
+      supabase.from('finance_accounts').select('id,code,name,account_type,is_parent').eq('tenant_id', tenantId).eq('is_active', true).order('code'),
+      supabase.from('finance_cost_centers').select('id,code,name').eq('tenant_id', tenantId).eq('is_active', true),
+      supabase.from('projects').select('id,name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('finance_vendors').select('id,name').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
+      supabase.from('finance_clients').select('id,name').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
+      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenantId).eq('is_active', true),
     ])
     setAccounts(accRes.data || [])
     setCostCenters(ccRes.data || [])
@@ -44,13 +50,19 @@ export default function ExpensesLayout({ children }: { children: React.ReactNode
     setVendors(venRes.data || [])
     setClients(cliRes.data || [])
     setCashAccounts(cashRes.data || [])
-  }, [tenant?.id])
+  }, [tenantId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    reloadShared().finally(() => setLoading(false))
-  }, [tenant?.id])
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void reloadShared().finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [reloadShared, tenantId])
 
   const activeTab = TABS.find(t => pathname?.startsWith(t.href))
 

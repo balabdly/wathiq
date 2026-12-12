@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { getErrorMessage } from '@/lib/utils'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, LogOut, TrendingUp, TrendingDown } from 'lucide-react'
+import { Plus, X, LogOut, TrendingUp, TrendingDown } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { journalAssetDisposal } from '@/lib/journal'
 
@@ -24,7 +25,7 @@ type CashAccount = { id: number; name: string; account_type: string; account_id?
 
 const fmt = (n: number) => Number(n).toLocaleString('ar-SA', { maximumFractionDigits: 2 })
 
-function DisposalModal({ assets, accounts, cashAccounts, tenantId, onClose, onSave }: {
+function DisposalModal({ assets, cashAccounts, tenantId, onClose, onSave }: {
   assets: Asset[]; accounts: Account[]; cashAccounts: CashAccount[]
   tenantId: string; onClose: () => void; onSave: () => void
 }) {
@@ -39,13 +40,13 @@ function DisposalModal({ assets, accounts, cashAccounts, tenantId, onClose, onSa
     cash_account_id: '',
     notes:          '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const selectedAsset  = assets.find(a => a.id === Number(form.asset_id))
   const bookValue      = selectedAsset ? Number(selectedAsset.book_value) : 0
   const disposalVal    = Number(form.disposal_value) || 0
   const gainLoss       = disposalVal - bookValue
-  const isGain         = gainLoss > 0
   const isSale         = form.disposal_type === 'بيع'
 
   async function handleSave() {
@@ -115,8 +116,8 @@ function DisposalModal({ assets, accounts, cashAccounts, tenantId, onClose, onSa
 
       toast.success(`✅ تم استبعاد الأصل — ${gainLossAmt > 0 ? 'ربح' : gainLossAmt < 0 ? 'خسارة' : 'بدون ربح أو خسارة'}: ${fmt(Math.abs(gainLossAmt))} ر.س`)
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 
@@ -246,25 +247,35 @@ export default function DisposalPage() {
   const [loading,      setLoading]      = useState(true)
   const [showModal,    setShowModal]    = useState(false)
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
-
-  async function loadAll() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [dRes, aRes, accRes, cashRes] = await Promise.all([
       supabase.from('finance_asset_disposals').select('*, asset:finance_assets(name,asset_no)')
-        .eq('tenant_id', tenant.id).order('disposal_date', { ascending: false }),
+        .eq('tenant_id', tenantId).order('disposal_date', { ascending: false }).overrideTypes<Disposal[], { merge: false }>(),
       supabase.from('finance_assets').select('id,asset_no,name,category,total_cost,accumulated_depreciation,book_value,salvage_value,asset_account_id,accum_account_id,status')
-        .eq('tenant_id', tenant.id).eq('status', 'نشط').order('name'),
-      supabase.from('finance_accounts').select('id,code,name').eq('tenant_id', tenant.id).eq('is_active', true).order('code'),
-      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenant.id).eq('is_active', true),
+        .eq('tenant_id', tenantId).eq('status', 'نشط').order('name'),
+      supabase.from('finance_accounts').select('id,code,name').eq('tenant_id', tenantId).eq('is_active', true).order('code'),
+      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenantId).eq('is_active', true),
     ])
+    if (!isCurrent()) return
     setDisposals(dRes.data || [])
     setAssets(aRes.data || [])
     setAccounts(accRes.data || [])
     setCashAccounts(cashRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadAll])
 
   const totalGain = disposals.reduce((s,d) => s + (Number(d.gain_loss) > 0 ? Number(d.gain_loss) : 0), 0)
   const totalLoss = disposals.reduce((s,d) => s + (Number(d.gain_loss) < 0 ? Math.abs(Number(d.gain_loss)) : 0), 0)
@@ -293,7 +304,7 @@ export default function DisposalPage() {
           { label: 'إجمالي الخسائر',  value: fmt(totalLoss) + ' ر.س', color: '#c81e1e', bg: '#fef2f2' },
         ].map(kpi => (
           <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-            <div style={{ fontSize: (kpi as any).isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
+            <div style={{ fontSize: kpi.isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
           </div>
         ))}
@@ -331,7 +342,7 @@ export default function DisposalPage() {
                       onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg2)')}
                       onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                       <td style={{ padding: '10px 12px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>{d.disposal_date}</td>
-                      <td style={{ padding: '10px 12px', fontWeight: 600 }}>{(d as any).asset?.name || '#' + d.asset_id}</td>
+                      <td style={{ padding: '10px 12px', fontWeight: 600 }}>{d.asset?.name || '#' + d.asset_id}</td>
                       <td style={{ padding: '10px 12px' }}>
                         <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '20px', fontWeight: 600, background: '#fef2f2', color: '#c81e1e' }}>{d.disposal_type}</span>
                       </td>

@@ -1,16 +1,12 @@
 'use client'
-import { useState, useEffect } from 'react'
+import type { Tenant, Visit } from '@/types'
+import { useState, useEffect, useCallback } from 'react'
 import { useStore } from '@/hooks/useStore'
-import { projectsApi } from '@/lib/db'
 import { supabase } from '@/lib/supabase'
 import { formatDate, formatCurrency, daysUntil } from '@/lib/utils'
 import { fetchAssigneeOptions, fetchTeamWithMembers, formatTeamTypeLabel, TEAM_TYPE_STYLE, type AssigneeOption, type TeamMember } from '@/lib/project-teams'
 import { isTaskOpen } from '@/lib/project-tasks'
-import {
-  ArrowRight, Pencil, Upload, CheckCircle2, Clock, AlertTriangle,
-  Package, TrendingDown, TrendingUp, ArrowLeftRight,
-  Paperclip, Trash2, Download, FileText, Image, File, X, Users
-} from 'lucide-react'
+import { ArrowRight, Pencil, Upload, Package, Trash2, Download, FileText, Image as ImageIcon, File, Users } from 'lucide-react'
 import type { Project } from '@/types'
 import toast from 'react-hot-toast'
 
@@ -61,7 +57,7 @@ const PROJECT_TYPE_NAMES: Record<string, string> = {
 }
 
 function fileIcon(type: string) {
-  if (type?.startsWith('image/')) return <Image style={{ width: '16px', height: '16px', color: '#0ea77b' }} />
+  if (type?.startsWith('image/')) return <ImageIcon aria-hidden="true" style={{ width: '16px', height: '16px', color: '#0ea77b' }} />
   if (type?.includes('pdf'))      return <FileText style={{ width: '16px', height: '16px', color: '#c81e1e' }} />
   return <File style={{ width: '16px', height: '16px', color: '#1a56db' }} />
 }
@@ -76,23 +72,21 @@ function formatSize(bytes: number) {
 // ══════════════════════════════════════
 // تاب المرفقات — مقسّمة حسب مراحل المشروع
 // ══════════════════════════════════════
-function AttachmentsTab({ project, tenant }: { project: Project; tenant: any }) {
+function AttachmentsTab({ project, tenant }: { project: Project; tenant: Pick<Tenant, 'id'> | null }) {
   const [attachments, setAttachments] = useState<Attachment[]>([])
-  const [loading,    setLoading]      = useState(false)
   const [uploading,  setUploading]    = useState(false)
   const [activePhase,setActivePhase]  = useState<string>('التخطيط')
-  const [dragOver,   setDragOver]     = useState(false)
 
-  useEffect(() => { loadAttachments() }, [project.id])
+  const tenantId = tenant?.id
+  const projectId = project.id
 
-  async function loadAttachments() {
-    if (!tenant) return
-    setLoading(true)
+  const loadAttachments = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     const { data } = await supabase
       .from('project_attachments')
       .select('*')
-      .eq('project_id', project.id)
-      .eq('tenant_id', tenant.id)
+      .eq('project_id', projectId)
+      .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
     const withUrls = await Promise.all((data || []).map(async (a: Attachment) => {
       const { data: urlData } = await supabase.storage
@@ -100,15 +94,23 @@ function AttachmentsTab({ project, tenant }: { project: Project; tenant: any }) 
         .createSignedUrl(a.file_path, 3600)
       return { ...a, public_url: urlData?.signedUrl }
     }))
-    setAttachments(withUrls)
-    setLoading(false)
-  }
+    if (isCurrent()) setAttachments(withUrls)
+  }, [projectId, tenantId])
 
-  async function handleUpload(files: FileList | null, category: string) {
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadAttachments(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadAttachments])
+
+  async function handleUpload(files: FileList | null, category: string, timestamp: number) {
     if (!files || !tenant) return
     setUploading(true)
     for (const file of Array.from(files)) {
-      const filePath = `${tenant.id}/${project.id}/${Date.now()}_${file.name}`
+      const filePath = `${tenant.id}/${project.id}/${timestamp}_${file.name}`
       const { error: uploadError } = await supabase.storage
         .from('project-attachments').upload(filePath, file)
       if (uploadError) { toast.error(`خطأ في رفع ${file.name}`); continue }
@@ -189,7 +191,7 @@ function AttachmentsTab({ project, tenant }: { project: Project; tenant: any }) 
               {/* زر رفع */}
               <label style={{ cursor: uploading ? 'not-allowed' : 'pointer' }}>
                 <input type="file" multiple style={{ display: 'none' }}
-                  onChange={e => handleUpload(e.target.files, doc.category)}
+                  onChange={e => handleUpload(e.currentTarget.files, doc.category, Date.now())}
                   disabled={uploading} />
                 <span style={{
                   display: 'flex', alignItems: 'center', gap: '5px',
@@ -206,7 +208,7 @@ function AttachmentsTab({ project, tenant }: { project: Project; tenant: any }) 
             {/* الملفات */}
             {catAttachments.length === 0 ? (
               <div style={{ padding: '16px', textAlign: 'center', color: '#9ca3af', fontSize: '0.8rem' }}>
-                لا توجد ملفات — اضغط "رفع" لإضافة مستند
+                لا توجد ملفات — اضغط &quot;رفع&quot; لإضافة مستند
               </div>
             ) : (
               catAttachments.map(a => (
@@ -252,12 +254,9 @@ function AttachmentsTab({ project, tenant }: { project: Project; tenant: any }) 
 // ══════════════════════════════════════
 // مكوّن تحديث نسبة الإنجاز — مُصلح
 // ══════════════════════════════════════
-function ProgressUpdater({ project, tenant, onRefresh }: { project: Project; tenant: any; onRefresh: () => void }) {
+function ProgressUpdater({ project, tenant, onRefresh }: { project: Project; tenant: Pick<Tenant, 'id'> | null; onRefresh: () => void }) {
   const [progress, setProgress] = useState(project.progress)
   const [saving, setSaving]     = useState(false)
-
-  // مزامنة قيمة الـ slider مع المشروع عند تغييره
-  useEffect(() => { setProgress(project.progress) }, [project.progress])
 
   async function handleSave() {
     if (!tenant) return
@@ -323,18 +322,54 @@ function ProgressUpdater({ project, tenant, onRefresh }: { project: Project; ten
 // ══════════════════════════════════════
 // ProjectDetail الرئيسي
 // ══════════════════════════════════════
+type DetailTab = 'info' | 'attachments' | 'visits' | 'inventory' | 'tasks' | 'team' | 'history'
+type ProjectTaskRow = {
+  id: number
+  title: string
+  status: string
+  priority: string
+  assignee?: string | null
+  due_date?: string | null
+  notes?: string | null
+}
+type ProjectInventoryRow = {
+  name: string
+  unit: string
+  warehouse: string
+  totalIn: number
+  totalOut: number
+  loans: number
+  balance: number
+}
+type MaterialBalanceRow = {
+  material: { name: string; unit: string } | null
+  warehouse: { name: string } | null
+  qty_received: number | string
+  qty_issued: number | string
+  qty_balance: number | string
+}
+type ProjectStockMovement = {
+  id: number
+  mat_name: string
+  unit: string
+  wh_name?: string | null
+  type: string
+  qty: number | string
+  is_loan?: boolean
+}
+
 export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Props) {
   const { currentUser, tenant } = useStore()
-  const [activeTab, setActiveTab]     = useState<'info'|'attachments'|'visits'|'inventory'|'tasks'|'team'|'history'>('info')
-  const [tasks,        setTasks]        = useState<any[]>([])
+  const [activeTab, setActiveTab]     = useState<DetailTab>('info')
+  const [tasks,        setTasks]        = useState<ProjectTaskRow[]>([])
   const [assignees,    setAssignees]    = useState<AssigneeOption[]>([])
   const [loadingTasks, setLoadingTasks] = useState(false)
   const [showTaskForm, setShowTaskForm] = useState(false)
-  const [editTask,     setEditTask]     = useState<any | null>(null)
+  const [editTask,     setEditTask]     = useState<ProjectTaskRow | null>(null)
   const [taskForm,     setTaskForm]     = useState({ title: '', assignee: '', priority: 'متوسط', due_date: '', notes: '' })
-  const [inventoryData, setInventoryData] = useState<any[]>([])
+  const [inventoryData, setInventoryData] = useState<ProjectInventoryRow[]>([])
   const [loadingInv, setLoadingInv]   = useState(false)
-  const [visitsData,  setVisitsData]  = useState<any[]>([])
+  const [visitsData,  setVisitsData]  = useState<Visit[]>([])
   const [loadingVis,  setLoadingVis]  = useState(false)
   const [teamData,    setTeamData]    = useState<{ name: string; team_type: string; specialization?: string | null; description?: string | null; members: TeamMember[] } | null>(null)
   const [loadingTeam, setLoadingTeam] = useState(false)
@@ -369,9 +404,10 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
       .select('*, material:materials(name, unit), warehouse:warehouses(name)')
       .eq('tenant_id', tenant.id)
       .eq('project_id', project.id)
+      .overrideTypes<MaterialBalanceRow[], { merge: false }>()
 
     if (pmData && pmData.length > 0) {
-      const result = pmData.map((pm: any) => ({
+      const result = pmData.map(pm => ({
         name:     pm.material?.name  || '—',
         unit:     pm.material?.unit  || '—',
         warehouse:pm.warehouse?.name || '—',
@@ -395,41 +431,57 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
 
     // دمج وإزالة التكرار بالـ id
     const seen = new Set<number>()
-    const ledgerData = [...(ledger1 || []), ...(ledger2 || [])].filter((l: any) => {
+    const movements = [...(ledger1 || []), ...(ledger2 || [])] as ProjectStockMovement[]
+    const ledgerData = movements.filter(l => {
       if (seen.has(l.id)) return false
       seen.add(l.id); return true
     })
 
-    const matMap: Record<string, any> = {}
-    ledgerData.forEach((l: any) => {
+    const matMap: Record<string, ProjectInventoryRow> = {}
+    ledgerData.forEach(l => {
       if (!matMap[l.mat_name]) matMap[l.mat_name] = { name: l.mat_name, unit: l.unit, warehouse: l.wh_name || '—', totalIn: 0, totalOut: 0, loans: 0, balance: 0 }
       if (l.type === 'استلام' || l.type === 'توريد') matMap[l.mat_name].totalIn  += Number(l.qty)
       if (l.type === 'صرف' && !l.is_loan)            matMap[l.mat_name].totalOut += Number(l.qty)
       if (l.is_loan)                                  matMap[l.mat_name].loans    += Number(l.qty)
     })
-    Object.values(matMap).forEach((m: any) => { m.balance = m.totalIn - m.totalOut })
+    Object.values(matMap).forEach(m => { m.balance = m.totalIn - m.totalOut })
     setInventoryData(Object.values(matMap))
     setLoadingInv(false)
   }
 
-  useEffect(() => {
-    if (!tenant) return
-    fetchAssigneeOptions(supabase, tenant.id, project.team_id).then(setAssignees)
-    if (project.team_id) loadTeam()
-  }, [tenant?.id, project.team_id])
-
-  async function loadTeam() {
-    if (!tenant || loadingTeam) return
-    if (!project.team_id) { setTeamData(null); return }
-    setLoadingTeam(true)
-    const { team, members } = await fetchTeamWithMembers(supabase, tenant.id, project.team_id)
-    if (team) {
-      setTeamData({ name: team.name, team_type: team.team_type, specialization: team.specialization, description: team.description, members })
-    } else {
+  const tenantId = tenant?.id
+  const teamId = project.team_id
+  const loadTeam = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId || !teamId) {
       setTeamData(null)
+      setLoadingTeam(false)
+      return
     }
+    setLoadingTeam(true)
+    const { team, members } = await fetchTeamWithMembers(supabase, tenantId, teamId)
+    if (!isCurrent()) return
+    setTeamData(team ? {
+      name: team.name,
+      team_type: team.team_type,
+      specialization: team.specialization,
+      description: team.description,
+      members,
+    } : null)
     setLoadingTeam(false)
-  }
+  }, [tenantId, teamId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    void fetchAssigneeOptions(supabase, tenantId, teamId).then(options => {
+      if (current) setAssignees(options)
+    })
+    const timer = window.setTimeout(() => { void loadTeam(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, teamId, loadTeam])
 
   async function loadTasks() {
     if (!tenant || loadingTasks) return
@@ -481,7 +533,7 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
   const openTasks   = tasks.filter(t => isTaskOpen(t.status))
   const closedTasks = tasks.filter(t => !isTaskOpen(t.status))
 
-  const TABS = [
+  const TABS: { id: DetailTab; label: string }[] = [
     { id: 'info',        label: '📋 المعلومات'  },
     { id: 'team',        label: '👥 الفريق'     },
     { id: 'attachments', label: '📎 المرفقات'   },
@@ -544,7 +596,7 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
       <div style={{ display: 'flex', gap: '0', borderBottom: '2px solid var(--border)', overflowX: 'auto' }}>
         {TABS.map(t => (
           <button key={t.id}
-            onClick={() => { setActiveTab(t.id as any); if (t.id === 'inventory') loadInventory(); if (t.id === 'visits') loadVisits(); if (t.id === 'tasks') loadTasks(); if (t.id === 'team') loadTeam() }}
+            onClick={() => { setActiveTab(t.id); if (t.id === 'inventory') loadInventory(); if (t.id === 'visits') loadVisits(); if (t.id === 'tasks') loadTasks(); if (t.id === 'team' && !loadingTeam) loadTeam() }}
             style={{
               padding: '10px 18px', fontSize: '0.875rem', fontWeight: 600,
               border: 'none', background: 'none', cursor: 'pointer',
@@ -565,11 +617,11 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
               {[
                 { label: 'رقم المشروع',      value: project.code },
                 { label: 'نوع المشروع',      value: PROJECT_TYPE_NAMES[project.type || ''] || project.type },
-                { label: 'الجهة المنفذة',    value: (project as any).client_name || (project as any).client },
+                { label: 'الجهة المنفذة',    value: project.client_name || project.client },
                 { label: 'الحالة',            value: project.status },
                 { label: 'المهندس المسؤول',  value: project.engineer },
                 { label: 'فريق العمل',       value: project.team_id ? (teamData?.name || '—') : 'غير مسند' },
-                { label: 'موقع المشروع',     value: (project as any).location },
+                { label: 'موقع المشروع',     value: project.location },
                 { label: 'قيمة المشروع',     value: project.value ? formatCurrency(project.value) : null },
                 { label: 'تاريخ البداية',    value: formatDate(project.start_date) },
                 { label: 'تاريخ التسليم',    value: formatDate(project.end_date) },
@@ -580,10 +632,10 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
                 </div>
               ) : null)}
             </div>
-            {(project as any).description && (
+            {project.description && (
               <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '0.75rem', color: '#9ca3af', marginBottom: '6px' }}>وصف المشروع</div>
-                <p style={{ fontSize: '0.875rem', color: '#374151', lineHeight: 1.6 }}>{(project as any).description}</p>
+                <p style={{ fontSize: '0.875rem', color: '#374151', lineHeight: 1.6 }}>{project.description}</p>
               </div>
             )}
           </div>
@@ -594,7 +646,7 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
               <div style={{ fontWeight: 700, fontSize: '0.875rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span>📊</span> تحديث نسبة الإنجاز
               </div>
-              <ProgressUpdater project={project} tenant={tenant} onRefresh={onRefresh} />
+              <ProgressUpdater key={`${project.id}:${project.progress}`} project={project} tenant={tenant} onRefresh={onRefresh} />
             </div>
           )}
         </div>
@@ -775,7 +827,7 @@ export default function ProjectDetail({ project, onBack, onEdit, onRefresh }: Pr
                         </tr>
                       </thead>
                       <tbody>
-                        {visitsData.map((v: any) => {
+                        {visitsData.map(v => {
                           const cfg = TYPE_CFG[v.type]
                           const lcColor = LC_COLOR[v.lifecycle || '']
                           return (

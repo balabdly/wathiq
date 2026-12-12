@@ -118,7 +118,6 @@ export default function Topbar() {
             placeholder="ابحث عن قسم أو عملية..."
             aria-label="البحث السريع في تطبيقات وثيق"
             autoComplete="off"
-            aria-expanded={focused}
             aria-controls="wq-navigation-search-results"
           />
           <kbd className="wq-shortcut">Ctrl K</kbd>

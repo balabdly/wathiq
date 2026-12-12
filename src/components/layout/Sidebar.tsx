@@ -83,7 +83,7 @@ function Icon({ d, size = 16, color = "currentColor" }: {
 }
 
 
-function SubLink({ href, label, icon, active }: {
+function SubLink({ href, label, active }: {
   href: string; label: string; icon: string; active: boolean
 }) {
   return (
@@ -131,7 +131,7 @@ function NavDirectLink({ href, label, icon, active }: {
   )
 }
 
-function NavSection({ label, icon, isActive, isOpen, onToggle, children }: {
+function NavSection({ label, icon, isOpen, onToggle, children }: {
   label: string; icon: string
   isActive: boolean; isOpen: boolean
   onToggle: () => void; children: React.ReactNode
@@ -199,29 +199,6 @@ function NavSection({ label, icon, isActive, isOpen, onToggle, children }: {
   )
 }
 
-function StandaloneLink({ href, label, icon, active }: {
-  href: string; label: string; icon: string; active: boolean
-}) {
-  return (
-    <Link href={href} style={{ textDecoration: 'none', display: 'block', borderBottom: '1px solid ' + C.border }}>
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: '10px',
-        padding: '12px 16px',
-        background: active ? C.activeLight : 'transparent',
-        color: active ? C.textPrimary : C.textSecondary,
-        // ── التعديل: العنوان دائماً Bold ──
-        fontSize: '0.95rem', fontWeight: 700,
-        cursor: 'pointer', transition: 'background 0.1s',
-      }}
-        onMouseEnter={e => { if (!active) { const el = e.currentTarget as HTMLElement; el.style.background = C.hoverBg } }}
-        onMouseLeave={e => { if (!active) { const el = e.currentTarget as HTMLElement; el.style.background = 'transparent' } }}
-      >
-        <span style={{ flex: 1 }}>{label}</span>
-        <Icon d={icon} size={18} />
-      </div>
-    </Link>
-  )
-}
 
 function Divider() {
   return <div style={{ height: '1px', background: C.border }} />
@@ -239,14 +216,12 @@ export default function Sidebar() {
   const hasInventory = perms.includes('inventory')                       && tenantModules.inventory !== false
   const hasFleet      = (perms.includes('assets') || perms.includes('hr_self') || perms.includes('fleet')) && tenantModules.fleet !== false
   const hasQHSE      = perms.includes('qhse')                           && tenantModules.qhse      !== false
-  const hasPurchases = perms.includes('purchases')                       && tenantModules.purchases !== false
   const hasFinance   = perms.includes('finance')                        && tenantModules.finance   !== false
   const hasReports   = perms.includes('reports')
   const hasHR        = perms.some(p => ['hr','employees'].includes(p))
   const hasSelfHR    = perms.includes('hr_self') || hasHR
   const hasDashboard = perms.includes('dashboard')
   const hasAssets    = perms.includes('assets')                         && tenantModules.assets    !== false
-  const hasPMO       = perms.includes('pmo')                            && tenantModules.pmo       !== false
 
   const inTeams = pathname.startsWith('/projects/teams') || pathname.startsWith('/projects/tasks')
   const inProjects = pathname.startsWith('/projects') && !inTeams

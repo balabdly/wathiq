@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
-import { X, Save, UserPlus, Search, Trash2, ChevronLeft } from 'lucide-react'
+import { X, Save, UserPlus, Trash2, ChevronLeft } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '@/lib/supabase'
 import { TEAM_TYPES, TEAM_ROLES, getTeamSpecializations, formatTeamTypeLabel, TEAM_TYPE_STYLE, type ProjectTeam, type TeamMember } from '@/lib/project-teams'
@@ -51,13 +51,10 @@ export function TeamModal({ team, employees, existingMembers = [], branchId, ten
 
   const specOptions = useMemo(() => getTeamSpecializations(form.team_type), [form.team_type])
 
-  const typeOptions = useMemo(() => {
-    const base = [...TEAM_TYPES]
-    if (team?.team_type && !(TEAM_TYPES as readonly string[]).includes(team.team_type)) {
-      return [team.team_type, ...base]
-    }
-    return base
-  }, [team?.team_type])
+  const previousType = team?.team_type
+  const typeOptions: readonly string[] = previousType && !(TEAM_TYPES as readonly string[]).includes(previousType)
+    ? [previousType, ...TEAM_TYPES]
+    : TEAM_TYPES
 
   const filteredEmployees = useMemo(() => {
     const q = memberSearch.trim()

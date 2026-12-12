@@ -1,9 +1,9 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { useRouter, useParams } from 'next/navigation'
-import { ArrowRight, Users, FileText, RotateCcw, ClipboardList, TrendingUp, Eye, Printer } from 'lucide-react'
+import { ArrowRight, TrendingUp } from 'lucide-react'
 
 type Client = {
   id: number; name: string; name_en?: string
@@ -48,8 +48,6 @@ export default function ClientProfilePage() {
   const [statement,  setStatement]  = useState<Statement[]>([])
   const [loading,    setLoading]    = useState(true)
   const [activeTab,  setActiveTab]  = useState<'info' | 'statement' | 'invoices' | 'credits' | 'quotes' | 'stats'>('statement')
-
-  useEffect(() => { if (tenant && clientId) loadAll() }, [tenant?.id, clientId])
 
   async function loadAll() {
     if (!tenant) return
@@ -96,6 +94,16 @@ export default function ClientProfilePage() {
     setLoading(false)
   }
 
+  const runLoadAllEffect = useEffectEvent(() => {
+    if (!tenant || !clientId) return
+    void loadAll()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadAllEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, clientId])
+
   if (loading) return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '80px' }}>
       <div style={{ width: '32px', height: '32px', border: '3px solid var(--border)', borderTopColor: '#1a56db', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
@@ -128,7 +136,7 @@ export default function ClientProfilePage() {
     { id: 'quotes',    label: '📋 عروض الأسعار',  color: '#6b7280' },
     { id: 'stats',     label: '📈 الإحصائيات',    color: '#e6820a' },
     { id: 'info',      label: '👤 بيانات العميل', color: '#374151' },
-  ]
+  ] as const
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="fade-in">
@@ -175,7 +183,7 @@ export default function ClientProfilePage() {
       {/* التابات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '6px', borderRadius: '14px', width: 'fit-content', flexWrap: 'wrap' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{ padding: '7px 14px', borderRadius: '10px', fontSize: '0.82rem', fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s',
               background: activeTab === t.id ? t.color : 'transparent',
               color: activeTab === t.id ? 'white' : 'var(--text3)',

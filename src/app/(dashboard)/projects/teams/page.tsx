@@ -36,7 +36,9 @@ export default function ProjectTeamsPage() {
   const canEdit = !!(currentUser?.role === 'مدير عام' || currentUser?.permissions?.includes('projects_edit'))
   const canDelete = currentUser?.role === 'مدير عام'
 
-  const [tab, setTab] = useState<TabId>('teams')
+  const rawTab = searchParams.get('tab')
+  const mappedTab = rawTab ? LEGACY_TAB[rawTab] || (rawTab as TabId) : 'teams'
+  const tab = VALID_TABS.has(mappedTab) ? mappedTab : 'teams'
   const [teams, setTeams] = useState<ProjectTeam[]>([])
   const [members, setMembers] = useState<Record<number, TeamMember[]>>({})
   const [projects, setProjects] = useState<ProjectRow[]>([])
@@ -44,19 +46,12 @@ export default function ProjectTeamsPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const raw = searchParams.get('tab')
-    if (!raw) return
-    const mapped = LEGACY_TAB[raw] || (raw as TabId)
-    if (VALID_TABS.has(mapped)) {
-      setTab(mapped)
-      if (raw !== mapped) {
-        router.replace(`/projects/teams?tab=${mapped}`, { scroll: false })
-      }
+    if (rawTab && Object.hasOwn(LEGACY_TAB, rawTab)) {
+      router.replace(`/projects/teams?tab=${tab}`, { scroll: false })
     }
-  }, [searchParams, router])
+  }, [rawTab, router, tab])
 
   function selectTab(id: TabId) {
-    setTab(id)
     router.replace(`/projects/teams?tab=${id}`, { scroll: false })
   }
 
@@ -102,9 +97,12 @@ export default function ProjectTeamsPage() {
     setProjects(projList)
     setEmployees(empList)
     setLoading(false)
-  }, [tenant?.id, activeBranch?.id])
+  }, [tenant, activeBranch])
 
-  useEffect(() => { loadAll() }, [loadAll])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadAll() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [loadAll])
 
   const stats = useMemo(() => ({
     activeTeams: teams.filter(t => t.is_active).length,

@@ -1,10 +1,9 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useEffectEvent } from 'react'
 import { supabase } from '@/lib/supabase'
-import { formatDate } from '@/lib/utils'
-import { FileText, Save, X, AlertTriangle, Plus, LogOut, Pencil, Trash2 } from 'lucide-react'
+import { Plus, LogOut, Pencil, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import type { HREmployee, Termination, GratuityResult } from '../hr_types'
+import type { HREmployee, Termination } from '../hr_types'
 import { calcGratuity } from '../hr_utils'
 
 export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: string; hrEmployees: HREmployee[] }) {
@@ -22,14 +21,24 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
     notes: '',
     status: 'نهائي',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const selectedHR = hrEmployees.find(e => e.id === Number(form.hr_employee_id))
-  const gratuity = selectedHR && form.last_working_day
-    ? calcGratuity(selectedHR.hire_date || '', form.last_working_day, Number(selectedHR.basic_salary || 0) + Number(selectedHR.housing_allow || 0) + Number(selectedHR.transport_allow || 0) + Number(selectedHR.other_allow || 0), form.termination_type)
-    : null
+  function calculateGratuity(article80Confirmed = false) {
+    if (!selectedHR || !form.last_working_day) return null
+    const lastWage = Number(selectedHR.basic_salary || 0) + Number(selectedHR.housing_allow || 0)
+      + Number(selectedHR.transport_allow || 0) + Number(selectedHR.other_allow || 0)
+    return calcGratuity(selectedHR.hire_date || '', form.last_working_day, lastWage, form.termination_type, article80Confirmed)
+  }
+  const gratuity = calculateGratuity()
 
-  useEffect(() => { loadData() }, [])
+  const runLoadDataEffect = useEffectEvent(() => { loadData() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadDataEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId])
 
   async function loadData() {
     setLoading(true)
@@ -54,7 +63,12 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
     if (!form.last_working_day) { toast.error('أدخل آخر يوم عمل'); return }
     if (!selectedHR) return
     if (selectedHR.hire_date && form.last_working_day <= selectedHR.hire_date) { toast.error('آخر يوم عمل لا بد أن يكون بعد تاريخ المباشرة'); return }
-    if (form.termination_type === 'فصل تأديبي' && !confirm('فصل المادة 80 يستلزم تحقق الشروط والإثباتات النظامية. هل تم استكمال التحقيق والتوثيق والتأكد من انطباق المادة 80؟')) return
+    const article80 = form.termination_type === 'فصل تأديبي'
+    if (article80 && !form.notes.trim()) {
+      toast.error('أدخل في الملاحظات مرجع قرار المادة 80 والتوثيق المعتمد')
+      return
+    }
+    if (article80 && !confirm('هل راجعت مرجع القرار وتحققت من توثيق شروط المادة 80 قبل حفظ التسوية دون مكافأة؟')) return
 
     setSaving(true)
     const payload = {
@@ -65,7 +79,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
       termination_date: form.termination_date,
       last_working_day: form.last_working_day,
       years_of_service: gratuity ? gratuity.years + (gratuity.months / 12) : 0,
-      gratuity_amount: gratuity?.finalAmount || 0,
+      gratuity_amount: calculateGratuity(article80)?.finalAmount ?? 0,
       notes: form.notes || null,
       status: form.status,
     }

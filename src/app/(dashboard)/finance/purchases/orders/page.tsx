@@ -1,6 +1,7 @@
 // src/app/(dashboard)/finance/purchases/orders/page.tsx
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { escapeHtml } from '@/lib/escape-html'
+import { useEffect, useEffectEvent, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Printer, Trash2, Pencil, Search, ShoppingCart, Eye, FileText } from 'lucide-react'
@@ -10,14 +11,14 @@ import { nextDocNumber } from '@/lib/journal'
 import { PURCHASE_ASSET_OPTIONS } from '@/lib/account-codes'
 import { useStore } from '@/hooks/useStore'
 import { usePurchases } from '../PurchasesContext'
-import type { PurchaseOrder, POItem, Vendor, Project, Warehouse } from '@/lib/purchases-types'
+import type { PurchaseOrder, POItem, EditablePOItem, Vendor, Project, Warehouse } from '@/lib/purchases-types'
 import { PO_STATUS_COLOR } from '@/lib/purchases-types'
 import { getFleetWorkOrderForPo } from '@/lib/fleet-procurement'
 
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 
-function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: POItem[]) => void }) {
-  function update(idx: number, k: keyof POItem, v: any) {
+function ItemsTable({ items, onChange }: { items: EditablePOItem[]; onChange: (items: EditablePOItem[]) => void }) {
+  function update<K extends keyof EditablePOItem>(idx: number, k: K, v: EditablePOItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)
@@ -99,7 +100,7 @@ function TotalsBox({ subtotal, vatRate, vatAmount, total }: { subtotal: number; 
   )
 }
 
-function DeliveryField({ value, warehouseId, assetType, projects, warehouses, onChange, onAssetTypeChange }: {
+function DeliveryField({ value, warehouseId, assetType, warehouses, onChange, onAssetTypeChange }: {
   value: string; warehouseId?: string; assetType?: string; projects: Project[]; warehouses: Warehouse[]
   onChange: (delivery: string, warehouseId?: string) => void
   onAssetTypeChange?: (t: string) => void
@@ -145,7 +146,7 @@ function POModal({ po, vendors, projects, warehouses, tenantId, onClose, onSave 
 }) {
   const [saving, setSaving] = useState(false)
   const poStatusRef = useRef('مفتوحة')
-  const [items, setItems] = useState<POItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [items, setItems] = useState<EditablePOItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({
     po_number: po?.po_number || '', po_date: po?.po_date || today, expected_date: po?.expected_date || '',
@@ -153,8 +154,8 @@ function POModal({ po, vendors, projects, warehouses, tenantId, onClose, onSave 
     delivery_to: po?.delivery_to || 'مستودع', warehouse_id: po?.warehouse_id ? String(po.warehouse_id) : '',
     vat_rate: po?.vat_rate ?? 15, status: po?.status || 'مسودة', notes: po?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
-  useEffect(() => { if (po) loadItems(); else generateNumber() }, [])
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   async function loadItems() {
     const { data } = await supabase.from('finance_purchase_order_items').select('*').eq('po_id', po!.id).order('id')
     if (data && data.length > 0) setItems(data)
@@ -163,6 +164,17 @@ function POModal({ po, vendors, projects, warehouses, tenantId, onClose, onSave 
     const { count } = await supabase.from('finance_purchase_orders').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
     set('po_number', `PO-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
   }
+
+  const runLoadItemsEffect = useEffectEvent(() => {
+    if (po) void loadItems()
+    else void generateNumber()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadItemsEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   const selectedVendor = vendors.find(v => v.id === Number(form.vendor_id))
   const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
   const vatAmount = Math.round(subtotal * (Number(form.vat_rate) / 100) * 100) / 100
@@ -329,7 +341,12 @@ export default function PurchaseOrdersPage() {
   const [viewPO, setViewPO]           = useState<PurchaseOrder | null>(null)
   const [viewPOItems, setViewPOItems] = useState<POItem[]>([])
 
-  useEffect(() => { if (tenantId) loadPurchaseOrders(1) }, [tenantId])
+  const runLoadPurchaseOrdersEffect = useEffectEvent(() => { if (tenantId) loadPurchaseOrders(1) })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadPurchaseOrdersEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId])
 
   async function loadPurchaseOrders(page = 1, q = search) {
     if (!tenantId) return
@@ -388,7 +405,7 @@ export default function PurchaseOrdersPage() {
     const { data } = await supabase.from('finance_purchase_order_items').select('*').eq('po_id', po.id).order('id')
     const items = data || []
     const win = window.open('', '_blank', 'width=900,height=700'); if (!win) return
-    win.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>PO ${po.po_number}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',sans-serif;direction:rtl}.page{max-width:794px;margin:0 auto;padding:30px 40px}.header{display:flex;justify-content:space-between;margin-bottom:24px;padding-bottom:16px;border-bottom:3px solid #e6820a}.badge{background:#e6820a;color:white;padding:10px 20px;border-radius:10px;text-align:center}table{width:100%;border-collapse:collapse;margin-bottom:16px}thead tr{background:#e6820a;color:white}th,td{padding:9px 12px;text-align:right;font-size:13px}tbody tr{border-bottom:1px solid #f1f5f9}.totals{width:260px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:14px;margin-right:auto}@media print{.noprint{display:none}body{print-color-adjust:exact}}</style></head><body><div class="page"><div class="header"><div><div style="font-size:20px;font-weight:800;color:#e6820a">${po.vendor_name}</div>${po.vendor_vat ? `<div style="font-size:12px;color:#64748b">ضريبي: ${po.vendor_vat}</div>` : ''}</div><div class="badge"><div style="font-size:11px">أمر شراء</div><div style="font-size:18px;font-weight:800">${po.po_number}</div><div style="font-size:11px">${po.po_date}</div></div></div><table><thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${items.map(i => `<tr><td>${i.description}</td><td>${i.quantity}</td><td>${i.unit}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}</tbody></table><div style="display:flex;justify-content:flex-end"><div class="totals"><div style="display:flex;justify-content:space-between;padding:5px 0"><span>قبل الضريبة</span><span>${Number(po.subtotal).toLocaleString()} ر.س</span></div><div style="display:flex;justify-content:space-between;padding:5px 0"><span>ضريبة (${po.vat_rate}%)</span><span>${Number(po.vat_amount).toLocaleString()} ر.س</span></div><div style="border-top:2px solid #e6820a;margin-top:8px;padding-top:8px;display:flex;justify-content:space-between;font-weight:800;color:#e6820a"><span>الإجمالي</span><span>${Number(po.total_amount).toLocaleString()} ر.س</span></div></div></div></div><div class="noprint" style="text-align:center;padding:16px"><button onclick="window.print()" style="padding:10px 28px;background:#e6820a;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px;margin-left:10px">طباعة</button><button onclick="window.close()" style="padding:10px 20px;background:#6b7280;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px">إغلاق</button></div></body></html>`)
+    win.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>PO ${escapeHtml(po.po_number)}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',sans-serif;direction:rtl}.page{max-width:794px;margin:0 auto;padding:30px 40px}.header{display:flex;justify-content:space-between;margin-bottom:24px;padding-bottom:16px;border-bottom:3px solid #e6820a}.badge{background:#e6820a;color:white;padding:10px 20px;border-radius:10px;text-align:center}table{width:100%;border-collapse:collapse;margin-bottom:16px}thead tr{background:#e6820a;color:white}th,td{padding:9px 12px;text-align:right;font-size:13px}tbody tr{border-bottom:1px solid #f1f5f9}.totals{width:260px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:14px;margin-right:auto}@media print{.noprint{display:none}body{print-color-adjust:exact}}</style></head><body><div class="page"><div class="header"><div><div style="font-size:20px;font-weight:800;color:#e6820a">${escapeHtml(po.vendor_name)}</div>${po.vendor_vat ? `<div style="font-size:12px;color:#64748b">ضريبي: ${escapeHtml(po.vendor_vat)}</div>` : ''}</div><div class="badge"><div style="font-size:11px">أمر شراء</div><div style="font-size:18px;font-weight:800">${escapeHtml(po.po_number)}</div><div style="font-size:11px">${escapeHtml(po.po_date)}</div></div></div><table><thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${items.map(i => `<tr><td>${escapeHtml(i.description)}</td><td>${escapeHtml(i.quantity)}</td><td>${escapeHtml(i.unit)}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}</tbody></table><div style="display:flex;justify-content:flex-end"><div class="totals"><div style="display:flex;justify-content:space-between;padding:5px 0"><span>قبل الضريبة</span><span>${Number(po.subtotal).toLocaleString()} ر.س</span></div><div style="display:flex;justify-content:space-between;padding:5px 0"><span>ضريبة (${escapeHtml(po.vat_rate)}%)</span><span>${Number(po.vat_amount).toLocaleString()} ر.س</span></div><div style="border-top:2px solid #e6820a;margin-top:8px;padding-top:8px;display:flex;justify-content:space-between;font-weight:800;color:#e6820a"><span>الإجمالي</span><span>${Number(po.total_amount).toLocaleString()} ر.س</span></div></div></div></div><div class="noprint" style="text-align:center;padding:16px"><button onclick="window.print()" style="padding:10px 28px;background:#e6820a;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px;margin-left:10px">طباعة</button><button onclick="window.close()" style="padding:10px 20px;background:#6b7280;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px">إغلاق</button></div></body></html>`)
     win.document.close()
   }
 

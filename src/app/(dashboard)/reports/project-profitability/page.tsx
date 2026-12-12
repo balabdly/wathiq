@@ -21,11 +21,18 @@ export default function ProjectProfitabilityPage() {
 
   useEffect(() => {
     if (!tenant?.id) return
-    setLoading(true)
-    fetchProjectsProfitability(tenant.id, activeBranch?.id)
-      .then(setRows)
-      .catch(() => toast.error('تعذّر تحميل بيانات الربحية'))
-      .finally(() => setLoading(false))
+    let current = true
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      fetchProjectsProfitability(tenant.id, activeBranch?.id)
+        .then(rows => { if (current) setRows(rows) })
+        .catch(() => toast.error('تعذّر تحميل بيانات الربحية'))
+        .finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
   }, [tenant?.id, activeBranch?.id])
 
   const filtered = useMemo(() => {

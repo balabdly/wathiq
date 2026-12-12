@@ -81,13 +81,20 @@ export default function ProjectPlanningLayout({ children }: { children: React.Re
       0,
       boqCounts,
     ))
-  }, [tenant?.id, projectId, router])
+  }, [tenant, projectId, router])
 
   useEffect(() => {
     if (!tenant || !projectId) return
-    setLoading(true)
-    reload().finally(() => setLoading(false))
-  }, [tenant?.id, projectId, reload])
+    let current = true
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      reload().finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenant, projectId, reload])
 
   const base = `/projects/planning/${projectId}`
   const activeSlug = PROJECT_TABS.find(t => pathname?.startsWith(`${base}/${t.slug}`))?.slug

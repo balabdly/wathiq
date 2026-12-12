@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/accounting/cost-centers/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Target, Plus, Save, Pencil } from 'lucide-react'
@@ -24,9 +24,14 @@ function CostCentersTab({ tenantId }: { tenantId: string }) {
   const [showForm, setShowForm] = useState(false)
   const [editId,   setEditId]   = useState<number | null>(null)
   const [form, setForm] = useState({ code: '', name: '', type: 'مشروع', project_id: '', is_active: true, notes: '' })
-  const setF = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const setF = <K extends keyof typeof form,>(k: K, v: typeof form[K]) => setForm(f => ({ ...f, [k]: v }))
 
-  useEffect(() => { loadData() }, [])
+  const runLoadDataEffect = useEffectEvent(() => { loadData() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadDataEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenantId])
 
   async function loadData() {
     setLoading(true)

@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { getErrorMessage } from '@/lib/utils'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { parseSecBoqCsv } from '@/lib/sec-boq-csv'
 import {
@@ -20,7 +21,12 @@ export default function FrameworkCatalogPage() {
   const [loading, setLoading] = useState(true)
   const [importing, setImporting] = useState(false)
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id, search])
+  const runLoadEffect = useEffectEvent(() => { if (tenant) load() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, search])
 
   async function load() {
     if (!tenant) return
@@ -54,8 +60,8 @@ export default function FrameworkCatalogPage() {
       if (error) throw error
       toast.success(`تم استيراد ${items.length} بند من العقد ${DEFAULT_SEC_CONTRACT}`)
       load()
-    } catch (e: any) {
-      toast.error(e.message || 'فشل الاستيراد')
+    } catch (e) {
+      toast.error(getErrorMessage(e, 'فشل الاستيراد'))
     }
     setImporting(false)
   }

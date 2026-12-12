@@ -1,6 +1,6 @@
 // src/app/(dashboard)/finance/accounting/periods/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
@@ -28,7 +28,12 @@ function FiscalPeriodsTab({ tenantId }: { tenantId: string }) {
   const [yearCloseEntry, setYearCloseEntry] = useState<string | null>(null)   // رقم قيد الإقفال السنوي إن وجد
   const [closingYear, setClosingYear]       = useState(false)
 
-  useEffect(() => { load() }, [year])
+  const runLoadEffect = useEffectEvent(() => { load() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [year])
 
   async function load() {
     setLoading(true)
@@ -47,11 +52,11 @@ function FiscalPeriodsTab({ tenantId }: { tenantId: string }) {
         .maybeSingle(),
     ])
     setYearCloseEntry(yearClose?.entry_number || null)
-    const cl: Record<number, any> = {}
-    ;(periods || []).forEach((p: any) => { cl[p.month] = { closed_at: p.closed_at, closed_by: p.closed_by } })
+    const cl: typeof closed = {}
+    ;(periods || []).forEach((p) => { cl[p.month] = { closed_at: p.closed_at, closed_by: p.closed_by } })
     setClosed(cl)
     const cn: Record<number, number> = {}
-    ;(entries || []).forEach((e: any) => {
+    ;(entries || []).forEach((e) => {
       const m = new Date(e.entry_date).getMonth() + 1
       cn[m] = (cn[m] || 0) + 1
     })

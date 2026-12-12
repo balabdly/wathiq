@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { Tenant } from '@/types'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Banknote, Pencil, X, Save, ChevronDown, ChevronUp, CheckSquare, Square, FileText, Palmtree, Download, ShieldCheck, Send } from 'lucide-react'
@@ -23,12 +24,19 @@ type PendingDeduct = {
 }
 
 type Payroll = {
-  id: number; employee_id: number; month: number; year: number
+  id: number; employee_id: number; month: number; year: number; branch_id?: number
   basic_salary: number; housing_allow: number; transport_allow: number; other_allow: number
   overtime_pay: number; bonuses: number; gosi_deduction: number; gosi_employer_amount: number; absence_deduct: number
   other_deduct: number; gross_salary: number; net_salary: number
   present_days: number; absent_days: number; overtime_hours?: number; notes?: string; status: string; emp_name?: string
 }
+type PayrollEdit = Pick<Payroll,
+  'id' | 'basic_salary' | 'housing_allow' | 'transport_allow' | 'other_allow' |
+  'overtime_pay' | 'bonuses' | 'gosi_deduction' | 'absence_deduct' | 'other_deduct' |
+  'present_days' | 'status' | 'notes' | 'gross_salary' | 'net_salary'
+>
+type PayrollTab = 'payroll' | 'archive' | 'settlements' | 'leave_comp'
+
 type PayrollRow = {
   employee_id: number; name: string; role: string; included: boolean
   basic_salary: number; housing_allow: number; transport_allow: number; other_allow: number
@@ -75,7 +83,7 @@ function buildEmpNameMap(hrEmps: HREmployee[]): Record<number, string> {
   return map
 }
 
-function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onClose: () => void; onSave: (d: any) => Promise<void> }) {
+function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onClose: () => void; onSave: (data: PayrollEdit) => Promise<void> }) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
     basic_salary: payroll.basic_salary, housing_allow: payroll.housing_allow,
@@ -85,7 +93,8 @@ function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onCl
     other_deduct: payroll.other_deduct, present_days: payroll.present_days,
     status: payroll.status, notes: payroll.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const gross = form.basic_salary + form.housing_allow + form.transport_allow + form.other_allow + form.overtime_pay + form.bonuses
   const net = gross - form.gosi_deduction - form.absence_deduct - form.other_deduct
   async function handleSubmit(e: React.FormEvent) {
@@ -105,16 +114,16 @@ function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onCl
             <div style={{ background: 'var(--bg2)', borderRadius: '12px', padding: '14px' }}>
               <div style={{ fontWeight: 700, color: '#0ea77b', marginBottom: '10px', fontSize: '0.875rem' }}>✅ المستحقات</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-                {[{k:'basic_salary',l:'الراتب الأساسي'},{k:'housing_allow',l:'بدل السكن'},{k:'transport_allow',l:'بدل النقل'},{k:'other_allow',l:'بدلات أخرى'},{k:'overtime_pay',l:'أجر الإضافي'},{k:'bonuses',l:'مكافآت'}].map(({k,l}) => (
-                  <div key={k}><label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '4px' }}>{l}</label><input type="number" value={(form as any)[k]} onChange={e => set(k, Number(e.target.value))} className="input" min="0" /></div>
+                {([{k:'basic_salary',l:'الراتب الأساسي'},{k:'housing_allow',l:'بدل السكن'},{k:'transport_allow',l:'بدل النقل'},{k:'other_allow',l:'بدلات أخرى'},{k:'overtime_pay',l:'أجر الإضافي'},{k:'bonuses',l:'مكافآت'}] as const).map(({k,l}) => (
+                  <div key={k}><label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '4px' }}>{l}</label><input type="number" value={form[k]} onChange={e => set(k, Number(e.target.value))} className="input" min="0" /></div>
                 ))}
               </div>
             </div>
             <div style={{ background: '#fff5f5', borderRadius: '12px', padding: '14px' }}>
               <div style={{ fontWeight: 700, color: '#c81e1e', marginBottom: '10px', fontSize: '0.875rem' }}>❌ الخصومات</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-                {[{k:'gosi_deduction',l:'التأمينات'},{k:'absence_deduct',l:'خصم الغياب'},{k:'other_deduct',l:'خصومات أخرى'}].map(({k,l}) => (
-                  <div key={k}><label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '4px' }}>{l}</label><input type="number" value={(form as any)[k]} onChange={e => set(k, Number(e.target.value))} className="input" min="0" /></div>
+                {([{k:'gosi_deduction',l:'التأمينات'},{k:'absence_deduct',l:'خصم الغياب'},{k:'other_deduct',l:'خصومات أخرى'}] as const).map(({k,l}) => (
+                  <div key={k}><label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '4px' }}>{l}</label><input type="number" value={form[k]} onChange={e => set(k, Number(e.target.value))} className="input" min="0" /></div>
                 ))}
               </div>
             </div>
@@ -141,25 +150,30 @@ function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onCl
   )
 }
 
-function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HREmployee[] }) {
+function SettlementsTab({ tenant, hrEmployees }: { tenant: Pick<Tenant, 'id'> | null; hrEmployees: HREmployee[] }) {
   const [settlements, setSettlements] = useState<Settlement[]>([])
   const [terminations, setTerminations] = useState<Termination[]>([])
   const [loading, setLoading] = useState(false)
   const [posting, setPosting] = useState<number | null>(null)
-  const empNameMap = buildEmpNameMap(hrEmployees)
-  useEffect(() => { loadData() }, [tenant?.id])
-  async function loadData() {
-    if (!tenant) return
+  const empNameMap = useMemo(() => buildEmpNameMap(hrEmployees), [hrEmployees])
+  const tenantId = tenant?.id
+  const loadData = useCallback(async () => {
+    if (!tenantId) return
     setLoading(true)
     const [sRes, tRes] = await Promise.all([
-      supabase.from('hr_settlements').select('*').eq('tenant_id', tenant.id).order('termination_date', { ascending: false }),
-      supabase.from('hr_terminations').select('*').eq('tenant_id', tenant.id).order('termination_date', { ascending: false }),
+      supabase.from('hr_settlements').select('*').eq('tenant_id', tenantId).order('termination_date', { ascending: false }),
+      supabase.from('hr_terminations').select('*').eq('tenant_id', tenantId).order('termination_date', { ascending: false }),
     ])
-    setSettlements((sRes.data || []).map((s: any) => ({ ...s, emp_name: empNameMap[s.employee_id] || '#' + s.employee_id })))
-    setTerminations((tRes.data || []).map((t: any) => ({ ...t, emp_name: empNameMap[t.hr_employee_id] || '#' + t.hr_employee_id })))
+    setSettlements(((sRes.data || []) as Settlement[]).map(s => ({ ...s, emp_name: empNameMap[s.employee_id] || '#' + s.employee_id })))
+    setTerminations(((tRes.data || []) as Termination[]).map(t => ({ ...t, emp_name: empNameMap[t.hr_employee_id] || '#' + t.hr_employee_id })))
     setLoading(false)
-  }
+  }, [tenantId, empNameMap])
+  useEffect(() => {
+    const timer = setTimeout(loadData, 0)
+    return () => clearTimeout(timer)
+  }, [loadData])
   async function createFromTermination(term: Termination) {
+    if (!tenant) return
     const emp = hrEmployees.find(e => e.id === term.hr_employee_id)
     if (!emp) { toast.error('لم يتم العثور على بيانات الموظف'); return }
     const lastDay = new Date(term.last_working_day)
@@ -167,7 +181,7 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
     const daily = dailySalary(emp)
     const monthSalaryAmt = Math.round(daily * workedDays)
     const { data: leaveData } = await supabase.from('hr_leaves').select('days, leave_type').eq('employee_id', term.hr_employee_id).eq('tenant_id', tenant.id).in('status', ['موافق', 'معتمد'])
-    const takenDays = (leaveData || []).filter((l: any) => l.leave_type === 'سنوية').reduce((s: number, l: any) => s + Number(l.days || 0), 0)
+    const takenDays = (leaveData || []).filter(leave => leave.leave_type === 'سنوية').reduce((sum, leave) => sum + Number(leave.days || 0), 0)
     const leaveBalance = calcAnnualLeaveBalance(emp.hire_date || '', takenDays, term.last_working_day).balance
     const leaveCompensation = Math.round(daily * leaveBalance)
     const totalEnt = term.gratuity_amount + monthSalaryAmt + leaveCompensation
@@ -271,27 +285,33 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HRE
   )
 }
 
-function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployees: HREmployee[] }) {
+function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: Pick<Tenant, 'id'> | null; hrEmployees: HREmployee[] }) {
   const [records, setRecords] = useState<LeaveCompensation[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [posting, setPosting] = useState<number | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ employee_id: '', compensation_date: new Date().toISOString().split('T')[0], leave_days: '', reason: 'صرف رصيد نقدي', notes: '', status: 'مسودة' })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const selectedEmp = hrEmployees.find(e => e.id === Number(form.employee_id))
   const daily = selectedEmp ? dailySalary(selectedEmp) : 0
   const totalAmt = Math.round(daily * Number(form.leave_days || 0))
-  const empNameMap = buildEmpNameMap(hrEmployees)
-  useEffect(() => { loadData() }, [tenant?.id])
-  async function loadData() {
-    if (!tenant) return
+  const empNameMap = useMemo(() => buildEmpNameMap(hrEmployees), [hrEmployees])
+  const tenantId = tenant?.id
+  const loadData = useCallback(async () => {
+    if (!tenantId) return
     setLoading(true)
-    const { data } = await supabase.from('hr_leave_compensations').select('*').eq('tenant_id', tenant.id).order('compensation_date', { ascending: false })
-    setRecords((data || []).map((r: any) => ({ ...r, emp_name: empNameMap[r.employee_id] || '#' + r.employee_id })))
+    const { data } = await supabase.from('hr_leave_compensations').select('*').eq('tenant_id', tenantId).order('compensation_date', { ascending: false })
+    setRecords(((data || []) as LeaveCompensation[]).map(r => ({ ...r, emp_name: empNameMap[r.employee_id] || '#' + r.employee_id })))
     setLoading(false)
-  }
+  }, [tenantId, empNameMap])
+  useEffect(() => {
+    const timer = setTimeout(loadData, 0)
+    return () => clearTimeout(timer)
+  }, [loadData])
   async function handleSave() {
+    if (!tenant) return
     if (!form.employee_id) { toast.error('اختر الموظف'); return }
     if (!form.leave_days || Number(form.leave_days) <= 0) { toast.error('أدخل عدد الأيام'); return }
     // Labor Law art. 109 prohibits replacing annual leave with cash during service.
@@ -414,9 +434,8 @@ function LeaveCompensationTab({ tenant, hrEmployees }: { tenant: any; hrEmployee
   )
 }
 
-function ArchiveTab({ payrolls, isAdmin, onEdit, onEditPayroll, exportCSV }: { payrolls: Payroll[]; isAdmin: boolean; onEdit: (p: Payroll) => void; onEditPayroll: (month: number, year: number) => void; exportCSV: (data: Payroll[], month: number, year: number) => void }) {
+function ArchiveTab({ payrolls, isAdmin, onEditPayroll, exportCSV }: { payrolls: Payroll[]; isAdmin: boolean; onEditPayroll: (month: number, year: number) => void; exportCSV: (data: Payroll[], month: number, year: number) => void }) {
   const currentYear = new Date().getFullYear()
-  const currentMonth = new Date().getMonth() + 1
   const [archiveYear, setArchiveYear] = useState(currentYear)
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const years = Array.from({ length: 5 }, (_, i) => currentYear - i)
@@ -507,19 +526,7 @@ function ArchiveTab({ payrolls, isAdmin, onEdit, onEditPayroll, exportCSV }: { p
 export default function PayrollPage() {
   const { tenant, activeBranch, currentUser } = useStore()
   // تحديد التاب الافتراضي: إذا مضى 7 أيام على نهاية الشهر → مسيرات سابقة
-  const defaultTab = (() => {
-    const now = new Date()
-    const day = now.getDate()
-    const month = now.getMonth() + 1
-    const year = now.getFullYear()
-    // احسب نهاية الشهر الحالي
-    const lastDayOfMonth = new Date(year, month, 0).getDate()
-    // إذا كنا في شهر جديد وتجاوزنا 7 أيام من بدايته
-    // يعني الشهر السابق انتهى منذ أكثر من 7 أيام
-    if (day > 7) return 'archive'
-    return 'payroll'
-  })()
-  const [activeTab, setActiveTab] = useState<'payroll' | 'archive' | 'settlements' | 'leave_comp'>(defaultTab as any)
+  const [activeTab, setActiveTab] = useState<PayrollTab>(() => new Date().getDate() > 7 ? 'archive' : 'payroll')
   const [payrolls, setPayrolls] = useState<Payroll[]>([])
   const [hrEmployees, setHREmployees] = useState<HREmployee[]>([])
   const [loading, setLoading] = useState(false)
@@ -538,6 +545,7 @@ export default function PayrollPage() {
   const [filterYear, setFilterYear]   = useState(_defYear)
   const [mode, setMode] = useState<'view' | 'create'>('view')
   const [rows, setRows] = useState<PayrollRow[]>([])
+  const [draftScope, setDraftScope] = useState<{ branchId: number; month: number; year: number } | null>(null)
   const [expandedRow, setExpandedRow] = useState<number | null>(null)
   const [expandedPayrollKey, setExpandedPayrollKey] = useState<string | null>(null)
   const [pendingDeducts, setPendingDeducts] = useState<PendingDeduct[]>([])
@@ -547,32 +555,32 @@ export default function PayrollPage() {
   // إنشاء/تعديل المسير: أي موظف موارد بشرية مخوَّل (نطبّق نفس صلاحية الاعتماد حالياً لعدم وجود دور "موظف HR" منفصل بالنظام)
   const canManagePayroll = isHRHead
 
-  useEffect(() => {
-    if (!tenant?.id) return
-    const timer = setTimeout(() => load(), 100)
-    return () => clearTimeout(timer)
-  }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async () => {
+    if (!tenantId) return
     setLoading(true)
     const [p, e, d] = await Promise.all([
-      supabase.from('hr_payroll').select('*').eq('tenant_id', tenant.id).order('year', { ascending: false }).order('month', { ascending: false }),
-      supabase.from('hr_employees').select('id, employee_id, name, basic_salary, housing_allow, transport_allow, other_allow, gosi_enrolled, gosi_pct, nationality, hire_date, department, job_title, is_active').eq('tenant_id', tenant.id).order('name'),
+      supabase.from('hr_payroll').select('*').eq('tenant_id', tenantId).order('year', { ascending: false }).order('month', { ascending: false }),
+      supabase.from('hr_employees').select('id, employee_id, name, basic_salary, housing_allow, transport_allow, other_allow, gosi_enrolled, gosi_pct, nationality, hire_date, department, job_title, is_active').eq('tenant_id', tenantId).order('name'),
       supabase.from('hr_disciplinary')
         .select('id, employee_id, violation_name, salary_deduct_days, incident_date, penalty_degree')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('status', 'نافذ')
         .eq('deduct_applied', false)
         .gt('salary_deduct_days', 0),
     ])
     const empNameMap = buildEmpNameMap((e.data || []) as HREmployee[])
-    setPayrolls((p.data || []).map((pay: any) => ({ ...pay, emp_name: empNameMap[pay.employee_id] || `موظف #${pay.employee_id}` })))
+    setPayrolls(((p.data || []) as Payroll[]).map(pay => ({ ...pay, emp_name: empNameMap[pay.employee_id] || `موظف #${pay.employee_id}` })))
     setHREmployees((e.data || []) as HREmployee[])
     setPendingDeducts((d.data || []) as PendingDeduct[])
     setApprovedDeducts(new Set())
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    const timer = setTimeout(load, 100)
+    return () => clearTimeout(timer)
+  }, [load])
 
   const activeHREmployees = hrEmployees.filter(e => e.is_active !== false)
 
@@ -617,7 +625,9 @@ export default function PayrollPage() {
   async function enterCreateModeAsync() {
     const check = canCreatePayroll(filterMonth, filterYear)
     if (!check.allowed) { toast.error(check.reason || 'غير مسموح بإنشاء مسير لهذا الشهر'); return }
-    const existing = payrolls.filter(p => p.month === filterMonth && p.year === filterYear)
+    const branchId = activeBranch?.id
+    if (!branchId) { toast.error('اختر فرع المسير'); return }
+    const existing = payrolls.filter(p => p.branch_id === branchId && p.month === filterMonth && p.year === filterYear)
     if (existing.length > 0) {
       if (existing.some(p => ['معتمد', 'مدفوع', 'مرحّل للمالية'].includes(p.status))) {
         toast.error('لا يمكن تعديل مسير معتمد أو مدفوع؛ يلزم إجراء تصحيح موثّق')
@@ -673,10 +683,11 @@ export default function PayrollPage() {
 
     const withAttendance = Object.keys(attendanceMap).length
     if (withAttendance > 0) toast.success(`📋 تم ربط الحضور تلقائياً — ${withAttendance} موظف لديهم سجلات`)
+    setDraftScope({ branchId, month: filterMonth, year: filterYear })
     setRows(built); setExpandedRow(null); setMode('create')
   }
 
-  function updateRow(idx: number, k: keyof PayrollRow, v: any) {
+  function updateRow<K extends keyof PayrollRow>(idx: number, k: K, v: PayrollRow[K]) {
     setRows(prev => { const next = [...prev]; next[idx] = calcRow({ ...next[idx], [k]: v }); return next })
   }
   function toggleAll(val: boolean) { setRows(prev => prev.map(r => ({ ...r, included: val }))) }
@@ -688,12 +699,18 @@ export default function PayrollPage() {
 
   async function handleSaveBulk() {
     if (!tenant || includedRows.length === 0) { toast.error('اختر موظفاً واحداً على الأقل'); return }
+    const branchId = activeBranch?.id
+    if (!draftScope || draftScope.branchId !== branchId || draftScope.month !== filterMonth || draftScope.year !== filterYear) {
+      toast.error('تغيّر الفرع أو الفترة. افتح المسير من جديد قبل الحفظ.')
+      return
+    }
     setSaving(true)
     try {
       const workingDays = getWorkingDaysInMonth(filterMonth, filterYear)
+      const savedPayrollIds: number[] = []
       for (const row of includedRows) {
         const payload = {
-          tenant_id: tenant.id, branch_id: activeBranch?.id || 0,
+          tenant_id: tenant.id, branch_id: branchId,
           employee_id: row.employee_id, month: filterMonth, year: filterYear,
           basic_salary: row.basic_salary, housing_allow: row.housing_allow,
           transport_allow: row.transport_allow, other_allow: row.other_allow,
@@ -705,10 +722,13 @@ export default function PayrollPage() {
           gross_salary: row.gross, net_salary: row.net,
           notes: row.notes || null, status: 'مسودة', working_days: workingDays,
         }
-        const { error } = row.existingId
-          ? await supabase.from('hr_payroll').update(payload).eq('id', row.existingId).eq('tenant_id', tenant.id)
-          : await supabase.from('hr_payroll').insert(payload)
-        if (error) throw new Error(`فشل حفظ مسير ${row.name}: ${error.message}`)
+        const write = row.existingId
+          ? supabase.from('hr_payroll').update(payload).eq('id', row.existingId)
+            .eq('tenant_id', tenant.id).eq('branch_id', branchId).eq('status', 'مسودة')
+          : supabase.from('hr_payroll').insert(payload)
+        const { data, error } = await write.select('id').single()
+        if (error || !data) throw new Error(`فشل حفظ مسير ${row.name}: ${error?.message || 'السطر غير متاح للتعديل'}`)
+        savedPayrollIds.push(data.id)
       }
 
       const hrHeadRes = await supabase.from('employees').select('id')
@@ -717,7 +737,7 @@ export default function PayrollPage() {
       if (hrHeadRes.error) throw hrHeadRes.error
       const runNumber = `PR-${tenant.id.slice(0, 4)}-${filterYear}-${String(filterMonth).padStart(2, '0')}`
       const runPayload = {
-        tenant_id: tenant.id, branch_id: activeBranch?.id || 0, run_number: runNumber,
+        tenant_id: tenant.id, branch_id: branchId, run_number: runNumber,
         month: filterMonth, year: filterYear, status: 'مسودة',
         employee_count: includedRows.length,
         total_basic: includedRows.reduce((sum, row) => sum + row.basic_salary, 0),
@@ -735,7 +755,7 @@ export default function PayrollPage() {
       if (runError || !runRow?.id) throw new Error('تعذر إنشاء رأس المسير: ' + (runError?.message || 'لا توجد نتيجة'))
       const { error: linkError } = await supabase.from('hr_payroll')
         .update({ run_id: runRow.id }).eq('tenant_id', tenant.id)
-        .eq('month', filterMonth).eq('year', filterYear)
+        .eq('branch_id', branchId).in('id', savedPayrollIds)
       if (linkError) throw new Error('تعذر ربط المسير: ' + linkError.message)
 
       if (approvedDeducts.size > 0) {
@@ -758,7 +778,7 @@ export default function PayrollPage() {
     }
   }
 
-  async function handleEditSave(data: any) {
+  async function handleEditSave(data: PayrollEdit) {
     if (!tenant) return
     const { error } = await supabase.from('hr_payroll')
       .update({ ...data, tenant_id: tenant.id }).eq('id', data.id).eq('tenant_id', tenant.id)
@@ -768,18 +788,23 @@ export default function PayrollPage() {
 
   // اعتماد المسير — رئيس الموارد البشرية فقط (أو المدير العام كتجاوز إشرافي)
   async function handleApprove(month: number, year: number) {
-    if (!isHRHead) { toast.error('⛔ اعتماد مسير الرواتب صلاحية حصرية لرئيس الموارد البشرية'); return }
-    if (!confirm(`اعتماد مسير ${ARABIC_MONTHS[month-1]} ${year}؟\nبعد الاعتماد لا يمكن تعديله.`)) return
-    const recs = payrolls.filter(p => p.month === month && p.year === year)
-    for (const payroll of recs) {
-      const { error } = await supabase.from('hr_payroll')
-        .update({ status: 'معتمد' }).eq('id', payroll.id).eq('tenant_id', tenant!.id)
-      if (error) { toast.error('فشل اعتماد أحد الموظفين؛ تحقق من حالة المسير قبل المحاولة مجددًا: ' + error.message); return }
-    }
+    if (!isHRHead || !tenant) { toast.error('اعتماد المسير يتطلب صلاحية رئيس الموارد البشرية'); return }
+    const branchId = activeBranch?.id
+    if (!branchId) { toast.error('اختر فرع المسير'); return }
+    if (!confirm(`اعتماد مسير ${ARABIC_MONTHS[month - 1]} ${year} للفرع ${activeBranch.name}؟`)) return
+    const { data: run, error: lookupError } = await supabase.from('hr_payroll_runs').select('id')
+      .eq('tenant_id', tenant.id).eq('branch_id', branchId).eq('month', month).eq('year', year)
+      .eq('status', 'مسودة').single()
+    if (lookupError || !run) { toast.error('لا يوجد مسير مسودة قابل للاعتماد في الفرع لهذه الفترة'); return }
+
+    const { error: payrollError } = await supabase.from('hr_payroll')
+      .update({ status: 'معتمد' }).eq('tenant_id', tenant.id).eq('branch_id', branchId)
+      .eq('run_id', run.id).eq('status', 'مسودة')
+    if (payrollError) { toast.error('تعذر اعتماد أسطر المسير: ' + payrollError.message); return }
     const { error: runError } = await supabase.from('hr_payroll_runs').update({
       status: 'معتمد', approved_by: currentUser?.id || null, approved_at: new Date().toISOString(),
-    }).eq('tenant_id', tenant!.id).eq('month', month).eq('year', year)
-    if (runError) { toast.error('تعذر اعتماد رأس المسير رغم اعتماد الأسطر؛ راجع الحالة: ' + runError.message); return }
+    }).eq('tenant_id', tenant.id).eq('id', run.id).eq('status', 'مسودة').select('id').single()
+    if (runError) { toast.error('تعذر اعتماد رأس المسير؛ راجع الحالة: ' + runError.message); return }
     await load()
     toast.success(`✅ تم اعتماد مسير ${ARABIC_MONTHS[month-1]} بواسطة ${currentUser?.name || 'رئيس الموارد البشرية'}`)
   }
@@ -794,12 +819,9 @@ export default function PayrollPage() {
   }
 
   // المسير الظاهر في التاب الرئيسي = ما يعرضه المستخدم حسب الفلتر
-  const filteredPayrolls = payrolls.filter(p => p.month === filterMonth && p.year === filterYear)
+  const filteredPayrolls = payrolls.filter(p => p.month === filterMonth && p.year === filterYear
+    && (!activeBranch || p.branch_id === activeBranch.id))
 
-  // الأرشفة بالحالة: المسير مدفوع = في الأرشيف
-  function isArchived(p: { month: number; year: number; status?: string }): boolean {
-    return p.status === 'مدفوع'
-  }
   // هل كل سجلات الشهر مدفوعة؟
   function isMonthPaid(month: number, year: number): boolean {
     const recs = payrolls.filter(p => p.month === month && p.year === year)
@@ -810,7 +832,7 @@ export default function PayrollPage() {
   const vNet = filteredPayrolls.reduce((s, p) => s + p.net_salary, 0)
   const cellInput = (color?: string): React.CSSProperties => ({ width: '76px', padding: '4px 6px', border: '1px solid ' + (color || 'var(--border)'), borderRadius: '6px', fontSize: '0.78rem', textAlign: 'left' as const, background: color === '#fca5a5' ? '#fff5f5' : 'var(--bg2)', direction: 'ltr' })
 
-  const TABS = [
+  const TABS: { id: PayrollTab; label: string; color: string }[] = [
     { id: 'payroll', label: '📋 مسير الرواتب', color: '#1a56db' },
     { id: 'archive', label: '📂 المسيرات السابقة', color: '#6b7280' },
     { id: 'settlements', label: '💼 تسوية نهاية الخدمة', color: '#c81e1e' },
@@ -827,7 +849,7 @@ export default function PayrollPage() {
       </div>
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '6px', borderRadius: '14px', width: 'fit-content', flexWrap: 'wrap' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{ padding: '8px 18px', borderRadius: '10px', fontSize: '0.875rem', fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s', background: activeTab === t.id ? t.color : 'transparent', color: activeTab === t.id ? 'white' : 'var(--text3)', boxShadow: activeTab === t.id ? '0 2px 8px ' + t.color + '44' : 'none' }}>
             {t.label}
           </button>
@@ -1125,7 +1147,7 @@ export default function PayrollPage() {
           })()}
         </>
       )}
-      {activeTab === 'archive' && <ArchiveTab payrolls={payrolls.filter(p => p.status === 'مدفوع')} isAdmin={canManagePayroll} onEdit={p => setEditPayroll(p)} onEditPayroll={handleEditPayroll} exportCSV={exportCSV} />}
+      {activeTab === 'archive' && <ArchiveTab payrolls={payrolls.filter(p => p.status === 'مدفوع')} isAdmin={canManagePayroll} onEditPayroll={handleEditPayroll} exportCSV={exportCSV} />}
       {activeTab === 'settlements' && <SettlementsTab tenant={tenant} hrEmployees={hrEmployees} />}
       {activeTab === 'leave_comp' && <LeaveCompensationTab tenant={tenant} hrEmployees={hrEmployees} />}
       {editPayroll && <EditPayrollModal payroll={editPayroll} onClose={() => setEditPayroll(null)} onSave={handleEditSave} />}

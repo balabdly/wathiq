@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
+import Image from 'next/image'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Save, Printer, Eye, Check } from 'lucide-react'
@@ -100,12 +101,12 @@ function TemplatePreview({ template, color, logo, companyName }: {
             <div style={{ fontWeight: 700, fontSize: '8px' }}>{companyName}</div>
             <div style={{ opacity: 0.8, fontSize: '6px' }}>فاتورة ضريبية</div>
           </div>
-          {logo && <img src={logo} style={{ height: '24px', objectFit: 'contain', filter: 'brightness(0) invert(1)' }} alt="" />}
+          {logo && <Image unoptimized src={logo} width={24} height={24} style={{ width: 'auto', height: '24px', objectFit: 'contain', filter: 'brightness(0) invert(1)' }} alt="" />}
         </div>
       ) : isBranded ? (
         <div style={{ background: `linear-gradient(135deg, ${color}, ${color}dd)`, padding: '12px', display: 'flex', alignItems: 'center', gap: '8px', minHeight: '40px' }}>
           {logo
-            ? <img src={logo} style={{ height: '28px', objectFit: 'contain', filter: 'brightness(0) invert(1)' }} alt="" />
+            ? <Image unoptimized src={logo} width={28} height={28} style={{ width: 'auto', height: '28px', objectFit: 'contain', filter: 'brightness(0) invert(1)' }} alt="" />
             : <div style={{ width: '28px', height: '28px', background: 'rgba(255,255,255,0.3)', borderRadius: '4px' }} />}
           <div style={{ color: 'white' }}>
             <div style={{ fontWeight: 700, fontSize: '9px' }}>{companyName}</div>
@@ -118,7 +119,7 @@ function TemplatePreview({ template, color, logo, companyName }: {
             <div style={{ fontWeight: 700, fontSize: '8px', color: '#1a1a1a' }}>{companyName}</div>
             {!isMinimal && <div style={{ color: '#6b7280', fontSize: '6px' }}>فاتورة ضريبية</div>}
           </div>
-          {logo && !isMinimal && <img src={logo} style={{ height: '22px', objectFit: 'contain' }} alt="" />}
+          {logo && !isMinimal && <Image unoptimized src={logo} width={22} height={22} style={{ width: 'auto', height: '22px', objectFit: 'contain' }} alt="" />}
         </div>
       )}
 
@@ -184,43 +185,42 @@ function TemplatePreview({ template, color, logo, companyName }: {
 }
 
 export default function PrintSettingsPage() {
-  const { tenant } = useStore()
+  const tenant = useStore(state => state.tenant)
+  return <TenantPrintSettings key={tenant?.id} tenantId={tenant?.id} companyName={tenant?.name || 'اسم الشركة'} />
+}
+
+function TenantPrintSettings({ tenantId, companyName }: { tenantId?: string; companyName: string }) {
   const [settings, setSettings] = useState<PrintSettings>(DEFAULT)
   const [loading, setLoading]   = useState(true)
   const [saving,  setSaving]    = useState(false)
   const [activeDoc, setActiveDoc] = useState('invoice')
   const [logoUrl, setLogoUrl]   = useState<string | null>(null)
 
-  useEffect(() => { loadData() }, [tenant?.id])
-
-  async function loadData() {
-    if (!tenant) return
-    setLoading(true)
-    const { data } = await supabase.from('tenants').select('print_settings, logo_url').eq('id', tenant.id).single()
-    if (data) {
-      setLogoUrl(data.logo_url || null)
-      if (data.print_settings) {
-        setSettings({ ...DEFAULT, ...data.print_settings })
-      }
-    }
-    setLoading(false)
-  }
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    void supabase.from('tenants').select('print_settings, logo_url').eq('id', tenantId).single().then(({ data }) => {
+      if (!current) return
+      setLogoUrl(data?.logo_url || null)
+      if (data?.print_settings) setSettings({ ...DEFAULT, ...data.print_settings })
+      setLoading(false)
+    })
+    return () => { current = false }
+  }, [tenantId])
 
   const set = <K extends keyof PrintSettings>(k: K, v: PrintSettings[K]) =>
     setSettings(s => ({ ...s, [k]: v }))
 
   async function handleSave() {
-    if (!tenant) return
+    if (!tenantId) return
     setSaving(true)
     const { error } = await supabase.from('tenants')
       .update({ print_settings: settings })
-      .eq('id', tenant.id)
+      .eq('id', tenantId)
     if (error) { toast.error('خطأ: ' + error.message) }
     else { toast.success('✅ تم حفظ إعدادات الطباعة') }
     setSaving(false)
   }
-
-  const companyName = (tenant as any)?.name || 'اسم الشركة'
 
   if (loading) return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '80px' }}>
@@ -333,27 +333,27 @@ export default function PrintSettingsPage() {
           <div className="card" style={{ padding: '20px' }}>
             <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '14px', color: '#1a1a2e' }}>📋 عناصر المستند</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              {[
+              {([
                 { key: 'show_logo',      label: 'شعار الشركة',        icon: '🖼️' },
                 { key: 'show_qr',        label: 'رمز QR (ZATCA)',      icon: '📱' },
                 { key: 'show_bank',      label: 'البيانات البنكية',    icon: '🏦' },
                 { key: 'show_notes',     label: 'الملاحظات',           icon: '📝' },
                 { key: 'show_signature', label: 'خانة التوقيع',        icon: '✍️' },
                 { key: 'show_stamp',     label: 'خانة الختم',          icon: '🔏' },
-              ].map(item => (
+              ] as const).map(item => (
                 <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', background: '#f8f9fa', borderRadius: '8px', cursor: 'pointer', border: '1px solid #e9ecef' }}>
                   <div style={{ position: 'relative', width: '36px', height: '20px', flexShrink: 0 }}>
-                    <input type="checkbox" checked={(settings as any)[item.key]} onChange={e => set(item.key as any, e.target.checked)}
+                    <input type="checkbox" checked={settings[item.key]} onChange={e => set(item.key, e.target.checked)}
                       style={{ opacity: 0, width: 0, height: 0, position: 'absolute' }} />
-                    <div onClick={() => set(item.key as any, !(settings as any)[item.key])} style={{
+                    <div aria-hidden="true" style={{
                       width: '36px', height: '20px', borderRadius: '10px', cursor: 'pointer', transition: 'all 0.2s',
-                      background: (settings as any)[item.key] ? settings.primary_color : '#d1d5db',
+                      background: settings[item.key] ? settings.primary_color : '#d1d5db',
                       position: 'relative',
                     }}>
                       <div style={{
                         position: 'absolute', top: '2px', width: '16px', height: '16px', borderRadius: '50%', background: 'white',
                         transition: 'all 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-                        left: (settings as any)[item.key] ? '18px' : '2px',
+                        left: settings[item.key] ? '18px' : '2px',
                       }} />
                     </div>
                   </div>
@@ -383,7 +383,7 @@ export default function PrintSettingsPage() {
           {/* 5. قالب مخصص لكل نوع مستند */}
           <div className="card" style={{ padding: '20px' }}>
             <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '6px', color: '#1a1a2e' }}>📄 قالب مخصص لكل مستند</div>
-            <p style={{ fontSize: '0.78rem', color: '#9ca3af', marginBottom: '14px' }}>اترك "افتراضي" لاستخدام القالب المختار أعلاه</p>
+            <p style={{ fontSize: '0.78rem', color: '#9ca3af', marginBottom: '14px' }}>اترك &quot;افتراضي&quot; لاستخدام القالب المختار أعلاه</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {DOC_TYPES.map(doc => (
                 <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', background: '#f8f9fa', borderRadius: '8px' }}>

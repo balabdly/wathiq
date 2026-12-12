@@ -1,4 +1,5 @@
 'use client'
+import { getErrorMessage } from '@/lib/utils'
 import { useState } from 'react'
 import { Save, Upload, Paperclip, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -25,8 +26,8 @@ export default function QualityTabPage() {
       await updateProjectPlanning(tenantId, projectId, payload)
       await reload()
       toast.success('تم الحفظ ✅')
-    } catch (e: any) {
-      toast.error(e.message)
+    } catch (e) {
+      toast.error(getErrorMessage(e))
     }
     setSaving(false)
   }

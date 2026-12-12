@@ -1,6 +1,7 @@
 // src/app/(dashboard)/finance/purchases/invoices/page.tsx
 'use client'
-import { useEffect, useState, useRef, Suspense } from 'react'
+import { escapeHtml } from '@/lib/escape-html'
+import { useCallback, useEffect, useState, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Printer, Trash2, Pencil, Search, FileText, Eye } from 'lucide-react'
@@ -22,7 +23,7 @@ import { INV_STATUS_COLOR } from '@/lib/purchases-types'
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 
 function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: POItem[]) => void }) {
-  function update(idx: number, k: keyof POItem, v: any) {
+  function update<K extends keyof POItem>(idx: number, k: K, v: POItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)
@@ -55,7 +56,7 @@ function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: PO
                     style={{ width: '100%', padding: '5px 8px', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.8rem' }} placeholder="وصف المادة أو الخدمة" />
                 </td>
                 <td style={{ padding: '6px 8px' }}>
-                  <input type="number" value={item.quantity} onChange={e => update(idx, 'quantity', e.target.value)} onMouseDown={e => e.stopPropagation()}
+                  <input type="number" value={item.quantity} onChange={e => update(idx, 'quantity', Number(e.target.value))} onMouseDown={e => e.stopPropagation()}
                     style={{ width: '70px', padding: '5px 8px', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.8rem', direction: 'ltr' }} min="0" />
                 </td>
                 <td style={{ padding: '6px 8px' }}>
@@ -65,7 +66,7 @@ function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: PO
                   </select>
                 </td>
                 <td style={{ padding: '6px 8px' }}>
-                  <input type="number" value={item.unit_price} onChange={e => update(idx, 'unit_price', e.target.value)} onMouseDown={e => e.stopPropagation()}
+                  <input type="number" value={item.unit_price} onChange={e => update(idx, 'unit_price', Number(e.target.value))} onMouseDown={e => e.stopPropagation()}
                     style={{ width: '100px', padding: '5px 8px', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.8rem', direction: 'ltr' }} min="0" />
                 </td>
                 <td style={{ padding: '6px 8px', fontWeight: 700, color: 'var(--primary)', whiteSpace: 'nowrap' }}>{Number(item.total).toLocaleString()} ر.س</td>
@@ -98,8 +99,8 @@ function TotalsBox({ subtotal, vatRate, vatAmount, total }: { subtotal: number; 
   )
 }
 
-function DeliveryField({ value, warehouseId, assetType, projects, warehouses, onChange, onAssetTypeChange }: {
-  value: string; warehouseId?: string; assetType?: string; projects: Project[]; warehouses: Warehouse[]
+function DeliveryField({ value, warehouseId, assetType, warehouses, onChange, onAssetTypeChange }: {
+  value: string; warehouseId?: string; assetType?: string; warehouses: Warehouse[]
   onChange: (delivery: string, warehouseId?: string) => void
   onAssetTypeChange?: (t: string) => void
 }) {
@@ -149,35 +150,42 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
   const [items, setItems] = useState<POItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const [attachments, setAttachments] = useState<FinanceAttachment[]>([])
   const today = new Date().toISOString().split('T')[0]
+  const initialSource = invoice ?? convertFromPO
   const [form, setForm] = useState({
     invoice_number: invoice?.invoice_number || '', invoice_date: invoice?.invoice_date || today,
-    due_date: invoice?.due_date || '', vendor_id: invoice?.vendor_id ? String(invoice.vendor_id) : '',
-    po_id: invoice?.po_id ? String(invoice.po_id) : '', project_id: invoice?.project_id ? String(invoice.project_id) : '',
-    delivery_to: invoice?.delivery_to || 'مستودع', warehouse_id: invoice?.warehouse_id ? String(invoice.warehouse_id) : '',
-    asset_type: '', vat_rate: invoice?.vat_rate ?? 15, status: invoice?.status || 'مسودة', notes: invoice?.notes || '',
+    due_date: invoice?.due_date || '', vendor_id: initialSource?.vendor_id ? String(initialSource.vendor_id) : '',
+    po_id: invoice?.po_id ? String(invoice.po_id) : String(convertFromPO?.id ?? ''),
+    project_id: initialSource?.project_id ? String(initialSource.project_id) : '',
+    delivery_to: initialSource?.delivery_to || 'مستودع', warehouse_id: initialSource?.warehouse_id ? String(initialSource.warehouse_id) : '',
+    asset_type: invoice?.asset_type || '', vat_rate: initialSource?.vat_rate ?? 15, status: invoice?.status || 'مسودة', notes: invoice?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
+
+  const invoiceId = invoice?.id
+  const poId = convertFromPO?.id
   useEffect(() => {
-    if (invoice) {
-      loadItems()
-      loadAttachments(tenantId, 'فاتورة مورد', invoice.id).then(setAttachments)
+    let active = true
+    if (invoiceId) {
+      supabase.from('finance_vendor_invoice_items').select('*').eq('invoice_id', invoiceId).order('id')
+        .then(({ data }) => { if (active && data?.length) setItems(data) })
+      loadAttachments(tenantId, 'فاتورة مورد', invoiceId)
+        .then(data => { if (active) setAttachments(data) })
     } else {
-      generateNumber()
-      if (convertFromPO) {
-        setForm(f => ({ ...f, vendor_id: convertFromPO.vendor_id ? String(convertFromPO.vendor_id) : '', po_id: String(convertFromPO.id), project_id: convertFromPO.project_id ? String(convertFromPO.project_id) : '', delivery_to: convertFromPO.delivery_to || 'مستودع', warehouse_id: convertFromPO.warehouse_id ? String(convertFromPO.warehouse_id) : '', vat_rate: convertFromPO.vat_rate ?? 15 }))
-        supabase.from('finance_purchase_order_items').select('*').eq('po_id', convertFromPO.id).order('id')
-          .then(({ data }) => { if (data && data.length > 0) setItems(data.map(i => ({ description: i.description, quantity: i.quantity, unit: i.unit, unit_price: i.unit_price, total: i.total }))) })
+      supabase.from('finance_vendor_invoices').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId)
+        .then(({ count }) => {
+          if (active) setForm(previous => ({
+            ...previous,
+            invoice_number: previous.invoice_number || `VINV-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`,
+          }))
+        })
+      if (poId) {
+        supabase.from('finance_purchase_order_items').select('description,quantity,unit,unit_price,total').eq('po_id', poId).order('id')
+          .then(({ data }) => { if (active && data?.length) setItems(data) })
       }
     }
-  }, [])
-  async function loadItems() {
-    const { data } = await supabase.from('finance_vendor_invoice_items').select('*').eq('invoice_id', invoice!.id).order('id')
-    if (data && data.length > 0) setItems(data)
-  }
-  async function generateNumber() {
-    const { count } = await supabase.from('finance_vendor_invoices').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    set('invoice_number', `VINV-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
-  }
+    return () => { active = false }
+  }, [invoiceId, poId, tenantId])
   async function handlePOSelect(poId: string) {
     set('po_id', poId)
     if (!poId) return
@@ -209,18 +217,21 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
       vendor_id: Number(form.vendor_id), vendor_name: selectedVendor!.name, vendor_vat: selectedVendor!.vat_number || null,
       po_id: form.po_id ? Number(form.po_id) : null, project_id: form.project_id ? Number(form.project_id) : null,
       delivery_to: form.delivery_to, warehouse_id: form.warehouse_id ? Number(form.warehouse_id) : null,
+      asset_type: form.delivery_to === 'أصل ثابت' ? form.asset_type || null : null,
       subtotal, vat_amount: vatAmount, total_amount: total, vat_rate: Number(form.vat_rate),
       status: invStatusRef.current || form.status, notes: form.notes || null,
       fleet_work_order_id: null as number | null,
     }
+    const approveDraft = !wasApproved && payload.status === 'معتمدة'
     if (form.po_id) {
       const { data: poRow } = await supabase.from('finance_purchase_orders').select('fleet_work_order_id').eq('id', Number(form.po_id)).maybeSingle()
       payload.fleet_work_order_id = poRow?.fleet_work_order_id ?? null
     }
+    const savedPayload = approveDraft ? { ...payload, status: 'مسودة' } : payload
     let invId = invoice?.id
     if (invoice) {
       if (wasApproved && payload.status === 'معتمدة') {
-        const oldDebitCode = getPurchaseDebitAccountCode(invoice.delivery_to || '')
+        const oldDebitCode = getPurchaseDebitAccountCode(invoice.delivery_to || '', invoice.asset_type)
         const jrRev = await createJournalEntry({ tenantId, date: payload.invoice_date, description: `قيد تصحيحي — تعديل فاتورة مورد ${invoice.invoice_number}`, referenceType: 'تصحيح فاتورة مورد', referenceId: invoice.id, source: 'آلي',
           lines: [
             { accountCode: oldDebitCode, debit: 0, credit: Number(invoice.subtotal), description: `عكس: فاتورة ${invoice.invoice_number}` },
@@ -230,21 +241,26 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
         })
         if (!jrRev) { toast.error('⚠️ فشل القيد التصحيحي — لم يُحفظ التعديل، راجع شجرة الحسابات', { duration: 8000 }); setSaving(false); return }
       }
-      await supabase.from('finance_vendor_invoices').update(payload).eq('id', invoice.id)
-      await supabase.from('finance_vendor_invoice_items').delete().eq('invoice_id', invoice.id)
+      const updateInvoice = supabase.from('finance_vendor_invoices').update(savedPayload)
+        .eq('tenant_id', tenantId).eq('id', invoice.id).eq('status', invoice.status)
+      const { error: saveError } = await updateInvoice.select('id').single()
+      if (saveError) { toast.error(saveError.message); setSaving(false); return }
+      const { error: deleteError } = await supabase.from('finance_vendor_invoice_items').delete().eq('invoice_id', invoice.id)
+      if (deleteError) { toast.error(deleteError.message); setSaving(false); return }
     } else {
-      const { data, error } = await supabase.from('finance_vendor_invoices').insert(payload).select('id').single()
+      const { data, error } = await supabase.from('finance_vendor_invoices').insert(savedPayload).select('id').single()
       if (error) { toast.error('خطأ: ' + error.message); setSaving(false); return }
       invId = data.id
     }
     const validItems = items.filter(i => i.description.trim())
     if (validItems.length > 0) {
-      await supabase.from('finance_vendor_invoice_items').insert(validItems.map(i => ({ invoice_id: invId, description: i.description, quantity: Number(i.quantity), unit: i.unit, unit_price: Number(i.unit_price), total: Number(i.total) })))
+      const { error: itemsError } = await supabase.from('finance_vendor_invoice_items').insert(validItems.map(i => ({ invoice_id: invId, description: i.description, quantity: Number(i.quantity), unit: i.unit, unit_price: Number(i.unit_price), total: Number(i.total) })))
+      if (itemsError) { toast.error(itemsError.message); setSaving(false); return }
     }
     if (invId) await saveAttachments(tenantId, 'فاتورة مورد', invId, attachments)
     if (payload.status === 'معتمدة' && invId) {
       const debitAccountCode = getPurchaseDebitAccountCode(payload.delivery_to, form.asset_type)
-      const jr = await createJournalEntry({ tenantId, date: payload.invoice_date, description: `${wasApproved ? 'تعديل ' : ''}فاتورة مورد ${payload.invoice_number} — ${payload.vendor_name}`, referenceType: 'فاتورة مورد', referenceId: invId, source: 'آلي',
+      const jr = await createJournalEntry({ tenantId, date: payload.invoice_date, description: `${wasApproved ? 'تعديل ' : ''}فاتورة مورد ${payload.invoice_number} — ${payload.vendor_name}`, referenceType: 'فاتورة مورد', referenceId: invId, source: 'آلي', approveVendorInvoiceId: approveDraft ? invId : undefined,
         lines: [
           { accountCode: debitAccountCode, debit: payload.subtotal, credit: 0, description: `فاتورة ${payload.invoice_number}` },
           ...(payload.vat_amount > 0 ? [{ accountCode: ACC.VAT_INPUT, debit: payload.vat_amount, credit: 0, description: 'ضريبة المدخلات' }] : []),
@@ -252,7 +268,7 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
         ]
       })
       if (!jr) {
-        toast.error('⚠️ الفاتورة حُفظت لكن القيد المحاسبي فشل — راجع شجرة الحسابات', { duration: 8000 })
+        toast.error(approveDraft ? 'حُفظت الفاتورة مسودة وتعذر اعتمادها. تحقق من الحسابات والمستودع والفترة.' : 'تعذر ترحيل القيد التصحيحي. راجع شجرة الحسابات.', { duration: 8000 })
         onSave(); setSaving(false); return
       }
       if (payload.delivery_to === 'أصل ثابت' && invId) {
@@ -271,7 +287,7 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
         })
         if (assetId) toast.success('📦 تم إنشاء سجل الأصل في سجل الأصول الثابتة')
       }
-      if (payload.delivery_to === 'مستودع' && payload.warehouse_id && activeBranch?.id) {
+      if (!approveDraft && payload.delivery_to === 'مستودع' && payload.warehouse_id && activeBranch?.id) {
         const stockResult = await receiveVendorInvoiceToWarehouse({
           tenantId,
           branchId:    activeBranch.id,
@@ -321,7 +337,7 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
               {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </div>
-          <DeliveryField value={form.delivery_to} warehouseId={form.warehouse_id} assetType={form.asset_type} projects={projects} warehouses={warehouses}
+          <DeliveryField value={form.delivery_to} warehouseId={form.warehouse_id} assetType={form.asset_type} warehouses={warehouses}
             onChange={(delivery, wh) => { set('delivery_to', delivery); set('warehouse_id', wh || ''); set('asset_type', '') }}
             onAssetTypeChange={t => set('asset_type', t)} />
           <ItemsTable items={items} onChange={setItems} />
@@ -410,17 +426,17 @@ function VendorPaymentModal({ invoice, tenantId, onClose, onSave }: { invoice: V
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
   useEffect(() => {
     supabase.from('finance_cash_accounts').select('*, fa:finance_accounts(code)').eq('tenant_id', tenantId).eq('is_active', true).order('name')
-      .then(({ data }) => setCashAccounts((data || []).map((a: any) => ({ ...a, account_code: a.fa?.code }))))
+      .then(({ data }) => setCashAccounts((data || []).map(a => ({ ...a, account_code: (a.fa as { code?: string } | null)?.code }))))
     supabase.from('finance_purchase_returns').select('total_amount')
       .eq('tenant_id', tenantId).eq('original_invoice_id', invoice.id).eq('status', 'معتمد')
       .then(({ data }) => {
-        const rt = (data || []).reduce((s: number, r: any) => s + Number(r.total_amount), 0)
+        const rt = (data || []).reduce((sum, row) => sum + Number(row.total_amount), 0)
         setRetTotal(rt)
         const due = Math.max(0, Number(invoice.total_amount) - rt)
         setNetDue(due)
-        set('amount', String(due))
+        setForm(previous => ({ ...previous, amount: String(due) }))
       })
-  }, [])
+  }, [invoice.id, invoice.total_amount, tenantId])
   const bankAccounts = cashAccounts.filter(a => a.account_type === 'بنك' || a.account_type === 'حساب بنكي')
   const cashBoxes    = cashAccounts.filter(a => a.account_type === 'صندوق' || a.account_type === 'نقدية')
   const selectedAccount = cashAccounts.find(a => a.id === Number(form.cash_account_id))
@@ -516,45 +532,57 @@ function VendorInvoicesPage() {
   const [showPayModal, setShowPayModal] = useState(false)
   const [payInvoice, setPayInvoice]     = useState<VendorInvoice | null>(null)
 
-  useEffect(() => { if (tenantId) { loadVendorInvoices(1); loadLightPOs() } }, [tenantId])
-
-  // ══ فتح مودال الفاتورة تلقائياً عند القدوم من "تحويل لفاتورة" بأمر الشراء ══
   useEffect(() => {
     const convertPoId = searchParams.get('convertPoId')
-    if (convertPoId && purchaseOrders.length > 0) {
-      const po = purchaseOrders.find(p => p.id === Number(convertPoId))
-      if (po) {
-        if (po.fleet_work_order_id) {
-          getFleetWorkOrderForPo(po.id).then(wo => {
-            if (wo && !wo.service_confirmed_at) {
-              toast.error('يجب تأكيد استلام الخدمة من قسم الأسطول أولاً')
-              return
-            }
-            setConvertPO(po); setEditInv(null); setShowInvModal(true)
-          })
-        } else {
-          setConvertPO(po); setEditInv(null); setShowInvModal(true)
-        }
+    const po = convertPoId ? purchaseOrders.find(order => order.id === Number(convertPoId)) : undefined
+    if (!po) return
+    let active = true
+    const service = po.fleet_work_order_id ? getFleetWorkOrderForPo(po.id) : Promise.resolve(null)
+    service.then(workOrder => {
+      if (!active) return
+      if (workOrder && !workOrder.service_confirmed_at) {
+        toast.error('يجب تأكيد استلام الخدمة من قسم الأسطول أولاً')
+        return
       }
-    }
+      setConvertPO(po); setEditInv(null); setShowInvModal(true)
+    })
+    return () => { active = false }
   }, [searchParams, purchaseOrders])
 
-  async function loadLightPOs() {
+  const loadLightPOs = useCallback((signal?: AbortSignal) => {
     if (!tenantId) return
-    const { data } = await supabase.from('finance_purchase_orders').select('*').eq('tenant_id', tenantId).order('po_date', { ascending: false })
-    setPurchaseOrders(data || [])
-  }
+    let query = supabase.from('finance_purchase_orders').select('*').eq('tenant_id', tenantId).order('po_date', { ascending: false })
+    if (signal) query = query.abortSignal(signal)
+    void query.then(({ data, error }) => {
+      if (!signal?.aborted && !error) setPurchaseOrders(data || [])
+    })
+  }, [tenantId])
 
-  async function loadVendorInvoices(page = 1, q = search) {
-    if (!tenantId) return
+  const { page, setTotal } = invPagination
+  const loadVendorInvoices = useCallback(async (page: number, queryText: string, signal?: AbortSignal) => {
+    if (!tenantId || signal?.aborted) return
     setLoading(true)
     const from = (page - 1) * 50
     let query = supabase.from('finance_vendor_invoices').select('*, vendor:finance_vendors(name,iban), project:projects(name), po:finance_purchase_orders(po_number)', { count: 'exact' }).eq('tenant_id', tenantId).order('invoice_date', { ascending: false }).range(from, from + 49)
-    if (q) query = query.or(`invoice_number.ilike.%${q}%,vendor_name.ilike.%${q}%`)
-    const { data, count } = await query
-    setVendorInvoices(data || []); invPagination.setTotal(count || 0)
+    if (queryText) query = query.or(`invoice_number.ilike.%${queryText}%,vendor_name.ilike.%${queryText}%`)
+    if (signal) query = query.abortSignal(signal)
+    const { data, count, error } = await query
+    if (signal?.aborted) return
+    if (error) toast.error('تعذر تحميل فواتير الموردين')
+    else { setVendorInvoices(data || []); setTotal(count || 0) }
     setLoading(false)
-  }
+  }, [tenantId, setTotal])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    loadLightPOs(controller.signal)
+    return () => controller.abort()
+  }, [loadLightPOs])
+  useEffect(() => {
+    const controller = new AbortController()
+    void Promise.resolve().then(() => loadVendorInvoices(page, search, controller.signal))
+    return () => controller.abort()
+  }, [loadVendorInvoices, page, search])
 
   async function handleViewVInv(inv: VendorInvoice) {
     const { data } = await supabase.from('finance_vendor_invoice_items').select('*').eq('invoice_id', inv.id).order('id')
@@ -565,7 +593,7 @@ function VendorInvoicesPage() {
     const { data } = await supabase.from('finance_vendor_invoice_items').select('*').eq('invoice_id', inv.id).order('id')
     const items = data || []
     const win = window.open('', '_blank', 'width=900,height=700'); if (!win) return
-    win.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>VINV ${inv.invoice_number}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',sans-serif;direction:rtl}.page{max-width:794px;margin:0 auto;padding:30px 40px}.header{display:flex;justify-content:space-between;margin-bottom:24px;padding-bottom:16px;border-bottom:3px solid #c81e1e}.badge{background:#c81e1e;color:white;padding:10px 20px;border-radius:10px;text-align:center}table{width:100%;border-collapse:collapse;margin-bottom:16px}thead tr{background:#c81e1e;color:white}th,td{padding:9px 12px;text-align:right;font-size:13px}tbody tr{border-bottom:1px solid #f1f5f9}.totals{width:260px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:14px;margin-right:auto}@media print{.noprint{display:none}body{print-color-adjust:exact}}</style></head><body><div class="page"><div class="header"><div><div style="font-size:20px;font-weight:800;color:#c81e1e">${inv.vendor_name}</div>${inv.vendor_vat ? `<div style="font-size:12px;color:#64748b">ضريبي: ${inv.vendor_vat}</div>` : ''}</div><div class="badge"><div style="font-size:11px">فاتورة مورد</div><div style="font-size:18px;font-weight:800">${inv.invoice_number}</div><div style="font-size:11px">${inv.invoice_date}</div></div></div><table><thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${items.map(i => `<tr><td>${i.description}</td><td>${i.quantity}</td><td>${i.unit}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}</tbody></table><div style="display:flex;justify-content:flex-end"><div class="totals"><div style="display:flex;justify-content:space-between;padding:5px 0"><span>قبل الضريبة</span><span>${Number(inv.subtotal).toLocaleString()} ر.س</span></div><div style="display:flex;justify-content:space-between;padding:5px 0"><span>ضريبة (${inv.vat_rate}%)</span><span>${Number(inv.vat_amount).toLocaleString()} ر.س</span></div><div style="border-top:2px solid #c81e1e;margin-top:8px;padding-top:8px;display:flex;justify-content:space-between;font-weight:800;color:#c81e1e"><span>الإجمالي</span><span>${Number(inv.total_amount).toLocaleString()} ر.س</span></div></div></div></div><div class="noprint" style="text-align:center;padding:16px"><button onclick="window.print()" style="padding:10px 28px;background:#c81e1e;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px;margin-left:10px">طباعة</button><button onclick="window.close()" style="padding:10px 20px;background:#6b7280;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px">إغلاق</button></div></body></html>`)
+    win.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>VINV ${escapeHtml(inv.invoice_number)}</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',sans-serif;direction:rtl}.page{max-width:794px;margin:0 auto;padding:30px 40px}.header{display:flex;justify-content:space-between;margin-bottom:24px;padding-bottom:16px;border-bottom:3px solid #c81e1e}.badge{background:#c81e1e;color:white;padding:10px 20px;border-radius:10px;text-align:center}table{width:100%;border-collapse:collapse;margin-bottom:16px}thead tr{background:#c81e1e;color:white}th,td{padding:9px 12px;text-align:right;font-size:13px}tbody tr{border-bottom:1px solid #f1f5f9}.totals{width:260px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:14px;margin-right:auto}@media print{.noprint{display:none}body{print-color-adjust:exact}}</style></head><body><div class="page"><div class="header"><div><div style="font-size:20px;font-weight:800;color:#c81e1e">${escapeHtml(inv.vendor_name)}</div>${inv.vendor_vat ? `<div style="font-size:12px;color:#64748b">ضريبي: ${escapeHtml(inv.vendor_vat)}</div>` : ''}</div><div class="badge"><div style="font-size:11px">فاتورة مورد</div><div style="font-size:18px;font-weight:800">${escapeHtml(inv.invoice_number)}</div><div style="font-size:11px">${escapeHtml(inv.invoice_date)}</div></div></div><table><thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${items.map(i => `<tr><td>${escapeHtml(i.description)}</td><td>${escapeHtml(i.quantity)}</td><td>${escapeHtml(i.unit)}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}</tbody></table><div style="display:flex;justify-content:flex-end"><div class="totals"><div style="display:flex;justify-content:space-between;padding:5px 0"><span>قبل الضريبة</span><span>${Number(inv.subtotal).toLocaleString()} ر.س</span></div><div style="display:flex;justify-content:space-between;padding:5px 0"><span>ضريبة (${escapeHtml(inv.vat_rate)}%)</span><span>${Number(inv.vat_amount).toLocaleString()} ر.س</span></div><div style="border-top:2px solid #c81e1e;margin-top:8px;padding-top:8px;display:flex;justify-content:space-between;font-weight:800;color:#c81e1e"><span>الإجمالي</span><span>${Number(inv.total_amount).toLocaleString()} ر.س</span></div></div></div></div><div class="noprint" style="text-align:center;padding:16px"><button onclick="window.print()" style="padding:10px 28px;background:#c81e1e;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px;margin-left:10px">طباعة</button><button onclick="window.close()" style="padding:10px 20px;background:#6b7280;color:white;border:none;border-radius:8px;cursor:pointer;font-size:15px">إغلاق</button></div></body></html>`)
     win.document.close()
   }
 
@@ -577,9 +605,9 @@ function VendorInvoicesPage() {
   }
 
   async function approveInvoice(inv: VendorInvoice) {
-    const debitCode = getPurchaseDebitAccountCode(inv.delivery_to || '', (inv as { asset_type?: string }).asset_type)
-    await supabase.from('finance_vendor_invoices').update({ status: 'معتمدة' }).eq('id', inv.id)
-    const jr = await createJournalEntry({ tenantId: tenantId!, date: inv.invoice_date, description: `فاتورة مورد ${inv.invoice_number} — ${inv.vendor_name}`, referenceType: 'فاتورة مورد', referenceId: inv.id, source: 'آلي',
+    if (!tenantId) return
+    const debitCode = getPurchaseDebitAccountCode(inv.delivery_to || '', inv.asset_type)
+    const jr = await createJournalEntry({ tenantId, date: inv.invoice_date, description: `فاتورة مورد ${inv.invoice_number} — ${inv.vendor_name}`, referenceType: 'فاتورة مورد', referenceId: inv.id, source: 'آلي', approveVendorInvoiceId: inv.id,
       lines: [
         { accountCode: debitCode, debit: Number(inv.subtotal), credit: 0, description: `فاتورة ${inv.invoice_number}` },
         ...(Number(inv.vat_amount) > 0 ? [{ accountCode: ACC.VAT_INPUT, debit: Number(inv.vat_amount), credit: 0, description: 'ضريبة المدخلات' }] : []),
@@ -587,7 +615,7 @@ function VendorInvoicesPage() {
       ]
     })
     if (!jr) {
-      toast.error('⚠️ اعتُمدت الفاتورة لكن القيد المحاسبي فشل — راجع شجرة الحسابات', { duration: 8000 })
+      toast.error('تعذر اعتماد الفاتورة. تحقق من الصلاحية والحسابات والمستودع والفترة.', { duration: 8000 })
     } else {
       if (inv.delivery_to === 'أصل ثابت') {
         const assetId = await registerAssetFromVendorInvoice({
@@ -606,7 +634,7 @@ function VendorInvoicesPage() {
       await syncFleetWorkOrderFromApprovedInvoice({ poId: inv.po_id, invoiceId: inv.id })
       toast.success('تم الاعتماد والقيد المحاسبي')
     }
-    loadVendorInvoices(invPagination.page); reloadKpis()
+    loadVendorInvoices(page, search); reloadKpis()
   }
 
   return (
@@ -614,7 +642,7 @@ function VendorInvoicesPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
         <div style={{ position: 'relative', maxWidth: '360px', flex: 1 }}>
           <Search style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', width: '15px', height: '15px', color: '#9ca3af' }} />
-          <input value={search} onChange={e => { setSearch(e.target.value); loadVendorInvoices(1, e.target.value) }} placeholder="بحث برقم الفاتورة أو المورد..." className="input" style={{ paddingRight: '32px' }} />
+          <input value={search} onChange={e => { setSearch(e.target.value); invPagination.setPage(1) }} placeholder="بحث برقم الفاتورة أو المورد..." className="input" style={{ paddingRight: '32px' }} />
         </div>
         <button onClick={() => { setEditInv(null); setConvertPO(null); setShowInvModal(true) }} className="btn btn-primary" style={{ background: '#c81e1e' }}>
           <Plus style={{ width: '16px', height: '16px' }} /> فاتورة مورد
@@ -665,7 +693,7 @@ function VendorInvoicesPage() {
       {showInvModal && (
         <VendorInvoiceModal invoice={editInv} convertFromPO={convertPO} vendors={vendors} projects={projects} warehouses={warehouses} purchaseOrders={purchaseOrders} tenantId={tenantId!}
           onClose={() => { setShowInvModal(false); setEditInv(null); setConvertPO(null) }}
-          onSave={() => { setShowInvModal(false); setEditInv(null); setConvertPO(null); loadVendorInvoices(invPagination.page); loadLightPOs(); reloadKpis() }} />
+          onSave={() => { setShowInvModal(false); setEditInv(null); setConvertPO(null); loadVendorInvoices(page, search); loadLightPOs(); reloadKpis() }} />
       )}
       {showViewVInv && viewVInv && (
         <VInvViewModal inv={viewVInv} items={viewVInvItems} onClose={() => setShowViewVInv(false)} onPrint={() => handlePrintVInv(viewVInv)} />
@@ -673,7 +701,7 @@ function VendorInvoicesPage() {
       {showPayModal && payInvoice && (
         <VendorPaymentModal invoice={payInvoice} tenantId={tenantId!}
           onClose={() => { setShowPayModal(false); setPayInvoice(null) }}
-          onSave={() => { setShowPayModal(false); setPayInvoice(null); loadVendorInvoices(invPagination.page); reloadKpis() }} />
+          onSave={() => { setShowPayModal(false); setPayInvoice(null); loadVendorInvoices(page, search); reloadKpis() }} />
       )}
     </div>
   )

@@ -22,6 +22,23 @@ import {
   type DashboardSections,
 } from '@/lib/dashboard-sections'
 
+type HREmployeeSummary = {
+  id: number
+  tenant_id: string
+  name: string
+  employee_id?: number | null
+  employee_number?: string | null
+  job_title?: string | null
+  department?: string | null
+  is_active?: boolean
+}
+
+function employeeWithoutPassword(user: Employee): Employee {
+  const sanitized: Employee & { password?: unknown } = { ...user }
+  delete sanitized.password
+  return sanitized
+}
+
 interface AppState {
   // ── Auth ──
   currentUser: Employee | null
@@ -40,6 +57,7 @@ interface AppState {
   stockLedger: StockLedger[]
   purchases: Purchase[]
   employees: Employee[]
+  hrEmployees: HREmployeeSummary[]
   clients: Client[]
   // ── Setters ──
   setProjects: (projects: Project[]) => void
@@ -49,7 +67,7 @@ interface AppState {
   setStockLedger: (ledger: StockLedger[]) => void
   setPurchases: (purchases: Purchase[]) => void
   setEmployees: (employees: Employee[]) => void
-  setHREmployees: (employees: any[]) => void
+  setHREmployees: (employees: HREmployeeSummary[]) => void
   setClients: (clients: Client[]) => void
   // ── UI ──
   isLoading: boolean
@@ -84,7 +102,7 @@ export const useStore = create<AppState>()(
       tenant: null,
       activeBranch: null,
       branches: [],
-      setCurrentUser: (user) => set({ currentUser: user }),
+      setCurrentUser: (user) => set({ currentUser: user ? employeeWithoutPassword(user) : null }),
       setTenant: (tenant) => set({ tenant }),
       setActiveBranch: (branch) => set({ activeBranch: branch }),
       setBranches: (branches) => set({ branches }),
@@ -96,6 +114,7 @@ export const useStore = create<AppState>()(
       stockLedger: [],
       purchases: [],
       employees: [],
+      hrEmployees: [],
       clients: [],
       // Setters
       setProjects: (projects) => set({ projects }),
@@ -105,7 +124,7 @@ export const useStore = create<AppState>()(
       setStockLedger: (stockLedger) => set({ stockLedger }),
       setPurchases: (purchases) => set({ purchases }),
       setEmployees: (employees) => set({ employees }),
-      setHREmployees: (employees: any[]) => set({ employees: employees as any }),
+      setHREmployees: (hrEmployees) => set({ hrEmployees }),
       setClients: (clients) => set({ clients }),
       // UI
       isLoading: false,
@@ -130,7 +149,7 @@ export const useStore = create<AppState>()(
       reset: () => set({
         currentUser: null, tenant: null, activeBranch: null,
         projects: [], visits: [], materials: [], warehouses: [],
-        stockLedger: [], purchases: [], employees: [], clients: [],
+        stockLedger: [], purchases: [], employees: [], hrEmployees: [], clients: [],
       }),
     }),
     {
@@ -138,7 +157,7 @@ export const useStore = create<AppState>()(
       // لا نحفظ permissions في localStorage — تُجلب دائماً من DB
       partialize: (state) => ({
         currentUser: state.currentUser
-          ? { ...state.currentUser, permissions: [] } // نحفظ بدون permissions
+          ? { ...employeeWithoutPassword(state.currentUser), permissions: [] } // نحفظ بدون permissions
           : null,
         tenant: state.tenant,
         activeBranch: state.activeBranch,
@@ -148,6 +167,7 @@ export const useStore = create<AppState>()(
       }),
       onRehydrateStorage: () => async (state) => {
         if (!state?.currentUser?.id) return
+        if ('password' in state.currentUser) state.setCurrentUser(state.currentUser)
         try {
           const { data } = await _sb
             .from('employees')

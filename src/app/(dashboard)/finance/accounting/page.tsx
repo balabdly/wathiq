@@ -5,6 +5,6 @@ import { useRouter } from 'next/navigation'
 
 export default function AccountingIndexPage() {
   const router = useRouter()
-  useEffect(() => { router.replace('/finance/accounting/chart') }, [])
+  useEffect(() => { router.replace('/finance/accounting/chart') }, [router])
   return null
 }

@@ -5,7 +5,9 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvWaste } from './types'
+
+type Props = { editItem?: EnvWaste | null; onClose: () => void; onSave: () => void }
 
 export default function EnvWasteModal({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
@@ -14,15 +16,16 @@ export default function EnvWasteModal({ editItem, onClose, onSave }: Props) {
     date:             editItem?.date             || new Date().toISOString().split('T')[0],
     waste_type:       editItem?.waste_type       || '',
     classification:   editItem?.classification   || 'غير خطرة',
-    quantity_ton:     editItem?.quantity_ton     || '',
+    quantity_ton:     String(editItem?.quantity_ton || ''),
     disposal_method:  editItem?.disposal_method  || '',
     receiver:         editItem?.receiver         || '',
     license_no:       editItem?.license_no       || '',
     license_expiry:   editItem?.license_expiry   || '',
-    cost:             editItem?.cost             || 0,
+    cost:             String(editItem?.cost || 0),
     notes:            editItem?.notes            || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.waste_type || !form.quantity_ton || !form.disposal_method) {

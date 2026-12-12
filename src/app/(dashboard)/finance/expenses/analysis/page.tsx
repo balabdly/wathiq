@@ -13,9 +13,25 @@ import { TYPE_COLOR, fmt } from '@/lib/expenses-types'
 // ════════════════════════════════════════
 // تاب: تحليل المشاريع
 // ════════════════════════════════════════
+type ProjectAnalysis = {
+  totalInvoices: number
+  totalCollected: number
+  uncollected: number
+  totalExpenses: number
+  totalPurchases: number
+  totalCosts: number
+  totalPaid: number
+  netProfit: number
+  profitMargin: number
+  expByType: Record<string, number>
+  invoiceCount: number
+  expenseCount: number
+  purchaseCount: number
+}
+
 function ProjectAnalysisTab({ tenantId, projects }: { tenantId: string; projects: Project[] }) {
   const [selectedProject, setSelectedProject] = useState<string>('')
-  const [analysis, setAnalysis] = useState<any>(null)
+  const [analysis, setAnalysis] = useState<ProjectAnalysis | null>(null)
   const [loading, setLoading] = useState(false)
 
   async function loadAnalysis(projectId: string) {
@@ -131,8 +147,8 @@ function ProjectAnalysisTab({ tenantId, projects }: { tenantId: string; projects
             ].map(kpi => (
               <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginBottom: '6px' }}>{kpi.icon} {kpi.label}</div>
-                <div style={{ fontSize: (kpi as any).isText ? '1.6rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>
-                  {(kpi as any).isText ? kpi.value : fmt(Number(kpi.value)) + ' ر.س'}
+                <div style={{ fontSize: kpi.isText ? '1.6rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>
+                  {kpi.isText ? kpi.value : fmt(Number(kpi.value)) + ' ر.س'}
                 </div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: '4px' }}>{kpi.sub}</div>
               </div>

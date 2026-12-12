@@ -1,9 +1,9 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
-import { FileText, Plus, Pencil, Trash2, X, Save, Upload, Download, AlertTriangle, Search, Bell } from 'lucide-react'
+import { FileText, Plus, Pencil, Trash2, X, Save, Upload, Download, Search, Bell } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 // ══════════════════════════════════════
@@ -41,22 +41,33 @@ function getAlertLevel(days: number | null): {
 // ══════════════════════════════════════
 // مودال إضافة / تعديل وثيقة
 // ══════════════════════════════════════
+type DocumentSubmission = Omit<Document, 'id' | 'employee' | 'file_data' | 'file_name'> & {
+  id?: number; file_data: string | null; file_name: string | null
+}
+
 function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
   doc: Document | null
   employees: HREmployee[]
   defaultEmployeeId?: number
   onClose: () => void
-  onSave: (d: any) => Promise<void>
+  onSave: (d: DocumentSubmission) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
   const [fileData, setFileData] = useState<{ name: string; data: string } | null>(
     doc?.file_data ? { name: doc.file_name || 'file', data: doc.file_data } : null
   )
   const fileRef = useRef<HTMLInputElement>(null)
+  const initialEmployeeId = String(doc?.employee_id || defaultEmployeeId || '')
+  const initialDocType = doc?.doc_type || 'هوية وطنية'
+  function suggestedDocumentName(employeeId: string, docType: string) {
+    const employee = employees.find(item => String(item.employee_id) === employeeId)
+    const firstName = employee?.employee?.name?.split(' ')[0]
+    return firstName && docType ? `${docType} — ${firstName}` : ''
+  }
   const [form, setForm] = useState({
-    employee_id:    doc?.employee_id    || defaultEmployeeId || '',
-    doc_type:       doc?.doc_type       || 'هوية وطنية',
-    name:           doc?.name           || '',
+    employee_id:    initialEmployeeId,
+    doc_type:       initialDocType,
+    name:           doc?.name || suggestedDocumentName(initialEmployeeId, initialDocType),
     doc_number:     doc?.doc_number     || '',
     place_of_issue: doc?.place_of_issue || '',
     issue_date:     doc?.issue_date     || '',
@@ -64,16 +75,17 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
     notify_days:    doc?.notify_days    || 60,
     notes:          doc?.notes          || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
-  // تعبئة اسم الوثيقة مقترح عند اختيار الموظف والنوع — قابل للتعديل
-  useEffect(() => {
-    if (form.employee_id && form.doc_type) {
-      const emp = employees.find(e => String(e.employee_id) === String(form.employee_id))
-      const empName = emp?.employee?.name?.split(' ')[0] || ''
-      if (empName) set('name', `${form.doc_type} — ${empName}`)
-    }
-  }, [form.employee_id, form.doc_type])
+  function changeDocumentIdentity(employeeId: string, docType: string) {
+    setForm(previous => ({
+      ...previous,
+      employee_id: employeeId,
+      doc_type: docType,
+      name: suggestedDocumentName(employeeId, docType) || previous.name,
+    }))
+  }
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
@@ -98,7 +110,6 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
   }
 
   const DOC_TYPES = ['هوية وطنية','إقامة','جواز سفر','عقد عمل','شهادة خبرة','شهادة دراسية','رخصة قيادة','تأمين صحي','تصريح عمل','شهادة هيئة المهندسين','تأهيل فني','أخرى']
-  const selectedEmp = employees.find(e => String(e.employee_id) === String(form.employee_id))
 
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -113,7 +124,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
             {/* الموظف */}
             <div>
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الموظف <span style={{ color: '#ef4444' }}>*</span></label>
-              <select value={form.employee_id} onChange={e => set('employee_id', e.target.value)} className="select" required>
+              <select value={form.employee_id} onChange={e => changeDocumentIdentity(e.target.value, form.doc_type)} className="select" required>
                 <option value="">— اختر موظف —</option>
                 {employees.map(e => (
                   <option key={e.employee_id} value={e.employee_id}>
@@ -126,7 +137,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>نوع الوثيقة</label>
-                <select value={form.doc_type} onChange={e => set('doc_type', e.target.value)} className="select">
+                <select value={form.doc_type} onChange={e => changeDocumentIdentity(form.employee_id, e.target.value)} className="select">
                   {DOC_TYPES.map(t => <option key={t}>{t}</option>)}
                 </select>
 
@@ -234,6 +245,99 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
 // ══════════════════════════════════════
 // الصفحة الرئيسية
 // ══════════════════════════════════════
+function DocsTable({ list, showEmp = true, isAdmin, getDays, onEdit, onDelete }: {
+  list: Document[]
+  showEmp?: boolean
+  isAdmin: boolean
+  getDays: (document: Document) => number | null
+  onEdit: (document: Document) => void
+  onDelete: (id: number) => void
+}) {
+  if (list.length === 0) return (
+    <div style={{ padding: '50px', textAlign: 'center', color: 'var(--text3)' }}>
+      <FileText style={{ width: '40px', height: '40px', color: 'var(--border)', margin: '0 auto 10px' }} />
+      <p>لا توجد وثائق</p>
+    </div>
+  )
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
+        <thead>
+          <tr style={{ background: 'var(--bg2)', borderBottom: '2px solid var(--border)' }}>
+            {showEmp && <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>الموظف</th>}
+            <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>نوع الوثيقة</th>
+            <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>الرقم</th>
+            <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>مكان الإصدار</th>
+            <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>تاريخ الإصدار</th>
+            <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>تاريخ الانتهاء</th>
+            <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>الحالة</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map(d => {
+            const days = getDays(d)
+            const alert = getAlertLevel(days)
+            const isUrgent = alert.level === 'urgent'
+            return (
+              <tr key={d.id} style={{ borderBottom: '1px solid var(--bg2)', background: alert.rowBg }}>
+                {showEmp && (
+                  <td style={{ padding: '10px 14px' }}>
+                    <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{d.employee?.name || '—'}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>{d.employee?.role}</div>
+                  </td>
+                )}
+                <td style={{ padding: '10px 14px' }}>
+                  <span className="badge badge-blue" style={{ fontSize: '0.72rem' }}>{d.doc_type}</span>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 600, marginTop: '2px' }}>{d.name}</div>
+                </td>
+                <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text3)' }}>{d.doc_number || '—'}</td>
+                <td style={{ padding: '10px 14px', fontSize: '0.8rem', color: 'var(--text3)' }}>{d.place_of_issue || '—'}</td>
+                <td style={{ padding: '10px 14px', fontSize: '0.82rem' }}>{formatDate(d.issue_date)}</td>
+                <td style={{ padding: '10px 14px', fontSize: '0.82rem', fontWeight: days !== null && days <= 10 ? 700 : 400 }}>{formatDate(d.expiry_date)}</td>
+                <td style={{ padding: '10px 14px' }}>
+                  {days !== null ? (
+                    <span style={{
+                      background: alert.bg, color: alert.color,
+                      borderRadius: '20px', padding: '3px 10px',
+                      fontSize: '0.72rem', fontWeight: 700,
+                      animation: isUrgent ? 'pulse 1.5s infinite' : 'none',
+                      display: 'inline-block',
+                    }}>
+                      {alert.label}
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--text3)', fontSize: '0.78rem' }}>بدون انتهاء</span>
+                  )}
+                </td>
+                <td style={{ padding: '10px 14px' }}>
+                  <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end' }}>
+                    {d.file_data && (
+                      <a href={d.file_data} download={d.file_name} className="btn btn-ghost btn-xs" style={{ color: '#1a56db' }}>
+                        <Download style={{ width: '13px', height: '13px' }} />
+                      </a>
+                    )}
+                    {isAdmin && (
+                      <button onClick={() => onEdit(d)} className="btn btn-ghost btn-xs">
+                        <Pencil style={{ width: '13px', height: '13px' }} />
+                      </button>
+                    )}
+                    {isAdmin && (
+                      <button onClick={() => onDelete(d.id)} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
+                        <Trash2 style={{ width: '13px', height: '13px' }} />
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function DocumentsPage() {
   const { tenant, currentUser } = useStore()
   const [docs, setDocs] = useState<Document[]>([])
@@ -248,33 +352,43 @@ export default function DocumentsPage() {
   const isAdmin = currentUser?.role === 'مدير عام'
   const now = new Date()
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [docsRes, empRes] = await Promise.all([
       supabase.from('hr_documents')
         .select('*, employee:employees(name, role)')
-        .eq('tenant_id', tenant.id)
-        .order('expiry_date'),
+        .eq('tenant_id', tenantId)
+        .order('expiry_date').overrideTypes<Document[], { merge: false }>(),
       supabase.from('hr_employees')
         .select('id, employee_id, employee_number, employee:employees!hr_employees_employee_id_fkey(name, role)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .order('employee_number'),
     ])
+    if (!isCurrent()) return
     setDocs(docsRes.data || [])
-    setHrEmployees((empRes.data || []).map((e: any) => ({
+    setHrEmployees((empRes.data || []).map((e) => ({
       id: e.id,
       employee_id: e.employee_id,
       employee_number: e.employee_number,
       employee: Array.isArray(e.employee) ? e.employee[0] : e.employee,
     })))
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function handleSave(data: any) {
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
+
+  async function handleSave(data: DocumentSubmission) {
     if (!tenant) return
     const payload = { ...data, tenant_id: tenant.id }
     let error = null
@@ -331,90 +445,9 @@ export default function DocumentsPage() {
   const docTypes = Array.from(new Set(docs.map(d => d.doc_type)))
 
   // ── جدول الوثائق المشترك ──
-  function DocsTable({ list, showEmp = true }: { list: Document[]; showEmp?: boolean }) {
-    if (list.length === 0) return (
-      <div style={{ padding: '50px', textAlign: 'center', color: 'var(--text3)' }}>
-        <FileText style={{ width: '40px', height: '40px', color: 'var(--border)', margin: '0 auto 10px' }} />
-        <p>لا توجد وثائق</p>
-      </div>
-    )
-    return (
-      <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-          <thead>
-            <tr style={{ background: 'var(--bg2)', borderBottom: '2px solid var(--border)' }}>
-              {showEmp && <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>الموظف</th>}
-              <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>نوع الوثيقة</th>
-              <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>الرقم</th>
-              <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>مكان الإصدار</th>
-              <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>تاريخ الإصدار</th>
-              <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>تاريخ الانتهاء</th>
-              <th style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.75rem' }}>الحالة</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map(d => {
-              const days = getDays(d)
-              const alert = getAlertLevel(days)
-              const isUrgent = alert.level === 'urgent'
-              return (
-                <tr key={d.id} style={{ borderBottom: '1px solid var(--bg2)', background: alert.rowBg }}>
-                  {showEmp && (
-                    <td style={{ padding: '10px 14px' }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{d.employee?.name || '—'}</div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>{d.employee?.role}</div>
-                    </td>
-                  )}
-                  <td style={{ padding: '10px 14px' }}>
-                    <span className="badge badge-blue" style={{ fontSize: '0.72rem' }}>{d.doc_type}</span>
-                    <div style={{ fontSize: '0.75rem', fontWeight: 600, marginTop: '2px' }}>{d.name}</div>
-                  </td>
-                  <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text3)' }}>{d.doc_number || '—'}</td>
-                  <td style={{ padding: '10px 14px', fontSize: '0.8rem', color: 'var(--text3)' }}>{d.place_of_issue || '—'}</td>
-                  <td style={{ padding: '10px 14px', fontSize: '0.82rem' }}>{formatDate(d.issue_date)}</td>
-                  <td style={{ padding: '10px 14px', fontSize: '0.82rem', fontWeight: days !== null && days <= 10 ? 700 : 400 }}>{formatDate(d.expiry_date)}</td>
-                  <td style={{ padding: '10px 14px' }}>
-                    {days !== null ? (
-                      <span style={{
-                        background: alert.bg, color: alert.color,
-                        borderRadius: '20px', padding: '3px 10px',
-                        fontSize: '0.72rem', fontWeight: 700,
-                        animation: isUrgent ? 'pulse 1.5s infinite' : 'none',
-                        display: 'inline-block',
-                      }}>
-                        {alert.label}
-                      </span>
-                    ) : (
-                      <span style={{ color: 'var(--text3)', fontSize: '0.78rem' }}>بدون انتهاء</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '10px 14px' }}>
-                    <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end' }}>
-                      {d.file_data && (
-                        <a href={d.file_data} download={d.file_name} className="btn btn-ghost btn-xs" style={{ color: '#1a56db' }}>
-                          <Download style={{ width: '13px', height: '13px' }} />
-                        </a>
-                      )}
-                      {isAdmin && (
-                        <button onClick={() => { setEditDoc(d); setShowModal(true) }} className="btn btn-ghost btn-xs">
-                          <Pencil style={{ width: '13px', height: '13px' }} />
-                        </button>
-                      )}
-                      {isAdmin && (
-                        <button onClick={() => handleDelete(d.id)} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
-                          <Trash2 style={{ width: '13px', height: '13px' }} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    )
+  function handleEditDocument(document: Document) {
+    setEditDoc(document)
+    setShowModal(true)
   }
 
   return (
@@ -453,11 +486,11 @@ export default function DocumentsPage() {
       {/* التابات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>
         {[
-          { id: 'by_employee', label: '👤 بالموظف' },
-          { id: 'alerts',      label: `🔔 التنبيهات${alertCount > 0 ? ` (${alertCount})` : ''}` },
-          { id: 'all',         label: '📋 كل الوثائق' },
+          { id: 'by_employee' as const, label: '👤 بالموظف' },
+          { id: 'alerts' as const,      label: `🔔 التنبيهات${alertCount > 0 ? ` (${alertCount})` : ''}` },
+          { id: 'all' as const,         label: '📋 كل الوثائق' },
         ].map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{
               padding: '7px 16px', borderRadius: '8px', fontSize: '0.85rem',
               fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s',
@@ -545,7 +578,7 @@ export default function DocumentsPage() {
                     </button>
                   )}
                 </div>
-                <DocsTable list={empDocs} showEmp={false} />
+                <DocsTable isAdmin={isAdmin} getDays={getDays} onEdit={handleEditDocument} onDelete={handleDelete} list={empDocs} showEmp={false} />
               </div>
             )}
           </div>
@@ -578,7 +611,7 @@ export default function DocumentsPage() {
                       {group.title} ({groupDocs.length})
                     </div>
                     <div className="card" style={{ overflow: 'hidden' }}>
-                      <DocsTable list={groupDocs} showEmp={true} />
+                      <DocsTable isAdmin={isAdmin} getDays={getDays} onEdit={handleEditDocument} onDelete={handleDelete} list={groupDocs} showEmp={true} />
                     </div>
                   </div>
                 )
@@ -608,7 +641,7 @@ export default function DocumentsPage() {
                 <div style={{ width: '32px', height: '32px', border: '3px solid var(--border)', borderTopColor: '#1a56db', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
               </div>
             ) : (
-              <DocsTable list={allFiltered} showEmp={true} />
+              <DocsTable isAdmin={isAdmin} getDays={getDays} onEdit={handleEditDocument} onDelete={handleDelete} list={allFiltered} showEmp={true} />
             )}
           </div>
         </div>

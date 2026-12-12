@@ -31,7 +31,7 @@ export type PmoPhase =
   | '1_RECEIPT' | '2_PREP' | '3_EXEC' | '4_MEASURE' | '5_CLOSE'
   | 'O&M_OPEN' | 'O&M_EXEC' | 'O&M_CLOSED'
 
-export type VisitType = 'جودة' | 'سلامة' | 'كهربائية' | 'ميدانية'
+export type VisitType = 'جودة' | 'سلامة' | 'كهربائية' | 'ميدانية' | 'بيئة' | 'متابعة'
 export type LedgerType = 'توريد' | 'صرف' | 'إرجاع للكهرباء' | 'نقل مخزني'
 
 // ── الشركة / المستأجر ──
@@ -52,6 +52,7 @@ export interface Tenant {
   maintenance_mode?: boolean
   maintenance_message?: string | null
   expires_at?: string | null
+  display_settings?: { projectsView?: string }
   modules?: Record<string, boolean>
   created_at: string
 }
@@ -102,6 +103,9 @@ export interface Project {
   client_id?: number        // ربط بـ finance_clients
   client_name?: string      // اسم العميل (cached)
   value?: number
+  client?: string
+  estimated_value?: number
+  actual_value?: number
   start_date?: string
   end_date?: string
   location?: string
@@ -146,6 +150,24 @@ export interface Visit {
   engineer: string
   status: string
   specs: 'مطابق' | 'غير مطابق'
+  entry_type?: string
+  severity?: string | null
+  lifecycle?: string
+  ncr_no?: string
+  responsible_id?: number | null
+  responsible_name?: string
+  rejection_count?: number
+  checklist?: { no: number | string; item: string; result: string }[]
+  general_notes?: string
+  supervisor_name?: string
+  work_order_source?: string
+  work_order_receiver?: string
+  correction_notes?: string
+  correction_date?: string
+  correction_files?: Attachment[]
+  approval_notes?: string
+  latitude?: number | string | null
+  longitude?: number | string | null
   corrective?: string
   notes?: string
   attachments?: Attachment[]
@@ -154,6 +176,27 @@ export interface Visit {
   resolved_by?: string
   resolved_files?: Attachment[]
   created_at: string
+}
+
+export interface QhseCertificate {
+  id: number
+  title: string
+  expiry_date: string
+  cert_number?: string
+  holder_name?: string
+}
+
+export interface VisitCorrection {
+  id: number
+  visit_id: number
+  attempt_no: number
+  corrected_by_name?: string
+  correction_notes?: string
+  correction_files?: { name: string; data: string }[]
+  review_status: string
+  reviewed_by_name?: string
+  rejection_reason?: string
+  approval_notes?: string
 }
 
 // ── المستودع ──

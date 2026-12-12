@@ -5,6 +5,6 @@ import { useRouter } from 'next/navigation'
 
 export default function PurchasesIndexPage() {
   const router = useRouter()
-  useEffect(() => { router.replace('/finance/purchases/orders') }, [])
+  useEffect(() => { router.replace('/finance/purchases/orders') }, [router])
   return null
 }

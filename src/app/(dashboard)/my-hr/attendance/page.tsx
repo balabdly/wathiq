@@ -27,28 +27,32 @@ const STATUS_COLOR: Record<string, string> = {
 
 export default function MyAttendancePage() {
   const { hrEmployeeId, tenant } = useMyHrEmployee()
-  const [rows, setRows] = useState<Attendance[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState<{ key: string; rows: Attendance[] } | null>(null)
   const [filterMonth, setFilterMonth] = useState(String(new Date().getMonth() + 1).padStart(2, '0'))
   const [filterYear, setFilterYear] = useState(String(new Date().getFullYear()))
 
+  const tenantId = tenant?.id
+  const requestKey = `${tenantId ?? ''}:${hrEmployeeId ?? ''}:${filterYear}-${filterMonth}`
+  const rows = loaded?.key === requestKey ? loaded.rows : []
+  const loading = Boolean(tenantId && hrEmployeeId && loaded?.key !== requestKey)
+
   useEffect(() => {
-    if (!tenant?.id || !hrEmployeeId) return
-    setLoading(true)
+    if (!tenantId || !hrEmployeeId) return
+    let current = true
     const start = `${filterYear}-${filterMonth}-01`
-    const end = `${filterYear}-${filterMonth}-31`
+    const end = new Date(Date.UTC(Number(filterYear), Number(filterMonth), 1)).toISOString().slice(0, 10)
     supabase.from('hr_attendance')
       .select('id, date, status, check_in, check_out, hours_worked, overtime_hours, notes')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('employee_id', hrEmployeeId)
       .gte('date', start)
-      .lte('date', end)
+      .lt('date', end)
       .order('date', { ascending: false })
       .then(({ data }) => {
-        setRows(data || [])
-        setLoading(false)
+        if (current) setLoaded({ key: requestKey, rows: data || [] })
       })
-  }, [tenant?.id, hrEmployeeId, filterMonth, filterYear])
+    return () => { current = false }
+  }, [tenantId, hrEmployeeId, requestKey, filterMonth, filterYear])
 
   const present = rows.filter(r => r.status === 'حضور').length
   const absent = rows.filter(r => r.status === 'غياب').length

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { resolveHrEmployeeId } from '@/lib/hrSelfService'
@@ -72,13 +72,21 @@ export default function FleetOperatorPage() {
         if (data) { setHrId(data.id); setOperatorName(data.name || '') }
         else setHrId(resolveHrEmployeeId(currentUser, []))
       })
-  }, [currentUser, tenant?.id])
+  }, [currentUser, tenant])
+
+  const runLoadAssignmentsEffect = useEffectEvent(() => {
+    if (tenant && hrId) loadAssignments()
+  })
 
   useEffect(() => {
-    if (tenant && hrId) loadAssignments()
+    const timer = window.setTimeout(() => runLoadAssignmentsEffect(), 0)
+    return () => window.clearTimeout(timer)
   }, [tenant?.id, hrId])
 
-  useEffect(() => {
+  const unitId = unit?.id
+  const [previousUnitId, setPreviousUnitId] = useState(unitId)
+  if (unitId !== previousUnitId) {
+    setPreviousUnitId(unitId)
     if (unit) {
       setChecklist(template.checklist.map(c => ({ id: c.id, ok: true })))
       setHourMeter(String(unit.hour_meter))
@@ -86,7 +94,7 @@ export default function FleetOperatorPage() {
       setEndHour(String(unit.hour_meter))
       setEndKm(String(unit.km_reading))
     }
-  }, [unit?.id])
+  }
 
   async function loadAssignments() {
     if (!tenant || !hrId) return

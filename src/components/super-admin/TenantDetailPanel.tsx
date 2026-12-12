@@ -20,6 +20,22 @@ const ACTION_LABELS: Record<string, string> = {
   tenant_exported: 'تصدير بيانات',
 }
 
+type TenantUser = {
+  id: number; name: string; username: string; last_login_at: string | null
+  is_active: boolean; is_tenant_owner: boolean
+}
+type TenantDetail = {
+  tenant: {
+    name: string; plan: string | null; expires_at: string | null
+    maintenance_message: string | null; maintenance_mode: boolean | null
+  }
+  owner: TenantUser | null
+  stats: { activeUsers: number; maxUsers: number | null; activeProjects: number }
+  users: TenantUser[]
+  auditLog: { id: number | string; action: string; created_at: string }[]
+}
+type DetailResponse = ({ ok: true } & TenantDetail) | { ok: false; error?: string }
+
 type TenantDetailPanelProps = {
   tenantId: string
   onClose: () => void
@@ -28,7 +44,7 @@ type TenantDetailPanelProps = {
 
 export function TenantDetailPanel({ tenantId, onClose, onUpdated }: TenantDetailPanelProps) {
   const [loading, setLoading] = useState(true)
-  const [detail, setDetail] = useState<any>(null)
+  const [detail, setDetail] = useState<TenantDetail | null>(null)
   const [newPassword, setNewPassword] = useState('')
   const [resetting, setResetting] = useState(false)
   const [extending, setExtending] = useState<number | null>(null)
@@ -36,29 +52,33 @@ export function TenantDetailPanel({ tenantId, onClose, onUpdated }: TenantDetail
   const [maintenanceBusy, setMaintenanceBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     try {
       const res = await fetch(`/api/super-admin/tenant-detail?id=${tenantId}`, fetchOpts)
-      const data = await res.json()
+      const data: DetailResponse = await res.json()
+      if (!isCurrent()) return
       if (!data.ok) throw new Error(data.error || 'تعذّر تحميل التفاصيل')
       setDetail(data)
+      setMaintenanceMsg(data.tenant.maintenance_message ?? '')
     } catch (err: unknown) {
+      if (!isCurrent()) return
       const message = err instanceof Error ? err.message : 'خطأ غير متوقع'
       toast.error(message)
       onClose()
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
   }, [tenantId, onClose])
 
-  useEffect(() => { load() }, [load])
-
   useEffect(() => {
-    if (detail?.tenant?.maintenance_message) {
-      setMaintenanceMsg(detail.tenant.maintenance_message)
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
     }
-  }, [detail?.tenant?.maintenance_message])
+  }, [load])
 
   async function toggleMaintenance(enable?: boolean) {
     setMaintenanceBusy(true)
@@ -169,7 +189,7 @@ export function TenantDetailPanel({ tenantId, onClose, onUpdated }: TenantDetail
             {loading ? 'جاري التحميل...' : tenant?.name}
           </h3>
           <div style={{ display: 'flex', gap: '4px' }}>
-            <button type="button" onClick={load} className="btn btn-ghost" style={{ padding: '6px' }} title="تحديث">
+            <button type="button" onClick={() => { void load() }} className="btn btn-ghost" style={{ padding: '6px' }} title="تحديث">
               <RefreshCw style={{ width: '16px', height: '16px' }} />
             </button>
             <button type="button" onClick={onClose} style={{ padding: '4px', borderRadius: '8px', border: 'none', background: 'none', cursor: 'pointer' }}>
@@ -297,7 +317,7 @@ export function TenantDetailPanel({ tenantId, onClose, onUpdated }: TenantDetail
                       </tr>
                     </thead>
                     <tbody>
-                      {(detail?.users || []).map((u: any) => (
+                      {(detail?.users || []).map(u => (
                         <tr key={u.id} style={{ borderTop: '1px solid var(--border)' }}>
                           <td style={{ padding: '8px 12px' }}>
                             {u.name}
@@ -321,7 +341,7 @@ export function TenantDetailPanel({ tenantId, onClose, onUpdated }: TenantDetail
                 <div>
                   <div style={{ fontWeight: 600, fontSize: '0.875rem', marginBottom: '8px' }}>سجل العمليات</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>
-                    {detail.auditLog.map((entry: any) => (
+                    {detail?.auditLog.map(entry => (
                       <div key={entry.id} style={{ fontSize: '0.72rem', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg2, #f8fafc)' }}>
                         <strong>{ACTION_LABELS[entry.action] || entry.action}</strong>
                         <span style={{ color: 'var(--text3)', marginRight: '8px' }}>

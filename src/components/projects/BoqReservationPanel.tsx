@@ -42,7 +42,6 @@ export const MaterialsReservationBlock = forwardRef<
 >(function MaterialsReservationBlock({
   tenantId,
   projectId,
-  projectName,
   clientName,
   planning,
   readOnly,
@@ -73,7 +72,10 @@ export const MaterialsReservationBlock = forwardRef<
     setLoadingWh(false)
   }, [tenantId, projectId, planning?.material_reservation_id, form.material_reservation_number])
 
-  useEffect(() => {
+  const planningVersion = JSON.stringify([planning?.id, planning?.updated_at, planning?.material_reservation_number, planning?.material_reservation_id, planning?.material_reservation_date])
+  const [previousPlanningVersion, setPreviousPlanningVersion] = useState(planningVersion)
+  if (planningVersion !== previousPlanningVersion) {
+    setPreviousPlanningVersion(planningVersion)
     const no = planning?.material_reservation_number || ''
     setSavedNumber(no)
     setForm({
@@ -81,14 +83,16 @@ export const MaterialsReservationBlock = forwardRef<
       material_reservation_id: planning?.material_reservation_id ? String(planning.material_reservation_id) : '',
       material_reservation_number: no,
     })
-  }, [planning?.id, planning?.updated_at, planning?.material_reservation_number, planning?.material_reservation_id, planning?.material_reservation_date])
+  }
 
   useEffect(() => {
     fetchOpenReservations(tenantId, projectId).then(({ data }) => setReservations(data || []))
   }, [tenantId, projectId])
 
   useEffect(() => {
-    if (form.material_reservation_number.trim()) loadWarehouse(form.material_reservation_number)
+    if (!form.material_reservation_number.trim()) return
+    const timer = window.setTimeout(() => { void loadWarehouse(form.material_reservation_number) }, 0)
+    return () => window.clearTimeout(timer)
   }, [form.material_reservation_number, planning?.updated_at, loadWarehouse])
 
   async function handleSaveReservation(): Promise<number | null> {
@@ -133,7 +137,7 @@ export const MaterialsReservationBlock = forwardRef<
   useImperativeHandle(ref, () => ({
     getDraft: () => ({ ...form }),
     saveReservation: handleSaveReservation,
-  }), [form, tenantId, projectId, clientName, hasMaterialLines])
+  }))
 
   const matRows = warehouse?.rows.filter(r => r.qty_planned > 0 || r.qty_received > 0) || []
   const isDirty = form.material_reservation_number.trim() !== (savedNumber || '').trim()

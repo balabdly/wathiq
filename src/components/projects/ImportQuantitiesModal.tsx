@@ -1,4 +1,7 @@
 'use client'
+
+import NextImage from 'next/image'
+import { getErrorMessage } from '@/lib/utils'
 import { useRef, useState } from 'react'
 import { X, Upload, FileSpreadsheet, FileText, Image, Download, CheckCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -140,8 +143,8 @@ export default function ImportQuantitiesModal({
           toast.success(`تم استخراج ${valid.length} بند — راجع قبل التطبيق`)
         }
       }
-    } catch (err: any) {
-      toast.error(err.message || 'فشل قراءة الملف')
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'فشل قراءة الملف'))
       setPreview([])
     }
     setLoading(false)
@@ -212,7 +215,7 @@ export default function ImportQuantitiesModal({
           {fileName && <div style={{ fontSize: '0.78rem', color: 'var(--text3)' }}>الملف: {fileName}</div>}
 
           {imagePreview && (
-            <img src={imagePreview} alt="معاينة" style={{ maxHeight: '120px', borderRadius: '8px', border: '1px solid var(--border)', objectFit: 'contain' }} />
+            <NextImage unoptimized width={180} height={120} src={imagePreview} alt="معاينة" style={{ maxHeight: '120px', width: 'auto', height: 'auto', borderRadius: '8px', border: '1px solid var(--border)', objectFit: 'contain' }} />
           )}
 
           {existingLines.length > 0 && preview.length > 0 && (

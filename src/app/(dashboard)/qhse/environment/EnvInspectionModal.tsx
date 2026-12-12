@@ -5,7 +5,9 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvInspection, InspectionFinding } from './types'
+
+type Props = { editItem?: EnvInspection | null; onClose: () => void; onSave: () => void }
 
 const CHECKLIST = [
   'مستوعبات النفايات مُغلقة ومُوسومة',
@@ -23,8 +25,12 @@ const CHECKLIST = [
 export default function EnvInspectionModal({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
   const [saving, setSaving] = useState(false)
-  const [checklist, setChecklist] = useState<Record<number, 'مطابق' | 'غير مطابق' | 'لا ينطبق'>>(
-    editItem?.findings?.reduce((acc: any, f: any) => ({ ...acc, [f.no-1]: f.result }), {}) || {}
+  const findings = Array.isArray(editItem?.findings) ? editItem.findings : []
+  const [checklist, setChecklist] = useState<Record<number, InspectionFinding['result']>>(() =>
+    findings.reduce<Record<number, InspectionFinding['result']>>((acc, finding) => {
+      acc[finding.no - 1] = finding.result
+      return acc
+    }, {})
   )
   const [form, setForm] = useState({
     date:           editItem?.date           || new Date().toISOString().split('T')[0],
@@ -32,7 +38,8 @@ export default function EnvInspectionModal({ editItem, onClose, onSave }: Props)
     inspector_name: editItem?.inspector_name || '',
     notes:          editItem?.notes          || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const violations = Object.values(checklist).filter(v => v === 'غير مطابق').length
   const answered   = Object.keys(checklist).length
@@ -43,14 +50,15 @@ export default function EnvInspectionModal({ editItem, onClose, onSave }: Props)
     const findings = CHECKLIST.map((item, i) => ({
       no: i + 1, item, result: checklist[i] || 'لا ينطبق'
     }))
-    const payload = {
-      ...form, tenant_id: tenant?.id,
+    const preserveLegacyFindings = typeof editItem?.findings === 'string' && answered === 0
+    const assessment = {
       checklist_items: CHECKLIST.length,
       violations,
       findings,
       overall_result: violations === 0 ? 'مطابق' : 'غير مطابق',
       status: violations === 0 ? 'مطابق' : 'قيد التصحيح',
     }
+    const payload = { ...form, tenant_id: tenant?.id, ...(preserveLegacyFindings ? {} : assessment) }
     const { error } = editItem
       ? await supabase.from('env_inspections').update(payload).eq('id', editItem.id)
       : await supabase.from('env_inspections').insert(payload)

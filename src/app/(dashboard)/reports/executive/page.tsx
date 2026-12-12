@@ -47,7 +47,7 @@ export default function ExecutiveReportsPage() {
       setLoading(false)
     }
     load()
-  }, [tenant?.id, activeBranch?.id])
+  }, [tenant, activeBranch?.id])
 
   const kpis = [
     { label: 'صافي ربح المشاريع', value: fmtMoney(profitSummary.totalProfit) + ' ر.س', icon: TrendingUp, color: profitSummary.totalProfit >= 0 ? '#0ea77b' : '#c81e1e', bg: profitSummary.totalProfit >= 0 ? '#ecfdf5' : '#fef2f2', href: '/reports/project-profitability' },

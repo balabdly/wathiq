@@ -1,8 +1,8 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Save, Upload, Paperclip, FileText } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { isDateRangeInvalid, formatDate } from '@/lib/utils'
+import { getErrorMessage, isDateRangeInvalid, formatDate } from '@/lib/utils'
 import { useProjectPlanning } from '../ProjectPlanningContext'
 import { updateProjectPlanning, uploadPlanningFile, skipPlanningSection } from '@/lib/project-planning-service'
 import PlanningSectionSkip from '@/components/projects/PlanningSectionSkip'
@@ -32,6 +32,11 @@ function FileField({ label, fileName, onUpload }: {
 }
 
 export default function PermitTabPage() {
+  const { projectId, planning, project } = useProjectPlanning()
+  return <PlanningForm key={`${projectId}:${planning?.updated_at ?? ''}:${project.start_date ?? ''}:${project.end_date ?? ''}`} />
+}
+
+function PlanningForm() {
   const { tenantId, projectId, planning, project, reload, readOnly } = useProjectPlanning()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
@@ -86,14 +91,6 @@ export default function PermitTabPage() {
     return true
   }
 
-  useEffect(() => {
-    if (!planning) return
-    setForm({
-      permit_number: planning.permit_number || '',
-      permit_start: planning.permit_start || '',
-      permit_end: planning.permit_end || '',
-    })
-  }, [planning?.id, planning?.updated_at])
 
   async function save(extra?: Record<string, string | null>) {
     if (!validateDates()) return
@@ -107,8 +104,8 @@ export default function PermitTabPage() {
       })
       await reload()
       toast.success('تم الحفظ ✅')
-    } catch (e: any) {
-      toast.error(e.message)
+    } catch (e) {
+      toast.error(getErrorMessage(e))
     }
     setSaving(false)
   }

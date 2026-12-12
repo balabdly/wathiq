@@ -69,7 +69,7 @@ export default function QuickQhseModal({ type, projectId, onClose, onSave }: Pro
       setLoading(false)
     }
     load()
-  }, [tenant?.id, projectId])
+  }, [tenant, projectId])
 
   if (loading) return (
     <div className="modal-overlay">

@@ -1,11 +1,11 @@
 'use client'
-import { useEffect, useState } from 'react'
+import NextImage from 'next/image'
+import { useCallback, useEffect, useState } from 'react'
+import type { PostgrestError } from '@supabase/supabase-js'
+import type { Attachment, QhseCertificate, Tenant, Visit, VisitCorrection } from '@/types'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import {
-  Plus, X, Save, Search, CheckCircle2, AlertTriangle,
-  ClipboardCheck, RefreshCw, Award, FileSearch
-} from 'lucide-react'
+import { Plus, X, Save, Search, CheckCircle2, ClipboardCheck, RefreshCw, Award, FileSearch } from 'lucide-react'
 import QualityInspectionModal from './QualityInspectionModal'
 import QualityObservationModal from './QualityObservationModal'
 import CustomerFeedbackModal from './CustomerFeedbackModal'
@@ -17,26 +17,91 @@ import toast from 'react-hot-toast'
 // ════════════════════════════════════════
 // Types
 // ════════════════════════════════════════
+type AuditFinding = { item: string; result: 'مطابق' | 'غير مطابق' }
+
 type Audit = {
   id: number; audit_no: string; audit_type: string; standard?: string
   audit_date: string; auditor_name: string; scope?: string
-  department?: string; overall_result: string; findings: any[]
-  attachments?: any[]; notes?: string
+  department?: string; overall_result: string; findings: AuditFinding[]
+  attachments?: Attachment[]; notes?: string; project_id?: number
 }
 type CAPA = {
   id: number; capa_no: string; title: string; source?: string
   problem_description?: string; root_cause_analysis?: string
   corrective_action?: string; preventive_action?: string
-  responsible_name?: string; target_date?: string
+  responsible_id?: number; responsible_name?: string; target_date?: string
   effectiveness_check?: string; status: string; notes?: string
 }
 type Training = {
   id: number; training_no: string; title: string; training_date: string
   trainer?: string; duration_hours?: number; status: string
-  attendees: any[]; location?: string; content?: string
+  attendees: { id: number; name: string; attended: boolean }[]; location?: string; content?: string
 }
 type Project  = { id: number; name: string }
 type Employee = { id: number; name: string; job_title?: string }
+
+type QualityCertificate = QhseCertificate & {
+  cert_type?: string
+  holder_id?: number
+  issuer?: string
+  issue_date?: string
+  notes?: string
+}
+type CustomerFeedback = {
+  id: number
+  date: string
+  type: string
+  status: string
+  ref_no?: string
+  client_name?: string
+  description?: string
+  category?: string
+  severity?: string
+  assigned_to_name?: string
+  satisfaction_rating?: number
+}
+type Supplier = {
+  id: number
+  name: string
+  category: string
+  supplier_code?: string
+  qualification_status: string
+  requalification_due?: string
+  iso_certified?: boolean
+  overall_rating?: number | string
+}
+type SupplierEvaluation = {
+  id: number
+  eval_date: string
+  eval_period?: string
+  quality_score?: number | string
+  delivery_score?: number | string
+  compliance_score?: number | string
+  safety_score?: number | string
+  overall_score?: number | string
+  corrective_needed?: boolean
+  quality_suppliers?: { name: string } | null
+}
+type QualityKpi = {
+  id: number
+  kpi_name: string
+  kpi_category: string
+  month?: number | string
+  year: number
+  target: number | string
+  actual?: number | string | null
+  unit?: string
+  status: string
+}
+type QualityEdit =
+  | { kind: 'audit'; item: Audit }
+  | { kind: 'cert'; item: QualityCertificate }
+  | { kind: 'capa'; item: CAPA }
+  | { kind: 'training'; item: Training }
+  | { kind: 'feedback'; item: CustomerFeedback }
+  | { kind: 'supplier'; item: Supplier }
+  | { kind: 'supplier_eval'; item: SupplierEvaluation }
+  | { kind: 'kpi'; item: QualityKpi }
 
 const fmt = (d: string) => new Date(d).toLocaleDateString('ar-SA')
 const SEVERITY_STYLE: Record<string, { bg: string; color: string }> = {
@@ -60,11 +125,11 @@ const lbl: React.CSSProperties = {
 // مودال: تدقيق جديد
 // ════════════════════════════════════════
 function AuditModal({ projects, tenantId, editItem, onClose, onSave }: {
-  projects: Project[]; tenantId: string; editItem?: any; onClose: () => void; onSave: () => void
+  projects: Project[]; tenantId: string; editItem?: Audit; onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
   const today = new Date().toISOString().split('T')[0]
-  const [findings, setFindings] = useState<{ item: string; result: 'مطابق' | 'غير مطابق' }[]>(
+  const [findings, setFindings] = useState<AuditFinding[]>(
     editItem?.findings?.length ? editItem.findings : [{ item: '', result: 'مطابق' }]
   )
   const [form, setForm] = useState({
@@ -77,11 +142,12 @@ function AuditModal({ projects, tenantId, editItem, onClose, onSave }: {
     project_id:   editItem?.project_id   || '',
     notes:        editItem?.notes        || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function addFinding() { setFindings([...findings, { item: '', result: 'مطابق' }]) }
-  function updateFinding(i: number, key: 'item' | 'result', val: string) {
-    setFindings(prev => { const n = [...prev]; (n[i] as any)[key] = val; return n })
+  function updateFinding(index: number, change: Partial<AuditFinding>) {
+    setFindings(previous => previous.map((finding, i) => i === index ? { ...finding, ...change } : finding))
   }
   function removeFinding(i: number) { setFindings(findings.filter((_, idx) => idx !== i)) }
 
@@ -90,7 +156,7 @@ function AuditModal({ projects, tenantId, editItem, onClose, onSave }: {
     setSaving(true)
     const validFindings = findings.filter(f => f.item.trim())
     const hasNC = validFindings.some(f => f.result === 'غير مطابق')
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       tenant_id: tenantId,
       audit_type: form.audit_type, standard: form.standard || null,
       audit_date: form.audit_date, auditor_name: form.auditor_name.trim(),
@@ -100,7 +166,7 @@ function AuditModal({ projects, tenantId, editItem, onClose, onSave }: {
     }
     if (form.project_id) payload.project_id = Number(form.project_id)
 
-    let error: any
+    let error: PostgrestError | null
     if (editItem) {
       ;({ error } = await supabase.from('qhse_audits').update(payload).eq('id', editItem.id))
     } else {
@@ -156,8 +222,8 @@ function AuditModal({ projects, tenantId, editItem, onClose, onSave }: {
             <label style={lbl}>نتائج التدقيق</label>
             {findings.map((f, i) => (
               <div key={i} style={{ display: 'flex', gap: '6px', marginBottom: '6px', alignItems: 'flex-start' }}>
-                <input value={f.item} onChange={e => updateFinding(i, 'item', e.target.value)} className="input" placeholder={`بند التدقيق ${i+1}`} style={{ flex: 1 }} />
-                <select value={f.result} onChange={e => updateFinding(i, 'result', e.target.value)} className="select" style={{ width: '120px' }}>
+                <input value={f.item} onChange={e => updateFinding(i, { item: e.target.value })} className="input" placeholder={`بند التدقيق ${i+1}`} style={{ flex: 1 }} />
+                <select value={f.result} onChange={e => updateFinding(i, { result: e.target.value === 'مطابق' ? 'مطابق' : 'غير مطابق' })} className="select" style={{ width: '120px' }}>
                   <option value="مطابق">✅ مطابق</option>
                   <option value="غير مطابق">❌ غير مطابق</option>
                 </select>
@@ -187,7 +253,7 @@ function AuditModal({ projects, tenantId, editItem, onClose, onSave }: {
 // مودال: إجراء تحسين مستمر (CAPA)
 // ════════════════════════════════════════
 function CapaModal({ employees, tenantId, editItem, onClose, onSave }: {
-  employees: Employee[]; tenantId: string; editItem?: any; onClose: () => void; onSave: () => void
+  employees: Employee[]; tenantId: string; editItem?: CAPA; onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
@@ -203,12 +269,13 @@ function CapaModal({ employees, tenantId, editItem, onClose, onSave }: {
     status:              editItem?.status              || 'مفتوح',
     notes:               editItem?.notes               || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.title.trim()) { toast.error('عنوان الإجراء مطلوب'); return }
     setSaving(true)
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       tenant_id: tenantId,
       title: form.title.trim(), source: form.source,
       problem_description: form.problem_description || null,
@@ -222,7 +289,7 @@ function CapaModal({ employees, tenantId, editItem, onClose, onSave }: {
     }
     if (form.responsible_id) payload.responsible_id = Number(form.responsible_id)
 
-    let error: any
+    let error: PostgrestError | null
     if (editItem) {
       ;({ error } = await supabase.from('qhse_capa').update(payload).eq('id', editItem.id))
     } else {
@@ -295,11 +362,11 @@ function CapaModal({ employees, tenantId, editItem, onClose, onSave }: {
 // مودال: تسجيل تدريب جودة
 // ════════════════════════════════════════
 function TrainingModal({ employees, tenantId, editItem, onClose, onSave }: {
-  employees: Employee[]; tenantId: string; editItem?: any; onClose: () => void; onSave: () => void
+  employees: Employee[]; tenantId: string; editItem?: Training; onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
   const [selected, setSelected] = useState<number[]>(
-    editItem?.attendees?.map((a: any) => a.id) || []
+    editItem?.attendees?.map(a => a.id) || []
   )
   const [form, setForm] = useState({
     title:          editItem?.title          || '',
@@ -310,12 +377,13 @@ function TrainingModal({ employees, tenantId, editItem, onClose, onSave }: {
     content:        editItem?.content        || '',
     status:         editItem?.status         || 'مجدول',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.title.trim()) { toast.error('عنوان التدريب مطلوب'); return }
     setSaving(true)
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       tenant_id: tenantId,
       title: form.title.trim(), training_type: 'جودة',
       trainer: form.trainer || null,
@@ -326,7 +394,7 @@ function TrainingModal({ employees, tenantId, editItem, onClose, onSave }: {
       status:   form.status,
       attendees: selected.map(id => ({ id, name: employees.find(e => e.id === id)?.name || '', attended: true })),
     }
-    let error: any
+    let error: PostgrestError | null
     if (editItem) {
       ;({ error } = await supabase.from('qhse_trainings').update(payload).eq('id', editItem.id))
     } else {
@@ -398,7 +466,7 @@ function TrainingModal({ employees, tenantId, editItem, onClose, onSave }: {
 // مودال: إضافة / تعديل شهادة جودة
 // ════════════════════════════════════════
 function CertModal({ employees, tenantId, editItem, onClose, onSave }: {
-  employees: Employee[]; tenantId: string; editItem?: any; onClose: () => void; onSave: () => void
+  employees: Employee[]; tenantId: string; editItem?: QualityCertificate; onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
@@ -412,7 +480,8 @@ function CertModal({ employees, tenantId, editItem, onClose, onSave }: {
     expiry_date: editItem?.expiry_date || '',
     notes:       editItem?.notes       || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const today = new Date()
   const daysLeft = form.expiry_date ? Math.round((new Date(form.expiry_date).getTime() - today.getTime()) / 86400000) : null
 
@@ -421,7 +490,7 @@ function CertModal({ employees, tenantId, editItem, onClose, onSave }: {
     if (!form.holder_name.trim()) { toast.error('اسم الحامل مطلوب'); return }
     if (!form.expiry_date)     { toast.error('تاريخ الانتهاء مطلوب'); return }
     setSaving(true)
-    const payload: Record<string, any> = {
+    const payload: Record<string, unknown> = {
       tenant_id: tenantId, title: form.title.trim(),
       cert_type: form.cert_type, cert_type_module: 'جودة', cert_number: form.cert_number || null,
       holder_name: form.holder_name.trim(), issuer: form.issuer || null,
@@ -430,7 +499,7 @@ function CertModal({ employees, tenantId, editItem, onClose, onSave }: {
       status: daysLeft !== null && daysLeft < 0 ? 'منتهية' : 'سارية',
     }
     if (form.holder_id) payload.holder_id = Number(form.holder_id)
-    let error: any
+    let error: PostgrestError | null
     if (editItem) {
       ;({ error } = await supabase.from('qhse_certificates').update(payload).eq('id', editItem.id))
     } else {
@@ -505,7 +574,7 @@ function CertModal({ employees, tenantId, editItem, onClose, onSave }: {
 // مكوّن: إدارة مهندسي الاعتماد (جودة)
 // ════════════════════════════════════════
 function ApproversPanel({ tenant, employees, approvers, onChanged }: {
-  tenant: any; employees: Employee[]
+  tenant: Pick<Tenant, 'id'>; employees: Employee[]
   approvers: { employee_id: number; employee_name: string }[]
   onChanged: () => void
 }) {
@@ -584,7 +653,7 @@ function ApproversPanel({ tenant, employees, approvers, onChanged }: {
 // مودال: إسناد المسؤول عن التصحيح (RBAC: مهندس الجودة/نائبه فقط)
 // ════════════════════════════════════════
 function AssignmentModal({ visit, employees, onClose, onSubmit }: {
-  visit: any; employees: Employee[]
+  visit: Visit; employees: Employee[]
   onClose: () => void
   onSubmit: (responsibleId: number, responsibleName: string) => void
 }) {
@@ -636,7 +705,7 @@ function AssignmentModal({ visit, employees, onClose, onSubmit }: {
 // مودال: تسجيل محاولة تصحيح
 // ════════════════════════════════════════
 function CorrectionModal({ visit, attemptNo, onClose, onSubmit }: {
-  visit: any; attemptNo: number
+  visit: Visit; attemptNo: number
   onClose: () => void
   onSubmit: (notes: string, files: { name: string; data: string }[]) => void
 }) {
@@ -690,7 +759,7 @@ function CorrectionModal({ visit, attemptNo, onClose, onSubmit }: {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '8px' }}>
                 {photos.map((p, i) => (
                   <div key={i} style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', aspectRatio: '1' }}>
-                    <img src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <NextImage unoptimized width={96} height={96} src={p.data} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     <button type="button" onClick={() => setPhotos(ph => ph.filter((_, idx) => idx !== i))}
                       style={{ position: 'absolute', top: '3px', left: '3px', width: '18px', height: '18px', borderRadius: '50%', background: '#c81e1e', color: 'white', border: 'none', cursor: 'pointer', fontSize: '11px' }}>×</button>
                   </div>
@@ -717,7 +786,7 @@ function CorrectionModal({ visit, attemptNo, onClose, onSubmit }: {
 // مودال: مراجعة التصحيح — اعتماد أو رفض
 // ════════════════════════════════════════
 function ReviewModal({ visit, lastAttempt, onClose, onDecide }: {
-  visit: any; lastAttempt: any
+  visit: Visit; lastAttempt: VisitCorrection | undefined
   onClose: () => void
   onDecide: (decision: 'معتمد' | 'مرفوض', text: string) => void
 }) {
@@ -751,11 +820,11 @@ function ReviewModal({ visit, lastAttempt, onClose, onDecide }: {
                 ✅ التصحيح المُقدَّم (محاولة {lastAttempt.attempt_no}) — {lastAttempt.corrected_by_name}
               </div>
               <div style={{ fontSize: '0.85rem' }}>{lastAttempt.correction_notes}</div>
-              {lastAttempt.correction_files?.length > 0 && (
+              {!!lastAttempt.correction_files?.length && (
                 <div style={{ display: 'flex', gap: '6px', marginTop: '10px', flexWrap: 'wrap' }}>
-                  {lastAttempt.correction_files.map((f: any, i: number) => (
+                  {lastAttempt.correction_files.map((f, i) => (
                     <a key={i} href={f.data} target="_blank" style={{ width: '64px', height: '64px', borderRadius: '8px', overflow: 'hidden', display: 'block' }}>
-                      <img src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </a>
                   ))}
                 </div>
@@ -805,6 +874,7 @@ function ReviewModal({ visit, lastAttempt, onClose, onDecide }: {
 // الصفحة الرئيسية
 // ════════════════════════════════════════
 export default function QualityPage() {
+  const [asOf, setAsOf] = useState(() => Date.now())
   const { tenant, currentUser, visits, setVisits } = useStore()
   const perms: string[] = currentUser?.permissions || []
   const canManageApprovers = perms.includes('quality_manage_approvers')
@@ -815,41 +885,42 @@ export default function QualityPage() {
   const [trainings, setTrainings] = useState<Training[]>([])
   const [projects,  setProjects]  = useState<Project[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
-  const [certs,     setCerts]     = useState<any[]>([])
-  const [feedbacks,  setFeedbacks]  = useState<any[]>([])
-  const [suppliers,  setSuppliers]  = useState<any[]>([])
-  const [supplierEvals, setSupplierEvals] = useState<any[]>([])
-  const [kpis,       setKpis]       = useState<any[]>([])
-  const [loading,   setLoading]   = useState(true)
+  const [certs,     setCerts]     = useState<QualityCertificate[]>([])
+  const [feedbacks,  setFeedbacks]  = useState<CustomerFeedback[]>([])
+  const [suppliers,  setSuppliers]  = useState<Supplier[]>([])
+  const [supplierEvals, setSupplierEvals] = useState<SupplierEvaluation[]>([])
+  const [kpis,       setKpis]       = useState<QualityKpi[]>([])
+  const [,   setLoading]   = useState(true)
   const [search,    setSearch]    = useState('')
   const [showModal, setShowModal] = useState<string | null>(null)
   const [visitSubTab,  setVisitSubTab]  = useState<'inspection' | 'observation' | 'ncr'>('inspection')
   const [supplierSubTab, setSupplierSubTab] = useState<'list' | 'evals'>('list')
   const [auditSubTab,  setAuditSubTab]  = useState<'internal' | 'external'>('internal')
 
-  const [detailVisit,    setDetailVisit]    = useState<any | null>(null)
+  const [detailVisit,    setDetailVisit]    = useState<Visit | null>(null)
   const [detailAudit,    setDetailAudit]    = useState<Audit | null>(null)
   const [detailCapa,     setDetailCapa]     = useState<CAPA | null>(null)
   const [detailTraining, setDetailTraining] = useState<Training | null>(null)
-  const [editItem,       setEditItem]       = useState<any | null>(null)
+  const [editItem,       setEditItem]       = useState<QualityEdit | null>(null)
 
   const [approvers,        setApprovers]        = useState<{ employee_id: number; employee_name: string }[]>([])
-  const [corrections,      setCorrections]      = useState<Record<number, any[]>>({})
-  const [showCorrectModal, setShowCorrectModal] = useState<any | null>(null)
-  const [showReviewModal,  setShowReviewModal]  = useState<any | null>(null)
-  const [showAssignModal,  setShowAssignModal]  = useState<any | null>(null)
+  const [corrections,      setCorrections]      = useState<Record<number, VisitCorrection[]>>({})
+  const [showCorrectModal, setShowCorrectModal] = useState<Visit | null>(null)
+  const [showReviewModal,  setShowReviewModal]  = useState<Visit | null>(null)
+  const [showAssignModal,  setShowAssignModal]  = useState<Visit | null>(null)
 
-  const isApprover = approvers.some(a => a.employee_id === (currentUser as any)?.hr_employee_id || a.employee_name === currentUser?.name)
-  function isResponsibleFor(v: any) {
-    return v.responsible_name === currentUser?.name || v.responsible_id === (currentUser as any)?.hr_employee_id
+  const isApprover = approvers.some(a => a.employee_id === currentUser?.hr_employee_id || a.employee_name === currentUser?.name)
+  function isResponsibleFor(v: Visit) {
+    if (!currentUser) return false
+    return v.responsible_name === currentUser.name
+      || (currentUser.hr_employee_id != null && v.responsible_id === currentUser.hr_employee_id)
   }
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
-
-  async function loadAll() {
-    if (!tenant) return
+  const tid = tenant?.id
+  const loadAll = useCallback(async () => {
+    if (!tid) return
     setLoading(true)
-    const tid = tenant.id
+    const isCurrentTenant = () => useStore.getState().tenant?.id === tid
     const [audRes, capaRes, trnRes, projRes, empRes, visRes, apprRes,
             fbRes, supRes, supEvalRes, kpiRes] = await Promise.all([
       supabase.from('qhse_audits').select('*').eq('tenant_id', tid).order('audit_date', { ascending: false }),
@@ -861,43 +932,55 @@ export default function QualityPage() {
       supabase.from('qhse_approvers').select('employee_id,employee_name').eq('tenant_id', tid).eq('module', 'جودة').eq('is_active', true),
       supabase.from('quality_customer_feedback').select('*').eq('tenant_id', tid).order('date', { ascending: false }),
       supabase.from('quality_suppliers').select('*').eq('tenant_id', tid).order('name'),
-      supabase.from('quality_supplier_evaluations').select('*, quality_suppliers(name)').eq('tenant_id', tid).order('eval_date', { ascending: false }),
+      supabase.from('quality_supplier_evaluations').select('*, quality_suppliers(name)').eq('tenant_id', tid).order('eval_date', { ascending: false })
+        .overrideTypes<SupplierEvaluation[], { merge: false }>(),
       supabase.from('quality_kpis').select('*').eq('tenant_id', tid).order('year', { ascending: false }),
     ])
+    if (!isCurrentTenant()) return
+    setAsOf(Date.now())
     setAudits(audRes.data || [])
     setCapas(capaRes.data || [])
     setTrainings(trnRes.data || [])
     setProjects(projRes.data || [])
     setEmployees(empRes.data || [])
-    if (visRes.data) setVisits([...visits.filter(v => v.type !== 'جودة'), ...visRes.data])
+    if (visRes.data) setVisits([...useStore.getState().visits.filter(v => v.type !== 'جودة'), ...visRes.data])
     setApprovers(apprRes.data || [])
     setFeedbacks(fbRes.data || [])
     setSuppliers(supRes.data || [])
     setSupplierEvals(supEvalRes.data || [])
     setKpis(kpiRes.data || [])
     const certRes = await supabase.from('qhse_certificates').select('*').eq('tenant_id', tid).eq('cert_type_module', 'جودة').order('expiry_date')
+    if (!isCurrentTenant()) return
     setCerts(certRes.data || [])
 
-    const visitIds = (visRes.data || []).filter((v: any) => v.specs === 'غير مطابق').map((v: any) => v.id)
+    const visitIds = (visRes.data || []).filter((v: Visit) => v.specs === 'غير مطابق').map((v: Visit) => v.id)
     if (visitIds.length > 0) {
       const { data: corrData } = await supabase.from('visit_corrections').select('*').eq('tenant_id', tid).in('visit_id', visitIds).order('attempt_no', { ascending: true })
-      const grouped: Record<number, any[]> = {}
-      ;(corrData || []).forEach((c: any) => {
+      const grouped: Record<number, VisitCorrection[]> = {}
+      ;((corrData || []) as VisitCorrection[]).forEach(c => {
         if (!grouped[c.visit_id]) grouped[c.visit_id] = []
         grouped[c.visit_id].push(c)
       })
+      if (!isCurrentTenant()) return
       setCorrections(grouped)
+    } else {
+      setCorrections({})
     }
     setLoading(false)
-  }
+  }, [tid, setVisits])
+
+  useEffect(() => {
+    const timer = setTimeout(loadAll, 0)
+    return () => clearTimeout(timer)
+  }, [loadAll])
 
   // ══ إسناد المسؤول عن التصحيح — يقوم بها فقط مهندس الجودة/نائبه ══
-  async function submitAssignment(visit: any, responsibleId: number, responsibleName: string) {
+  async function submitAssignment(visit: Visit, responsibleId: number, responsibleName: string) {
     if (!tenant) return
     await supabase.from('visits').update({
       responsible_id:   responsibleId,
       responsible_name: responsibleName,
-      assigned_by_id:   (currentUser as any)?.hr_employee_id || null,
+      assigned_by_id:   currentUser?.hr_employee_id || null,
       assigned_by_name: currentUser?.name || null,
       assigned_at:      new Date().toISOString(),
       lifecycle:        'إسناد',
@@ -908,7 +991,7 @@ export default function QualityPage() {
     loadAll()
   }
 
-  async function submitCorrection(visit: any, notes: string, files: { name: string; data: string }[]) {
+  async function submitCorrection(visit: Visit, notes: string, files: { name: string; data: string }[]) {
     if (!tenant) return
     const prevAttempts = corrections[visit.id] || []
     const attemptNo = prevAttempts.length + 1
@@ -917,7 +1000,7 @@ export default function QualityPage() {
       correction_notes: notes,
       correction_files: files.length > 0 ? files : [],
       corrected_by_name: currentUser?.name || null,
-      corrected_by_id: (currentUser as any)?.hr_employee_id || null,
+      corrected_by_id: currentUser?.hr_employee_id || null,
       review_status: 'بانتظار المراجعة',
     })
     await supabase.from('visits').update({ lifecycle: 'تصحيح', current_attempt: attemptNo }).eq('id', visit.id)
@@ -927,7 +1010,7 @@ export default function QualityPage() {
     loadAll()
   }
 
-  async function reviewCorrection(visit: any, decision: 'معتمد' | 'مرفوض', reasonOrNotes: string) {
+  async function reviewCorrection(visit: Visit, decision: 'معتمد' | 'مرفوض', reasonOrNotes: string) {
     if (!tenant) return
     const attempts = corrections[visit.id] || []
     const last = attempts[attempts.length - 1]
@@ -935,7 +1018,7 @@ export default function QualityPage() {
     await supabase.from('visit_corrections').update({
       review_status: decision,
       reviewed_by_name: currentUser?.name || null,
-      reviewed_by_id: (currentUser as any)?.hr_employee_id || null,
+      reviewed_by_id: currentUser?.hr_employee_id || null,
       reviewed_at: new Date().toISOString(),
       ...(decision === 'مرفوض' ? { rejection_reason: reasonOrNotes } : { approval_notes: reasonOrNotes }),
     }).eq('id', last.id)
@@ -953,7 +1036,7 @@ export default function QualityPage() {
     } else {
       await supabase.from('visits').update({
         lifecycle: 'إسناد',
-        rejection_count: ((visit as any).rejection_count || 0) + 1,
+        rejection_count: (visit.rejection_count || 0) + 1,
       }).eq('id', visit.id)
       toast('🔁 تم رفض التصحيح وإرجاعه للمسؤول', { icon: '⚠️' })
     }
@@ -963,8 +1046,8 @@ export default function QualityPage() {
   }
 
   const qualityVisits = visits.filter(v => v.type === 'جودة')
-  const openIssues    = qualityVisits.filter(v => v.specs === 'غير مطابق' && (v as any).lifecycle !== 'اعتماد').length
-  const ncrCount      = qualityVisits.filter(v => !!(v as any).ncr_no).length
+  const openIssues    = qualityVisits.filter(v => v.specs === 'غير مطابق' && v.lifecycle !== 'اعتماد').length
+  const ncrCount      = qualityVisits.filter(v => !!v.ncr_no).length
   const openAudits    = audits.filter(a => a.overall_result === 'غير مطابق').length
   const openCapas     = capas.filter(c => c.status !== 'مغلق').length
   const openFeedbacks = feedbacks.filter(f => f.status !== 'مغلق').length
@@ -984,7 +1067,7 @@ export default function QualityPage() {
   ]
 
   const visitSubTabFiltered = qualityVisits.filter(v => {
-    const et = (v as any).entry_type || 'زيارة'
+    const et = v.entry_type || 'زيارة'
     if (visitSubTab === 'inspection')  return et === 'زيارة'
     if (visitSubTab === 'observation') return et === 'ملاحظة'
     return et === 'مطابقة'
@@ -1061,12 +1144,12 @@ export default function QualityPage() {
       {tab === 'visits' && (
         <>
           <div style={{ display: 'flex', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: '8px', width: 'fit-content' }}>
-            {[
-              { id: 'inspection',  label: '📋 الزيارات التفتيشية', count: qualityVisits.filter(v => ((v as any).entry_type || 'زيارة') === 'زيارة').length },
-              { id: 'observation', label: '⚠️ الملاحظات الفورية',  count: qualityVisits.filter(v => (v as any).entry_type === 'ملاحظة').length },
-              { id: 'ncr',         label: '🚫 عدم المطابقة (NCR)', count: qualityVisits.filter(v => (v as any).entry_type === 'مطابقة').length },
-            ].map(st => (
-              <button key={st.id} onClick={() => setVisitSubTab(st.id as any)}
+            {([
+              { id: 'inspection',  label: '📋 الزيارات التفتيشية', count: qualityVisits.filter(v => (v.entry_type || 'زيارة') === 'زيارة').length },
+              { id: 'observation', label: '⚠️ الملاحظات الفورية',  count: qualityVisits.filter(v => v.entry_type === 'ملاحظة').length },
+              { id: 'ncr',         label: '🚫 عدم المطابقة (NCR)', count: qualityVisits.filter(v => v.entry_type === 'مطابقة').length },
+            ] as const).map(st => (
+              <button key={st.id} onClick={() => setVisitSubTab(st.id)}
                 style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '6px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.82rem', fontWeight: 600, transition: 'all 0.15s',
                   background: visitSubTab === st.id ? 'white' : 'transparent',
                   color: visitSubTab === st.id ? '#1a56db' : 'var(--text3)',
@@ -1095,9 +1178,9 @@ export default function QualityPage() {
                   </thead>
                   <tbody>
                     {visitSubTabFiltered.filter(v => !search || v.engineer.includes(search) || (v.notes || '').includes(search) || (v.location || '').includes(search)).map(v => {
-                      const lc = (v as any).lifecycle || 'رصد'
+                      const lc = v.lifecycle || 'رصد'
                       const lcS = LIFECYCLE_STYLE[lc] || LIFECYCLE_STYLE['رصد']
-                      const sev = (v as any).severity
+                      const sev = v.severity
                       const sevS = sev ? SEVERITY_STYLE[sev] : null
                       const attempts = corrections[v.id] || []
                       const lastAttempt = attempts[attempts.length - 1]
@@ -1110,7 +1193,7 @@ export default function QualityPage() {
                           onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg2)')}
                           onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                           {visitSubTab === 'ncr' && (
-                            <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: '0.78rem', color: '#c81e1e', fontWeight: 700 }}>{(v as any).ncr_no || '—'}</td>
+                            <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: '0.78rem', color: '#c81e1e', fontWeight: 700 }}>{v.ncr_no || '—'}</td>
                           )}
                           <td style={{ padding: '10px 12px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>{fmt(v.date)}</td>
                           <td style={{ padding: '10px 12px', fontWeight: 600 }}>{v.engineer}</td>
@@ -1134,12 +1217,12 @@ export default function QualityPage() {
                               {v.specs === 'غير مطابق' && lc === 'رصد' && !canAssign && (
                                 <span style={{ fontSize: '0.65rem', color: '#7c3aed', fontWeight: 600 }}>بانتظار إسناد مهندس الجودة</span>
                               )}
-                              {((v as any).rejection_count || 0) > 0 && lc === 'إسناد' && (
-                                <span style={{ fontSize: '0.65rem', color: '#c81e1e', fontWeight: 700 }}>🔁 مرفوضة سابقاً ({(v as any).rejection_count})</span>
+                              {(v.rejection_count || 0) > 0 && lc === 'إسناد' && (
+                                <span style={{ fontSize: '0.65rem', color: '#c81e1e', fontWeight: 700 }}>🔁 مرفوضة سابقاً ({v.rejection_count})</span>
                               )}
                             </div>
                           </td>
-                          <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{(v as any).responsible_name || '—'}</td>
+                          <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{v.responsible_name || '—'}</td>
                           <td style={{ padding: '8px' }}>
                             <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                               {canAssign && (
@@ -1181,11 +1264,11 @@ export default function QualityPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* sub-tabs داخلي / خارجي */}
           <div style={{ display: 'flex', gap: 4, background: '#f1f5f9', padding: 4, borderRadius: 8, width: 'fit-content' }}>
-            {[
+            {([
               { id: 'internal', label: '🏢 تدقيق داخلي',  count: audits.filter(a => a.audit_type === 'داخلي').length },
               { id: 'external', label: '🌐 تدقيق خارجي',  count: audits.filter(a => a.audit_type === 'خارجي').length },
-            ].map(st => (
-              <button key={st.id} onClick={() => setAuditSubTab(st.id as any)}
+            ] as const).map(st => (
+              <button key={st.id} onClick={() => setAuditSubTab(st.id)}
                 style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', borderRadius: 6, border: 'none',
                   cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.82rem', fontWeight: 600, transition: 'all 0.15s',
                   background: auditSubTab === st.id ? 'white' : 'transparent',
@@ -1228,7 +1311,7 @@ export default function QualityPage() {
                           <td style={{ padding: '10px 12px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>{fmt(a.audit_date)}</td>
                           <td style={{ padding: '10px 12px', fontSize: '0.82rem', fontWeight: 600 }}>{a.auditor_name}</td>
                           <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{a.standard || '—'}</td>
-                          <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(a as any).scope || '—'}</td>
+                          <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.scope || '—'}</td>
                           <td style={{ padding: '10px 12px' }}>
                             <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '0.72rem', fontWeight: 700,
                               background: a.overall_result === 'مطابق' ? '#ecfdf5' : '#fef2f2',
@@ -1242,7 +1325,7 @@ export default function QualityPage() {
                                 style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text3)', fontFamily: 'inherit' }}>
                                 👁️ تفاصيل
                               </button>
-                              <button onClick={() => { setEditItem(a); setShowModal('audit') }}
+                              <button onClick={() => { setEditItem({ kind: 'audit', item: a }); setShowModal('audit') }}
                                 style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text3)', fontFamily: 'inherit' }}>
                                 ✏️ تعديل
                               </button>
@@ -1266,7 +1349,7 @@ export default function QualityPage() {
               <Award style={{ width: '48px', height: '48px', color: 'var(--border)', margin: '0 auto 12px' }} />
               <p>لا توجد شهادات مسجلة</p>
             </div>
-          ) : certs.map((c: any) => {
+          ) : certs.map(c => {
             const today   = new Date()
             const expiry  = new Date(c.expiry_date)
             const daysLeft = Math.round((expiry.getTime() - today.getTime()) / 86400000)
@@ -1286,7 +1369,7 @@ export default function QualityPage() {
                 <div style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '3px' }}>📅 تنتهي: {c.expiry_date}</div>
                 {c.cert_number && <div style={{ fontSize: '0.72rem', color: 'var(--text3)', fontFamily: 'monospace', marginTop: '3px' }}>{c.cert_number}</div>}
                 <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
-                  <button onClick={() => { setEditItem(c); setShowModal('cert') }}
+                  <button onClick={() => { setEditItem({ kind: 'cert', item: c }); setShowModal('cert') }}
                     style={{ flex: 1, padding: '5px', borderRadius: 6, border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', fontFamily: 'inherit' }}>
                     ✏️ تعديل
                   </button>
@@ -1338,7 +1421,7 @@ export default function QualityPage() {
                           style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text3)', fontFamily: 'inherit' }}>
                           👁️ تفاصيل
                         </button>
-                        <button onClick={() => { setEditItem(c); setShowModal('capa') }}
+                        <button onClick={() => { setEditItem({ kind: 'capa', item: c }); setShowModal('capa') }}
                           style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text3)', fontFamily: 'inherit' }}>
                           ✏️ تعديل
                         </button>
@@ -1392,7 +1475,7 @@ export default function QualityPage() {
                           style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text3)', fontFamily: 'inherit' }}>
                           👁️ تفاصيل
                         </button>
-                        <button onClick={() => { setEditItem(t); setShowModal('training') }}
+                        <button onClick={() => { setEditItem({ kind: 'training', item: t }); setShowModal('training') }}
                           style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text3)', fontFamily: 'inherit' }}>
                           ✏️ تعديل
                         </button>
@@ -1460,7 +1543,7 @@ export default function QualityPage() {
                           </span>
                         </td>
                         <td style={{ padding: '8px' }}>
-                          <button onClick={() => { setEditItem(f); setShowModal('feedback') }}
+                          <button onClick={() => { setEditItem({ kind: 'feedback', item: f }); setShowModal('feedback') }}
                             style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', color: 'var(--text3)', fontFamily: 'inherit' }}>
                             تعديل
                           </button>
@@ -1479,11 +1562,11 @@ export default function QualityPage() {
       {tab === 'suppliers' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', gap: 4, background: '#f1f5f9', padding: 4, borderRadius: 8, width: 'fit-content' }}>
-            {[
+            {([
               { id: 'list',  label: '🏭 قائمة الموردين', count: suppliers.length },
               { id: 'evals', label: '📊 التقييمات',       count: supplierEvals.length },
-            ].map(st => (
-              <button key={st.id} onClick={() => setSupplierSubTab(st.id as any)}
+            ] as const).map(st => (
+              <button key={st.id} onClick={() => setSupplierSubTab(st.id)}
                 style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', borderRadius: 6, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.82rem', fontWeight: 600, transition: 'all 0.15s',
                   background: supplierSubTab === st.id ? 'white' : 'transparent',
                   color: supplierSubTab === st.id ? '#1a56db' : 'var(--text3)',
@@ -1511,7 +1594,7 @@ export default function QualityPage() {
                     </thead>
                     <tbody>
                       {suppliers.filter(s => !search || s.name?.includes(search)).map(s => {
-                        const rd = s.requalification_due ? Math.ceil((new Date(s.requalification_due).getTime() - Date.now()) / 86400000) : null
+                        const rd = s.requalification_due ? Math.ceil((new Date(s.requalification_due).getTime() - asOf) / 86400000) : null
                         const sc: Record<string,{bg:string;color:string}> = {
                           'مؤهل':         { bg:'#ecfdf5', color:'#0ea77b' },
                           'مشروط':        { bg:'#fffbeb', color:'#e6820a' },
@@ -1542,10 +1625,10 @@ export default function QualityPage() {
                             <td style={{ padding: '9px 12px' }}>
                               {rd === null ? '—' : rd < 0 ? <span style={{ color: '#c81e1e', fontSize: '0.72rem', fontWeight: 700 }}>❌ انتهى</span>
                                 : rd <= 30 ? <span style={{ color: '#e6820a', fontSize: '0.72rem', fontWeight: 700 }}>⚠️ {rd} يوم</span>
-                                : <span style={{ color: 'var(--text3)', fontSize: '0.78rem' }}>{new Date(s.requalification_due).toLocaleDateString('ar-SA')}</span>}
+                                : <span style={{ color: 'var(--text3)', fontSize: '0.78rem' }}>{new Date(s.requalification_due ?? '').toLocaleDateString('ar-SA')}</span>}
                             </td>
                             <td style={{ padding: '8px' }}>
-                              <button onClick={() => { setEditItem(s); setShowModal('supplier') }}
+                              <button onClick={() => { setEditItem({ kind: 'supplier', item: s }); setShowModal('supplier') }}
                                 style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', color: 'var(--text3)', fontFamily: 'inherit' }}>
                                 تعديل
                               </button>
@@ -1576,17 +1659,17 @@ export default function QualityPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {supplierEvals.filter(e => !search || (e as any).quality_suppliers?.name?.includes(search)).map(ev => (
+                      {supplierEvals.filter(e => !search || e.quality_suppliers?.name?.includes(search)).map(ev => (
                         <tr key={ev.id} style={{ borderBottom: '1px solid var(--bg2)' }}
                           onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg2)')}
                           onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                          <td style={{ padding: '9px 12px', fontWeight: 600 }}>{(ev as any).quality_suppliers?.name || '—'}</td>
+                          <td style={{ padding: '9px 12px', fontWeight: 600 }}>{ev.quality_suppliers?.name || '—'}</td>
                           <td style={{ padding: '9px 12px', color: 'var(--text3)', fontSize: '0.82rem' }}>{new Date(ev.eval_date).toLocaleDateString('ar-SA')}</td>
                           <td style={{ padding: '9px 12px', color: 'var(--text3)', fontSize: '0.78rem' }}>{ev.eval_period || '—'}</td>
-                          {['quality_score','delivery_score','compliance_score','safety_score'].map(f => (
+                          {(['quality_score','delivery_score','compliance_score','safety_score'] as const).map(f => (
                             <td key={f} style={{ padding: '9px 12px', textAlign: 'center', fontWeight: 700,
-                              color: Number((ev as any)[f]) >= 4 ? '#0ea77b' : Number((ev as any)[f]) >= 3 ? '#e6820a' : Number((ev as any)[f]) > 0 ? '#c81e1e' : 'var(--text3)' }}>
-                              {(ev as any)[f] ? `${(ev as any)[f]}/5` : '—'}
+                              color: Number(ev[f]) >= 4 ? '#0ea77b' : Number(ev[f]) >= 3 ? '#e6820a' : Number(ev[f]) > 0 ? '#c81e1e' : 'var(--text3)' }}>
+                              {ev[f] ? `${ev[f]}/5` : '—'}
                             </td>
                           ))}
                           <td style={{ padding: '9px 12px', textAlign: 'center', fontWeight: 800,
@@ -1598,7 +1681,7 @@ export default function QualityPage() {
                               : <span style={{ color: '#9ca3af', fontSize: '0.72rem' }}>—</span>}
                           </td>
                           <td style={{ padding: '8px' }}>
-                            <button onClick={() => { setEditItem(ev); setShowModal('supplier_eval') }}
+                            <button onClick={() => { setEditItem({ kind: 'supplier_eval', item: ev }); setShowModal('supplier_eval') }}
                               style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', color: 'var(--text3)', fontFamily: 'inherit' }}>
                               تعديل
                             </button>
@@ -1686,7 +1769,7 @@ export default function QualityPage() {
                             ) : <span style={{ color: 'var(--text3)', fontSize: '0.72rem' }}>لم يُدخَل</span>}
                           </td>
                           <td style={{ padding: '8px' }}>
-                            <button onClick={() => { setEditItem(k); setShowModal('kpi') }}
+                            <button onClick={() => { setEditItem({ kind: 'kpi', item: k }); setShowModal('kpi') }}
                               style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'white', cursor: 'pointer', fontSize: '0.72rem', color: 'var(--text3)', fontFamily: 'inherit' }}>
                               تعديل
                             </button>
@@ -1702,7 +1785,7 @@ export default function QualityPage() {
         </div>
       )}
 
-      {tab === 'approvers' && canManageApprovers && (
+      {tab === 'approvers' && canManageApprovers && tenant && (
         <ApproversPanel tenant={tenant} employees={employees} approvers={approvers} onChanged={loadAll} />
       )}
 
@@ -1711,7 +1794,7 @@ export default function QualityPage() {
           <div className="modal-box" style={{ maxWidth: '680px', maxHeight: '90vh' }} onMouseDown={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {(detailVisit as any).entry_type === 'مطابقة' ? `🚫 ${(detailVisit as any).ncr_no || 'عدم مطابقة'}` : (detailVisit as any).entry_type === 'ملاحظة' ? '⚠️ ملاحظة جودة' : '📋 زيارة تفتيشية'}
+                {detailVisit.entry_type === 'مطابقة' ? `🚫 ${detailVisit.ncr_no || 'عدم مطابقة'}` : detailVisit.entry_type === 'ملاحظة' ? '⚠️ ملاحظة جودة' : '📋 زيارة تفتيشية'}
                 <span style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--text3)' }}>{fmt(detailVisit.date)}</span>
               </h3>
               <button onClick={() => setDetailVisit(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X style={{ width: '18px', height: '18px' }} /></button>
@@ -1734,50 +1817,50 @@ export default function QualityPage() {
                 ))}
               </div>
 
-              {(detailVisit as any).latitude && (
+              {detailVisit.latitude && (
                 <div style={{ padding: '8px 12px', background: '#ecfdf5', borderRadius: '8px', fontSize: '0.78rem', color: '#0ea77b', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  📍 الموقع الجغرافي: {Number((detailVisit as any).latitude).toFixed(5)}, {Number((detailVisit as any).longitude).toFixed(5)}
-                  <a href={`https://maps.google.com/?q=${(detailVisit as any).latitude},${(detailVisit as any).longitude}`} target="_blank"
+                  📍 الموقع الجغرافي: {Number(detailVisit.latitude).toFixed(5)}, {Number(detailVisit.longitude).toFixed(5)}
+                  <a href={`https://maps.google.com/?q=${detailVisit.latitude},${detailVisit.longitude}`} target="_blank"
                     style={{ color: '#1a56db', fontSize: '0.72rem', marginRight: 'auto' }}>فتح في الخريطة ↗</a>
                 </div>
               )}
 
               {detailVisit.specs === 'غير مطابق' && (
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  {(detailVisit as any).severity && (() => {
-                    const s = SEVERITY_STYLE[(detailVisit as any).severity] || SEVERITY_STYLE['متوسط']
-                    return <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: s.bg, color: s.color }}>خطورة: {(detailVisit as any).severity}</span>
+                  {detailVisit.severity && (() => {
+                    const s = SEVERITY_STYLE[detailVisit.severity] || SEVERITY_STYLE['متوسط']
+                    return <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: s.bg, color: s.color }}>خطورة: {detailVisit.severity}</span>
                   })()}
                   {(() => {
-                    const lc = (detailVisit as any).lifecycle || 'رصد'
+                    const lc = detailVisit.lifecycle || 'رصد'
                     const ls = LIFECYCLE_STYLE[lc] || LIFECYCLE_STYLE['رصد']
                     return <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: ls.bg, color: ls.color }}>{ls.icon} {lc}</span>
                   })()}
-                  {(detailVisit as any).responsible_name && (
-                    <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: '#f5f3ff', color: '#7c3aed' }}>👤 {(detailVisit as any).responsible_name}</span>
+                  {detailVisit.responsible_name && (
+                    <span style={{ padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.78rem', background: '#f5f3ff', color: '#7c3aed' }}>👤 {detailVisit.responsible_name}</span>
                   )}
                 </div>
               )}
 
               {detailVisit.corrective && (
                 <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '12px 14px' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#c81e1e', fontWeight: 700, marginBottom: '5px' }}>⚠️ {(detailVisit as any).entry_type === 'ملاحظة' || (detailVisit as any).entry_type === 'مطابقة' ? 'وصف المخالفة' : 'البنود غير المطابقة'}</div>
+                  <div style={{ fontSize: '0.72rem', color: '#c81e1e', fontWeight: 700, marginBottom: '5px' }}>⚠️ {detailVisit.entry_type === 'ملاحظة' || detailVisit.entry_type === 'مطابقة' ? 'وصف المخالفة' : 'البنود غير المطابقة'}</div>
                   <div style={{ fontSize: '0.85rem', color: '#c81e1e', whiteSpace: 'pre-line' }}>{detailVisit.corrective}</div>
                 </div>
               )}
 
-              {(detailVisit as any).entry_type === 'زيارة' && (detailVisit as any).checklist?.length > 0 && (
+              {detailVisit.entry_type === 'زيارة' && !!detailVisit.checklist?.length && (
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: '10px' }}>
-                    قائمة الفحص ({(detailVisit as any).checklist.filter((c: any) => c.result === 'نعم').length} مطابق /
-                    {' '}{(detailVisit as any).checklist.filter((c: any) => c.result === 'لا').length} غير مطابق)
+                    قائمة الفحص ({detailVisit.checklist.filter((c) => c.result === 'نعم').length} مطابق /
+                    {' '}{detailVisit.checklist.filter((c) => c.result === 'لا').length} غير مطابق)
                   </div>
                   <div style={{ border: '1px solid var(--border)', borderRadius: '8px', overflow: 'hidden' }}>
-                    {(detailVisit as any).checklist.map((c: any, i: number) => (
+                    {detailVisit.checklist.map((c, i: number) => (
                       <div key={i} style={{
                         display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: '8px',
                         padding: '8px 12px', alignItems: 'center',
-                        borderBottom: i < (detailVisit as any).checklist.length - 1 ? '1px solid #f1f5f9' : 'none',
+                        borderBottom: i < (detailVisit.checklist?.length ?? 0) - 1 ? '1px solid #f1f5f9' : 'none',
                         background: c.result === 'نعم' ? '#f0fdf4' : c.result === 'لا' ? '#fef2f2' : 'white',
                       }}>
                         <div style={{ fontSize: '0.72rem', color: '#6b7280', textAlign: 'center', fontWeight: 700 }}>{c.no}</div>
@@ -1793,23 +1876,23 @@ export default function QualityPage() {
                 </div>
               )}
 
-              {detailVisit.attachments?.length > 0 && (
+              {!!detailVisit.attachments?.length && (
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px' }}>📷 الصور والمرفقات ({detailVisit.attachments.length})</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
-                    {detailVisit.attachments.map((a: any, i: number) => (
+                    {detailVisit.attachments.map((a, i) => (
                       <a key={i} href={a.data} target="_blank" style={{ borderRadius: '8px', overflow: 'hidden', aspectRatio: '1', display: 'block' }}>
-                        <img src={a.data} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <NextImage unoptimized width={96} height={96} src={a.data || a.url || ''} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       </a>
                     ))}
                   </div>
                 </div>
               )}
 
-              {(detailVisit as any).general_notes && (
+              {detailVisit.general_notes && (
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: '6px' }}>ملاحظات عامة</div>
-                  <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '10px 12px', fontSize: '0.85rem' }}>{(detailVisit as any).general_notes}</div>
+                  <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '10px 12px', fontSize: '0.85rem' }}>{detailVisit.general_notes}</div>
                 </div>
               )}
 
@@ -1824,7 +1907,7 @@ export default function QualityPage() {
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      {corrections[detailVisit.id].map((c: any) => (
+                      {corrections[detailVisit.id].map((c) => (
                         <div key={c.id} style={{
                           border: `1px solid ${c.review_status === 'معتمد' ? '#bbf7d0' : c.review_status === 'مرفوض' ? '#fecaca' : '#fde68a'}`,
                           borderRadius: '8px', overflow: 'hidden',
@@ -1843,11 +1926,11 @@ export default function QualityPage() {
                           </div>
                           <div style={{ padding: '10px 12px', fontSize: '0.82rem' }}>
                             <div>{c.correction_notes}</div>
-                            {c.correction_files?.length > 0 && (
+                            {!!c.correction_files?.length && (
                               <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
-                                {c.correction_files.map((f: any, i: number) => (
+                                {c.correction_files.map((f, i) => (
                                   <a key={i} href={f.data} target="_blank" style={{ width: '50px', height: '50px', borderRadius: '6px', overflow: 'hidden', display: 'block' }}>
-                                    <img src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    <NextImage unoptimized width={96} height={96} src={f.data} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                   </a>
                                 ))}
                               </div>
@@ -1869,7 +1952,7 @@ export default function QualityPage() {
                   )}
 
                   {(() => {
-                    const lc = (detailVisit as any).lifecycle || 'رصد'
+                    const lc = detailVisit.lifecycle || 'رصد'
                     const attempts = corrections[detailVisit.id] || []
                     const lastAttempt = attempts[attempts.length - 1]
                     const awaitingReview = lc === 'تصحيح' && lastAttempt?.review_status === 'بانتظار المراجعة'
@@ -1926,23 +2009,23 @@ export default function QualityPage() {
                     .foot{margin-top:24px;padding-top:12px;border-top:1px solid #e5e7eb;font-size:10px;color:#9ca3af;display:flex;justify-content:space-between}
                     @media print{body{padding:12px}button{display:none}}
                   </style></head><body>
-                  <h1>${(v as any).entry_type === 'مطابقة' ? `🚫 عدم مطابقة ${(v as any).ncr_no||''}` : (v as any).entry_type === 'ملاحظة' ? '⚠️ ملاحظة جودة' : '📋 زيارة تفتيشية — جودة'}</h1>
+                  <h1>${v.entry_type === 'مطابقة' ? `🚫 عدم مطابقة ${v.ncr_no||''}` : v.entry_type === 'ملاحظة' ? '⚠️ ملاحظة جودة' : '📋 زيارة تفتيشية — جودة'}</h1>
                   <div class="sub">${v.date} — ${v.location||''}</div>
                   <div class="grid">
                     <div class="card"><div class="lbl">المهندس</div><div class="val">${v.engineer}</div></div>
                     <div class="card"><div class="lbl">الموقع</div><div class="val">${v.location||'—'}</div></div>
                     <div class="card"><div class="lbl">التاريخ</div><div class="val">${v.date}</div></div>
-                    ${(v as any).ncr_no?`<div class="card"><div class="lbl">رقم NCR</div><div class="val">${(v as any).ncr_no}</div></div>`:''}
+                    ${v.ncr_no?`<div class="card"><div class="lbl">رقم NCR</div><div class="val">${v.ncr_no}</div></div>`:''}
                     <div class="card"><div class="lbl">النتيجة</div><div class="val">${v.specs==='مطابق'?'✅ مطابق':'❌ غير مطابق'}</div></div>
-                    ${(v as any).severity?`<div class="card"><div class="lbl">الخطورة</div><div class="val">${(v as any).severity}</div></div>`:''}
-                    ${(v as any).lifecycle?`<div class="card"><div class="lbl">الحالة</div><div class="val">${(v as any).lifecycle}</div></div>`:''}
-                    ${(v as any).responsible_name?`<div class="card"><div class="lbl">المسؤول</div><div class="val">${(v as any).responsible_name}</div></div>`:''}
+                    ${v.severity?`<div class="card"><div class="lbl">الخطورة</div><div class="val">${v.severity}</div></div>`:''}
+                    ${v.lifecycle?`<div class="card"><div class="lbl">الحالة</div><div class="val">${v.lifecycle}</div></div>`:''}
+                    ${v.responsible_name?`<div class="card"><div class="lbl">المسؤول</div><div class="val">${v.responsible_name}</div></div>`:''}
                   </div>
                   ${v.corrective?`<div class="section"><h3>⚠️ وصف المخالفة</h3><p style="background:#fef2f2;padding:10px;border-radius:6px;color:#b91c1c;font-size:12px">${v.corrective}</p></div>`:''}
-                  ${(v as any).checklist?.length>0?`<div class="section"><h3>قائمة الفحص</h3>${(v as any).checklist.map((c:any)=>`<div class="cl-row ${c.result==='نعم'?'gbg':c.result==='لا'?'rbg':''}"><span style="text-align:center;color:#9ca3af;font-weight:700">${c.no}</span><span>${c.item}</span><span style="font-size:10px;font-weight:700;color:${c.result==='نعم'?'#065f46':c.result==='لا'?'#b91c1c':'#6b7280'}">${c.result==='نعم'?'✅':c.result==='لا'?'❌':'—'}</span></div>`).join('')}</div>`:''}
-                  ${(v as any).general_notes?`<div class="section"><h3>ملاحظات عامة</h3><p style="background:#f8fafc;padding:10px;border-radius:6px;font-size:12px">${(v as any).general_notes}</p></div>`:''}
-                  ${corrs.length>0?`<div class="section"><h3>📜 سجل التصحيح (${corrs.length})</h3>${corrs.map((c:any)=>`<div class="corr"><div class="ch" style="background:${c.review_status==='معتمد'?'#ecfdf5':c.review_status==='مرفوض'?'#fef2f2':'#fffbeb'};color:${c.review_status==='معتمد'?'#065f46':c.review_status==='مرفوض'?'#b91c1c':'#92400e'}">محاولة ${c.attempt_no} — ${c.corrected_by_name} — ${c.review_status}</div><div class="cb">${c.correction_notes||''}${c.rejection_reason?`<p style="color:#b91c1c;margin-top:4px">سبب الرفض: ${c.rejection_reason}</p>`:''}${c.approval_notes?`<p style="color:#065f46;margin-top:4px">ملاحظات: ${c.approval_notes}</p>`:''}</div></div>`).join('')}</div>`:''}
-                  ${v.attachments?.length>0?`<div class="section"><h3>📷 الصور</h3><div class="imgs">${v.attachments.map((a:any)=>`<img src="${a.data}" alt=""/>`).join('')}</div></div>`:''}
+                  ${v.checklist?.length?`<div class="section"><h3>قائمة الفحص</h3>${v.checklist.map((c)=>`<div class="cl-row ${c.result==='نعم'?'gbg':c.result==='لا'?'rbg':''}"><span style="text-align:center;color:#9ca3af;font-weight:700">${c.no}</span><span>${c.item}</span><span style="font-size:10px;font-weight:700;color:${c.result==='نعم'?'#065f46':c.result==='لا'?'#b91c1c':'#6b7280'}">${c.result==='نعم'?'✅':c.result==='لا'?'❌':'—'}</span></div>`).join('')}</div>`:''}
+                  ${v.general_notes?`<div class="section"><h3>ملاحظات عامة</h3><p style="background:#f8fafc;padding:10px;border-radius:6px;font-size:12px">${v.general_notes}</p></div>`:''}
+                  ${corrs.length>0?`<div class="section"><h3>📜 سجل التصحيح (${corrs.length})</h3>${corrs.map((c)=>`<div class="corr"><div class="ch" style="background:${c.review_status==='معتمد'?'#ecfdf5':c.review_status==='مرفوض'?'#fef2f2':'#fffbeb'};color:${c.review_status==='معتمد'?'#065f46':c.review_status==='مرفوض'?'#b91c1c':'#92400e'}">محاولة ${c.attempt_no} — ${c.corrected_by_name} — ${c.review_status}</div><div class="cb">${c.correction_notes||''}${c.rejection_reason?`<p style="color:#b91c1c;margin-top:4px">سبب الرفض: ${c.rejection_reason}</p>`:''}${c.approval_notes?`<p style="color:#065f46;margin-top:4px">ملاحظات: ${c.approval_notes}</p>`:''}</div></div>`).join('')}</div>`:''}
+                  ${v.attachments?.length?`<div class="section"><h3>📷 الصور</h3><div class="imgs">${v.attachments.map(a=>`<img src="${a.data}" alt=""/>`).join('')}</div></div>`:''}
                   <div class="foot"><span>وثيق — نظام إدارة مقاولي الكهرباء</span><span>طُبع في: ${new Date().toLocaleString('ar-SA')}</span></div>
                   <script>setTimeout(()=>window.print(),300)</script>
                 </body></html>`)
@@ -1981,7 +2064,7 @@ export default function QualityPage() {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '8px' }}>نتائج التدقيق</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {detailAudit.findings.map((f: any, i: number) => (
+                    {detailAudit.findings.map((f, i) => (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: f.result === 'مطابق' ? '#f0fdf4' : '#fef2f2', borderRadius: '6px', fontSize: '0.82rem' }}>
                         <span>{f.item}</span>
                         <span style={{ fontWeight: 700, color: f.result === 'مطابق' ? '#0ea77b' : '#c81e1e' }}>{f.result === 'مطابق' ? '✅' : '❌'}</span>
@@ -1994,7 +2077,7 @@ export default function QualityPage() {
             </div>
             <div className="modal-footer">
               <button onClick={() => setDetailAudit(null)} className="btn btn-ghost">إغلاق</button>
-              <button onClick={() => { setEditItem(detailAudit); setDetailAudit(null); setShowModal('audit') }}
+              <button onClick={() => { setEditItem({ kind: 'audit', item: detailAudit }); setDetailAudit(null); setShowModal('audit') }}
                 className="btn btn-primary" style={{ background: '#1a56db' }}>✏️ تعديل</button>
             </div>
           </div>
@@ -2019,7 +2102,7 @@ export default function QualityPage() {
             </div>
             <div className="modal-footer">
               <button onClick={() => setDetailCapa(null)} className="btn btn-ghost">إغلاق</button>
-              <button onClick={() => { setEditItem(detailCapa); setDetailCapa(null); setShowModal('capa') }}
+              <button onClick={() => { setEditItem({ kind: 'capa', item: detailCapa }); setDetailCapa(null); setShowModal('capa') }}
                 className="btn btn-primary" style={{ background: '#7c3aed' }}>✏️ تعديل</button>
             </div>
           </div>
@@ -2052,7 +2135,7 @@ export default function QualityPage() {
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.85rem', marginBottom: '8px' }}>👥 المشاركون ({detailTraining.attendees.length})</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {detailTraining.attendees.map((a: any, i: number) => (
+                    {detailTraining.attendees.map((a, i) => (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#f8fafc', borderRadius: '6px', fontSize: '0.82rem' }}>
                         <span>{a.name}</span>
                         <span style={{ color: a.attended ? '#0ea77b' : '#c81e1e', fontWeight: 700 }}>{a.attended ? '✓ حضر' : '✗ غاب'}</span>
@@ -2064,7 +2147,7 @@ export default function QualityPage() {
             </div>
             <div className="modal-footer">
               <button onClick={() => setDetailTraining(null)} className="btn btn-ghost">إغلاق</button>
-              <button onClick={() => { setEditItem(detailTraining); setDetailTraining(null); setShowModal('training') }}
+              <button onClick={() => { setEditItem({ kind: 'training', item: detailTraining }); setDetailTraining(null); setShowModal('training') }}
                 className="btn btn-primary" style={{ background: '#7c3aed' }}>✏️ تعديل</button>
             </div>
           </div>
@@ -2081,25 +2164,25 @@ export default function QualityPage() {
       )}
       {showModal === 'audit' && (
         <AuditModal projects={projects} tenantId={tenant!.id}
-          editItem={editItem}
+          editItem={editItem?.kind === 'audit' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}
       {showModal === 'cert' && (
         <CertModal employees={employees} tenantId={tenant!.id}
-          editItem={editItem}
+          editItem={editItem?.kind === 'cert' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}
       {showModal === 'capa' && (
         <CapaModal employees={employees} tenantId={tenant!.id}
-          editItem={editItem}
+          editItem={editItem?.kind === 'capa' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}
       {showModal === 'training' && (
         <TrainingModal employees={employees} tenantId={tenant!.id}
-          editItem={editItem}
+          editItem={editItem?.kind === 'training' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}
@@ -2107,14 +2190,14 @@ export default function QualityPage() {
       {showModal === 'feedback' && (
         <CustomerFeedbackModal
           projects={projects} employees={employees}
-          editItem={editItem}
+          editItem={editItem?.kind === 'feedback' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}
 
       {showModal === 'supplier' && (
         <SupplierModal
-          editItem={editItem}
+          editItem={editItem?.kind === 'supplier' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}
@@ -2122,7 +2205,7 @@ export default function QualityPage() {
       {showModal === 'supplier_eval' && (
         <SupplierEvalModal
           suppliers={suppliers} projects={projects}
-          editItem={editItem}
+          editItem={editItem?.kind === 'supplier_eval' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}
@@ -2130,7 +2213,7 @@ export default function QualityPage() {
       {showModal === 'kpi' && (
         <QualityKpiModal
           projects={projects}
-          editItem={editItem}
+          editItem={editItem?.kind === 'kpi' ? editItem.item : undefined}
           onClose={() => { setShowModal(null); setEditItem(null) }}
           onSave={() => { setShowModal(null); setEditItem(null); loadAll() }} />
       )}

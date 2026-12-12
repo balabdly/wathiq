@@ -6,7 +6,14 @@ import { fetchCloseProjects, hasClosureHardBlockers, type CloseProject } from '@
 import { CloseContext, type CloseContextValue } from './CloseContext'
 
 export default function CloseLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}:${state.activeBranch?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant, activeBranch } = useStore()
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
   const pathname = usePathname()
   const isProjectDetail = /\/projects\/close\/\d+/.test(pathname || '')
 
@@ -15,8 +22,8 @@ export default function CloseLayout({ children }: { children: React.ReactNode })
   const [kpis, setKpis] = useState({ total: 0, ready: 0, blocked: 0 })
 
   const reload = useCallback(async () => {
-    if (!tenant) return
-    const { data } = await fetchCloseProjects(tenant.id, activeBranch?.id)
+    if (!tenantId) return
+    const { data } = await fetchCloseProjects(tenantId, branchId)
     const list = data || []
     setProjects(list)
     setKpis({
@@ -24,16 +31,19 @@ export default function CloseLayout({ children }: { children: React.ReactNode })
       ready: list.filter(p => p.closureProgress?.isComplete).length,
       blocked: list.filter(p => hasClosureHardBlockers(p.blockers)).length,
     })
-  }, [tenant?.id, activeBranch?.id])
+  }, [tenantId, branchId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    reload().finally(() => setLoading(false))
-  }, [tenant?.id, activeBranch?.id, reload])
-
-  useEffect(() => { reload() }, [pathname, reload])
-
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void reload().finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [pathname, reload, tenantId])
   const ctx: CloseContextValue = {
     tenantId: tenant?.id || null,
     branchId: activeBranch?.id || null,

@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
-import { Check, Save, Search, Shield, X } from 'lucide-react'
+import { Check, Save, Search, Shield } from 'lucide-react'
 import { PERMISSION_GROUPS, ALL_PERMISSION_IDS, DEFAULT_ROLES_PERMS } from '@/lib/permissions-config'
 
 type Props = {

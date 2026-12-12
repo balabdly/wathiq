@@ -165,7 +165,7 @@ export async function POST(request: Request) {
       admin.from('branches').select('*').eq('tenant_id', emp.tenant_id).order('id'),
     ])
 
-    const { password: _pw, ...safeEmp } = emp
+    const safeEmp = Object.fromEntries(Object.entries(emp).filter(([key]) => key !== 'password'))
     const maxAge = 8 * 60 * 60
     const payload = Buffer.from(JSON.stringify({
       employeeId: emp.id,

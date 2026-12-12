@@ -22,7 +22,8 @@ function TransferModal({ cashAccounts, tenantId, onClose, onSave }: {
     description:     '',
     notes:           '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
   const fromAcc = cashAccounts.find(a => a.id === Number(form.from_account_id))
   const toAcc   = cashAccounts.find(a => a.id === Number(form.to_account_id))
   const sameAcc = form.from_account_id === form.to_account_id

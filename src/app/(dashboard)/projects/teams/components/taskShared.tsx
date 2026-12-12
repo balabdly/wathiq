@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { fetchAssigneeOptions, type AssigneeOption } from '@/lib/project-teams'
 import { TASK_STATUS_STEPS } from '@/lib/project-tasks'
-import { Plus, X, Save, CheckCircle2, Clock, AlertTriangle, Circle } from 'lucide-react'
+import { X, Save, CheckCircle2, Clock, AlertTriangle, Circle } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 export type ProjectTask = {

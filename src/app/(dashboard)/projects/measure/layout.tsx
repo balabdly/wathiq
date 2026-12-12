@@ -6,7 +6,14 @@ import { fetchMeasureProjects, type MeasureProject } from '@/lib/project-measure
 import { MeasureContext, type MeasureContextValue } from './MeasureContext'
 
 export default function MeasureLayout({ children }: { children: React.ReactNode }) {
+  const scope = useStore(state => `${state.tenant?.id ?? ''}:${state.activeBranch?.id ?? ''}`)
+  return <ScopedLayout key={scope}>{children}</ScopedLayout>
+}
+
+function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant, activeBranch } = useStore()
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
   const pathname = usePathname()
   const isProjectDetail = /\/projects\/measure\/\d+/.test(pathname || '')
 
@@ -15,8 +22,8 @@ export default function MeasureLayout({ children }: { children: React.ReactNode 
   const [kpis, setKpis] = useState({ total: 0, ready: 0, inProgress: 0 })
 
   const reload = useCallback(async () => {
-    if (!tenant) return
-    const { data } = await fetchMeasureProjects(tenant.id, activeBranch?.id)
+    if (!tenantId) return
+    const { data } = await fetchMeasureProjects(tenantId, branchId)
     const list = data || []
     setProjects(list)
     setKpis({
@@ -24,16 +31,19 @@ export default function MeasureLayout({ children }: { children: React.ReactNode 
       ready: list.filter(p => p.measureProgress?.isComplete).length,
       inProgress: list.filter(p => !p.measureProgress?.isComplete).length,
     })
-  }, [tenant?.id, activeBranch?.id])
+  }, [tenantId, branchId])
 
   useEffect(() => {
-    if (!tenant) return
-    setLoading(true)
-    reload().finally(() => setLoading(false))
-  }, [tenant?.id, activeBranch?.id, reload])
-
-  useEffect(() => { reload() }, [pathname, reload])
-
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => {
+      void reload().finally(() => { if (current) setLoading(false) })
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [pathname, reload, tenantId])
   const ctx: MeasureContextValue = {
     tenantId: tenant?.id || null,
     branchId: activeBranch?.id || null,

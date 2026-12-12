@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -43,7 +43,7 @@ type WorkOrder = {
   vendor_invoice?: { id: number; invoice_number: string; status: string }
 }
 
-function WOModal({ units, vendors, tenantId, createdBy, onClose, onSave }: {
+function WOModal({ units, vendors, tenantId, onClose, onSave }: {
   units: Unit[]; vendors: Vendor[]; tenantId: string; createdBy?: string
   onClose: () => void; onSave: () => void
 }) {
@@ -409,18 +409,18 @@ export default function FleetMaintenancePage() {
   const [completedSearch, setCompletedSearch] = useState('')
   const [busyId, setBusyId] = useState<number | null>(null)
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
 
     const woRes = await supabase.from('fleet_work_orders')
       .select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .order('opened_at', { ascending: false })
       .limit(100)
 
+    if (!isCurrent()) return
     if (woRes.error) {
       console.error('fleet_work_orders load:', woRes.error)
       toast.error('تعذّر تحميل أوامر العمل: ' + woRes.error.message)
@@ -436,10 +436,10 @@ export default function FleetMaintenancePage() {
     const invoiceIds = Array.from(new Set(rows.map(r => r.vendor_invoice_id).filter((id): id is number => id != null)))
 
     const [uRes, vRes, cRes, unitsRes, vendorsRes, posRes, invRes] = await Promise.all([
-      supabase.from('fleet_units').select('id,fleet_no,name').eq('tenant_id', tenant.id).eq('is_active', true),
-      fetchActiveVendors(tenant.id),
+      supabase.from('fleet_units').select('id,fleet_no,name').eq('tenant_id', tenantId).eq('is_active', true),
+      fetchActiveVendors(tenantId),
       supabase.from('finance_cash_accounts').select('id,name,account_type,account_id')
-        .eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
+        .eq('tenant_id', tenantId).eq('is_active', true).order('name'),
       unitIds.length > 0
         ? supabase.from('fleet_units').select('id,fleet_no,name').in('id', unitIds)
         : Promise.resolve({ data: [] as Unit[], error: null }),
@@ -467,12 +467,23 @@ export default function FleetMaintenancePage() {
       vendor_invoice: row.vendor_invoice_id ? invMap.get(row.vendor_invoice_id) : undefined,
     })) as WorkOrder[]
 
+    if (!isCurrent()) return
     setOrders(list)
     setUnits(uRes.data || [])
     setVendors(vRes)
     setCashAccounts(cRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
 
   async function updateStatus(wo: WorkOrder, status: string) {
     if (status === 'مكتمل' && wo.source === 'داخلي') {
@@ -758,7 +769,7 @@ export default function FleetMaintenancePage() {
                     </button>
                   )}
                   {wo.status === 'مفتوح' && (
-                    <button onClick={() => supabase.from('fleet_work_orders').update({ status: 'قيد التنفيذ' }).eq('id', wo.id).then(load)}
+                    <button onClick={() => supabase.from('fleet_work_orders').update({ status: 'قيد التنفيذ' }).eq('id', wo.id).then(() => load())}
                       className="btn btn-ghost" style={{ fontSize: '0.75rem' }}>بدء التنفيذ</button>
                   )}
                   {wo.status === 'قيد التنفيذ' && (

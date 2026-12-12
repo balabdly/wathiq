@@ -49,7 +49,7 @@ export const visitsApi = {
     return { data: data as Visit[], error }
   },
 
-  async upsert(visit: Partial<Visit>) {
+  async upsert(visit: Omit<Partial<Visit>, 'project_id'> & { project_id?: number | null }) {
     const { data, error } = await supabase
       .from('visits')
       .upsert(visit, { onConflict: 'id' })
@@ -136,11 +136,13 @@ export const ledgerApi = {
 }
 
 // ══ Employees ══
+const employeeFields = 'id, tenant_id, branch_id, code, name, role, username, phone, email, permissions, is_active, created_at'
+
 export const employeesApi = {
   async getAll(tenantId: string) {
     const { data, error } = await supabase
       .from('employees')
-      .select('*')
+      .select(employeeFields)
       .eq('tenant_id', tenantId)
       .order('name')
     return { data: data as Employee[], error }
@@ -150,7 +152,7 @@ export const employeesApi = {
     const { data, error } = await supabase
       .from('employees')
       .upsert(employee, { onConflict: 'id' })
-      .select()
+      .select(employeeFields)
       .single()
     return { data: data as Employee, error }
   },

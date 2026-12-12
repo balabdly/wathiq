@@ -1,8 +1,9 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { getErrorMessage } from '@/lib/utils'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Pencil, Trash2, Search, Package, TrendingDown, Wrench, LogOut } from 'lucide-react'
+import { Plus, X, Save, Pencil, Search, Package } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { journalAssetPurchase, journalAssetCostAdjustment } from '@/lib/journal'
 import { ACC } from '@/lib/account-codes'
@@ -80,7 +81,8 @@ function AssetModal({ asset, accounts, projects, cashAccounts, tenantId, onClose
     expense_account_id:   asset?.expense_account_id  ? String(asset.expense_account_id)  : '',
     notes:                asset?.notes               || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // تعيين الحسابات تلقائياً حسب الفئة والشجرة الخماسية (12x / 125 / 526|5142)
   function applyCategoryAccounts(cat: string, projectId?: string) {
@@ -124,7 +126,7 @@ function AssetModal({ asset, accounts, projects, cashAccounts, tenantId, onClose
       const { count } = await supabase.from('finance_assets').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
       const assetNo = asset?.asset_no || `AST-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
 
-      const payload: Record<string, any> = {
+      const payload = {
         tenant_id: tenantId, asset_no: assetNo,
         name: form.name.trim(), category: form.category,
         description: form.description || null, serial_no: form.serial_no || null,
@@ -142,9 +144,9 @@ function AssetModal({ asset, accounts, projects, cashAccounts, tenantId, onClose
         payment_method: form.payment_method || null,
         notes: form.notes || null,
         status: asset?.status || 'نشط',
+        ...(form.project_id ? { project_id: Number(form.project_id) } : {}),
+        ...(form.cash_account_id ? { cash_account_id: Number(form.cash_account_id) } : {}),
       }
-      if (form.project_id)      payload.project_id      = Number(form.project_id)
-      if (form.cash_account_id) payload.cash_account_id = Number(form.cash_account_id)
 
       let savedId: number | null = null
       const oldTotal = asset ? Number(asset.total_cost) : 0
@@ -210,15 +212,18 @@ function AssetModal({ asset, accounts, projects, cashAccounts, tenantId, onClose
 
       toast.success(asset ? 'تم التعديل ✅' : `✅ تم تسجيل الأصل (${assetNo})`)
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 
   // تعيين الحسابات تلقائياً عند فتح المودال لأول مرة
+  const setInitialAccounts = useEffectEvent(() => applyCategoryAccounts(form.category, form.project_id))
   useEffect(() => {
-    if (!asset && accounts.length) applyCategoryAccounts(form.category, form.project_id)
-  }, [accounts.length])
+    if (asset || !accounts.length) return
+    const timer = window.setTimeout(() => { setInitialAccounts() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [asset, accounts.length])
 
   const expenseAccounts = filterDepreciationExpenseAccounts(accounts)
   const assetAccounts   = filterAssetLeafAccounts(accounts)
@@ -403,7 +408,11 @@ function AssetModal({ asset, accounts, projects, cashAccounts, tenantId, onClose
 // الصفحة الرئيسية
 // ════════════════════════════════════════
 export default function AssetsPage() {
-  const { tenant } = useStore()
+  const tenantId = useStore(state => state.tenant?.id)
+  return <TenantAssets key={tenantId} tenantId={tenantId} />
+}
+
+function TenantAssets({ tenantId }: { tenantId?: string }) {
   const [assets,       setAssets]       = useState<Asset[]>([])
   const [accounts,     setAccounts]     = useState<Account[]>([])
   const [projects,     setProjects]     = useState<Project[]>([])
@@ -414,24 +423,33 @@ export default function AssetsPage() {
   const [showModal,    setShowModal]    = useState(false)
   const [editAsset,    setEditAsset]    = useState<Asset | null>(null)
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
-
-  async function loadAll() {
-    if (!tenant) return
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [assetsRes, accRes, projRes, cashRes] = await Promise.all([
       supabase.from('finance_assets').select('*, project:projects(name), asset_account:finance_accounts!finance_assets_asset_account_id_fkey(code,name)')
-        .eq('tenant_id', tenant.id).order('asset_no'),
-      supabase.from('finance_accounts').select('id,code,name,is_parent').eq('tenant_id', tenant.id).eq('is_active', true).order('code'),
-      supabase.from('projects').select('id,name').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenant.id).eq('is_active', true),
+        .eq('tenant_id', tenantId).order('asset_no').overrideTypes<Asset[], { merge: false }>(),
+      supabase.from('finance_accounts').select('id,code,name,is_parent').eq('tenant_id', tenantId).eq('is_active', true).order('code'),
+      supabase.from('projects').select('id,name').eq('tenant_id', tenantId).order('name'),
+      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenantId).eq('is_active', true),
     ])
+    if (!isCurrent()) return
     setAssets(assetsRes.data || [])
     setAccounts(accRes.data || [])
     setProjects(projRes.data || [])
     setCashAccounts(cashRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadAll])
 
   const filtered = assets.filter(a => {
     const matchSearch = !search || a.name.includes(search) || a.asset_no.includes(search)
@@ -472,8 +490,8 @@ export default function AssetsPage() {
         ].map(kpi => (
           <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '6px' }}>{kpi.icon} {kpi.label}</div>
-            <div style={{ fontSize: (kpi as any).isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>
-              {(kpi as any).isCount ? kpi.value : kpi.value + ' ر.س'}
+            <div style={{ fontSize: kpi.isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>
+              {kpi.isCount ? kpi.value : kpi.value + ' ر.س'}
             </div>
           </div>
         ))}
@@ -543,7 +561,7 @@ export default function AssetsPage() {
                           <span style={{ fontSize: '0.72rem', color: 'var(--text3)', whiteSpace: 'nowrap' }}>{fmtP(depPct)}</span>
                         </div>
                       </td>
-                      <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#1a56db' }}>{(asset as any).project?.name || '—'}</td>
+                      <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: '#1a56db' }}>{asset.project?.name || '—'}</td>
                       <td style={{ padding: '10px 12px' }}>
                         <span style={{ fontSize: '0.72rem', padding: '2px 8px', borderRadius: '20px', fontWeight: 700, background: statusStyle.bg, color: statusStyle.color }}>{asset.status}</span>
                       </td>
@@ -570,13 +588,13 @@ export default function AssetsPage() {
         </div>
       )}
 
-      {showModal && (
+      {tenantId && showModal && (
         <AssetModal
           asset={editAsset}
           accounts={accounts}
           projects={projects}
           cashAccounts={cashAccounts}
-          tenantId={tenant!.id}
+          tenantId={tenantId}
           onClose={() => { setShowModal(false); setEditAsset(null) }}
           onSave={() => { setShowModal(false); setEditAsset(null); loadAll() }}
         />

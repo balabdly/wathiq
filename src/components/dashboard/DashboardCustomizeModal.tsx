@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { X, LayoutGrid, RotateCcw } from 'lucide-react'
 import {
   DASHBOARD_BLOCK_SECTIONS,
@@ -46,12 +46,13 @@ function ToggleRow({ label, checked, disabled, onChange }: {
   )
 }
 
-export default function DashboardCustomizeModal({ open, onClose, sections, access, onChange }: Props) {
-  const [draft, setDraft] = useState(sections)
-
-  useEffect(() => { if (open) setDraft(sections) }, [open, sections])
-
+export default function DashboardCustomizeModal({ open, ...props }: Props) {
   if (!open) return null
+  return <DashboardCustomization key={JSON.stringify(props.sections)} {...props} />
+}
+
+function DashboardCustomization({ onClose, sections, access, onChange }: Omit<Props, 'open'>) {
+  const [draft, setDraft] = useState(sections)
 
   function setKey(key: DashboardSectionKey, visible: boolean) {
     setDraft(prev => ({ ...prev, [key]: visible }))

@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 /** حمولة الفرق — مشاريع نشطة، مهام، NCR */
 
 import { isTaskOpen } from '@/lib/project-tasks'
@@ -22,8 +24,16 @@ function isActiveProject(status: string | undefined): boolean {
   return !CLOSED_STATUSES.has(status)
 }
 
+type WorkloadTeam = {
+  id: number
+  name: string
+  team_type: string
+  specialization?: string | null
+  lead?: { name: string } | { name: string }[] | null
+}
+
 export async function fetchTeamWorkload(
-  supabase: { from: (t: string) => any },
+  supabase: Pick<SupabaseClient, 'from'>,
   tenantId: string,
   branchId: number,
 ): Promise<TeamWorkloadRow[]> {
@@ -33,7 +43,7 @@ export async function fetchTeamWorkload(
       .eq('tenant_id', tenantId)
       .eq('branch_id', branchId)
       .eq('is_active', true)
-      .order('name'),
+      .order('name').overrideTypes<WorkloadTeam[], { merge: false }>(),
     supabase.from('projects')
       .select('id, team_id, status')
       .eq('tenant_id', tenantId)
@@ -84,12 +94,12 @@ export async function fetchTeamWorkload(
     activeByTeam[p.team_id] = (activeByTeam[p.team_id] || 0) + 1
   })
 
-  return teams.map((t: { id: number; name: string; team_type: string; specialization?: string | null; lead?: { name: string } | null }) => ({
+  return teams.map(t => ({
     team_id: t.id,
     team_name: t.name,
     team_type: formatTeamTypeLabel(t),
     specialization: t.specialization,
-    lead_name: t.lead?.name,
+    lead_name: (Array.isArray(t.lead) ? t.lead[0] : t.lead)?.name,
     member_count: memberCount[t.id] || 0,
     active_projects: activeByTeam[t.id] || 0,
     open_tasks: tasksByTeam[t.id] || 0,

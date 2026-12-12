@@ -7,7 +7,30 @@ import toast from 'react-hot-toast'
 
 type Project  = { id: number; name: string }
 type Employee = { id: number; name: string; job_title?: string }
-type Props = { projects: Project[]; employees: Employee[]; editItem?: any; onClose: () => void; onSave: () => void }
+type FeedbackRecord = {
+  id: number
+  assigned_to_id?: number | string | null
+  assigned_to_name?: string | null
+  category?: string | null
+  client_name?: string | null
+  contact_info?: string | null
+  date?: string | null
+  description?: string | null
+  notes?: string | null
+  project_id?: number | string | null
+  ref_no?: string | null
+  resolution?: string | null
+  response_date?: string | null
+  response_due?: string | null
+  response_text?: string | null
+  satisfaction_rating?: number | string | null
+  severity?: string | null
+  source?: string | null
+  status?: string | null
+  type?: string | null
+}
+
+type Props = { projects: Project[]; employees: Employee[]; editItem?: FeedbackRecord | null; onClose: () => void; onSave: () => void }
 
 export default function CustomerFeedbackModal({ projects, employees, editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
@@ -16,23 +39,24 @@ export default function CustomerFeedbackModal({ projects, employees, editItem, o
     type:             editItem?.type             || 'شكوى',
     source:           editItem?.source           || 'عميل مباشر',
     date:             editItem?.date             || new Date().toISOString().split('T')[0],
-    project_id:       editItem?.project_id       || '',
+    project_id:       String(editItem?.project_id || ''),
     client_name:      editItem?.client_name      || '',
     contact_info:     editItem?.contact_info     || '',
     description:      editItem?.description      || '',
     category:         editItem?.category         || '',
     severity:         editItem?.severity         || 'متوسطة',
-    assigned_to_id:   editItem?.assigned_to_id   || '',
+    assigned_to_id:   String(editItem?.assigned_to_id || ''),
     assigned_to_name: editItem?.assigned_to_name || '',
     response_due:     editItem?.response_due     || '',
     response_text:    editItem?.response_text    || '',
     response_date:    editItem?.response_date    || '',
     resolution:       editItem?.resolution       || '',
-    satisfaction_rating: editItem?.satisfaction_rating || '',
+    satisfaction_rating: (editItem?.satisfaction_rating || '') as string | number,
     status:           editItem?.status           || 'مفتوح',
     notes:            editItem?.notes            || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const TYPE_COLORS: Record<string, string> = {
     'شكوى':      '#dc2626',
@@ -53,15 +77,15 @@ export default function CustomerFeedbackModal({ projects, employees, editItem, o
         .select('*', { count: 'exact', head: true }).eq('tenant_id', tenant?.id)
       refNo = `QF-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
     }
-    const payload: Record<string, any> = {
-      ...form,
+    const { project_id, assigned_to_id, ...fields } = form
+    const payload = {
+      ...fields,
       ref_no:    refNo,
       tenant_id: tenant?.id,
       satisfaction_rating: form.satisfaction_rating ? Number(form.satisfaction_rating) : null,
+      project_id: project_id ? Number(project_id) : null,
+      ...(assigned_to_id ? { assigned_to_id: Number(assigned_to_id) } : {}),
     }
-    if (form.project_id)     payload.project_id     = Number(form.project_id)
-    if (form.assigned_to_id) payload.assigned_to_id = Number(form.assigned_to_id)
-    else delete payload.assigned_to_id
 
     const { error } = editItem
       ? await supabase.from('quality_customer_feedback').update(payload).eq('id', editItem.id)
@@ -216,7 +240,7 @@ export default function CustomerFeedbackModal({ projects, employees, editItem, o
           </div>
 
           <div style={{ padding: '8px 12px', background: '#eff6ff', borderRadius: 8, fontSize: '0.76rem', color: '#1a56db' }}>
-            💡 إذا أفضت هذه الشكوى لإجراء تحسين، يمكنك إنشاء CAPA مرتبطة من تاب "إجراءات التحسين المستمر"
+            💡 إذا أفضت هذه الشكوى لإجراء تحسين، يمكنك إنشاء CAPA مرتبطة من تاب &quot;إجراءات التحسين المستمر&quot;
           </div>
         </div>
         <div className="modal-footer">

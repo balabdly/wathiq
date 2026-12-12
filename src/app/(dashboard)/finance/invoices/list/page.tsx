@@ -1,6 +1,9 @@
 // src/app/(dashboard)/finance/invoices/list/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import NextImage from 'next/image'
+import { escapeHtml } from '@/lib/escape-html'
+import { qrImageDataUrl } from '@/lib/qr-image'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Search, Eye, Printer, Pencil, Trash2, FileText, Package, Tag, AlertCircle, CheckCircle, RotateCcw } from 'lucide-react'
@@ -37,12 +40,14 @@ function generateZATCAQR(company: Company, invoice: Partial<Invoice>): string {
 // ════════════════════════════════════════
 // مكوّن: بنود الفاتورة — مع اختيار من الكتالوج
 // ════════════════════════════════════════
+type EditableInvoiceItem = Omit<InvoiceItem, 'quantity' | 'unit_price'> & { quantity: number | string; unit_price: number | string }
+
 function ItemsTable({ items, onChange, catalogItems }: {
-  items: InvoiceItem[]
-  onChange: (items: InvoiceItem[]) => void
+  items: EditableInvoiceItem[]
+  onChange: (items: EditableInvoiceItem[]) => void
   catalogItems: CatalogItem[]
 }) {
-  function update(idx: number, k: keyof InvoiceItem, v: any) {
+  function update<K extends keyof EditableInvoiceItem>(idx: number, k: K, v: EditableInvoiceItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') {
@@ -145,7 +150,7 @@ function printInvoice(invoice: Invoice, items: InvoiceItem[], company: Company, 
   const title = 'فاتورة ضريبية'
   const qr = generateZATCAQR(company, invoice)
   const html = `<!DOCTYPE html><html dir="rtl" lang="ar">
-<head><meta charset="UTF-8"><title>${title} — ${invoice.invoice_number}</title>
+<head><meta charset="UTF-8"><title>${title} — ${escapeHtml(invoice.invoice_number)}</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#f1f5f9;padding:20px;color:#1e293b}
@@ -174,40 +179,40 @@ td{padding:10px 12px;font-size:13px}
 <div class="page">
 <div class="header">
   <div>
-    <div class="company-name">${company.name || ''}</div>
-    ${company.name_en ? `<div style="font-size:13px;color:#64748b;margin-bottom:4px">${company.name_en}</div>` : ''}
+    <div class="company-name">${escapeHtml(company.name || '')}</div>
+    ${company.name_en ? `<div style="font-size:13px;color:#64748b;margin-bottom:4px">${escapeHtml(company.name_en)}</div>` : ''}
     <div class="company-info">
-      ${company.vat_number ? `الرقم الضريبي: ${company.vat_number}<br>` : ''}
-      ${company.cr_number  ? `السجل التجاري: ${company.cr_number}<br>` : ''}
-      ${[company.street, company.district, company.city].filter(Boolean).join('، ')}
+      ${company.vat_number ? `الرقم الضريبي: ${escapeHtml(company.vat_number)}<br>` : ''}
+      ${company.cr_number  ? `السجل التجاري: ${escapeHtml(company.cr_number)}<br>` : ''}
+      ${escapeHtml([company.street, company.district, company.city].filter(Boolean).join('، '))}
     </div>
   </div>
   <div class="inv-badge">
     <div style="font-size:11px;opacity:0.85">${title}</div>
-    <div class="num">${invoice.invoice_number}</div>
-    <div style="font-size:11px;margin-top:4px;opacity:0.85">${invoice.invoice_date}</div>
+    <div class="num">${escapeHtml(invoice.invoice_number)}</div>
+    <div style="font-size:11px;margin-top:4px;opacity:0.85">${escapeHtml(invoice.invoice_date)}</div>
   </div>
 </div>
 <div class="info-grid">
-  <div class="info-item"><div class="info-label">العميل</div><div class="info-value">${invoice.client_name}</div>${invoice.client_vat ? `<div style="font-size:11px;color:#64748b">الرقم الضريبي: ${invoice.client_vat}</div>` : ''}${client && [client.street, client.district, client.city].filter(Boolean).length ? `<div style="font-size:11px;color:#64748b">العنوان: ${[client.street, client.district, client.city].filter(Boolean).join('، ')}</div>` : ''}${client?.phone ? `<div style="font-size:11px;color:#64748b">هاتف: ${client.phone}</div>` : ''}</div>
-  <div class="info-item"><div class="info-label">تاريخ الفاتورة</div><div class="info-value">${invoice.invoice_date}</div></div>
-  ${invoice.due_date ? `<div class="info-item"><div class="info-label">تاريخ الاستحقاق</div><div class="info-value">${invoice.due_date}</div></div>` : ''}
-  ${invoice.extract_ref ? `<div class="info-item"><div class="info-label">رقم المستخلص</div><div class="info-value">${invoice.extract_ref}</div></div>` : ''}
+  <div class="info-item"><div class="info-label">العميل</div><div class="info-value">${escapeHtml(invoice.client_name)}</div>${invoice.client_vat ? `<div style="font-size:11px;color:#64748b">الرقم الضريبي: ${escapeHtml(invoice.client_vat)}</div>` : ''}${client && [client.street, client.district, client.city].filter(Boolean).length ? `<div style="font-size:11px;color:#64748b">العنوان: ${[client.street, client.district, client.city].filter(Boolean).join('، ')}</div>` : ''}${client?.phone ? `<div style="font-size:11px;color:#64748b">هاتف: ${client.phone}</div>` : ''}</div>
+  <div class="info-item"><div class="info-label">تاريخ الفاتورة</div><div class="info-value">${escapeHtml(invoice.invoice_date)}</div></div>
+  ${invoice.due_date ? `<div class="info-item"><div class="info-label">تاريخ الاستحقاق</div><div class="info-value">${escapeHtml(invoice.due_date)}</div></div>` : ''}
+  ${invoice.extract_ref ? `<div class="info-item"><div class="info-label">رقم المستخلص</div><div class="info-value">${escapeHtml(invoice.extract_ref)}</div></div>` : ''}
 </div>
 <table>
 <thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead>
 <tbody>
-${items.map(i => `<tr><td>${i.description}</td><td>${i.quantity}</td><td>${i.unit}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}
+${items.map(i => `<tr><td>${escapeHtml(i.description)}</td><td>${escapeHtml(i.quantity)}</td><td>${escapeHtml(i.unit)}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}
 </tbody>
 </table>
 <div class="totals">
 <div class="totals-box">
   <div class="total-row"><span>المجموع قبل الضريبة</span><span>${Number(invoice.subtotal).toLocaleString()} ر.س</span></div>
-  <div class="total-row"><span>ضريبة القيمة المضافة (${invoice.vat_rate}%)</span><span>${Number(invoice.vat_amount).toLocaleString()} ر.س</span></div>
+  <div class="total-row"><span>ضريبة القيمة المضافة (${escapeHtml(invoice.vat_rate)}%)</span><span>${Number(invoice.vat_amount).toLocaleString()} ر.س</span></div>
   <div class="total-final"><span>الإجمالي</span><span>${Number(invoice.total_amount).toLocaleString()} ر.س</span></div>
 </div>
 </div>
-${qr ? `<div style="text-align:center;margin-top:16px"><img src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(qr)}" /><div style="font-size:10px;color:#94a3b8;margin-top:4px">QR Code — ZATCA Phase 1</div></div>` : ''}
+${qr ? `<div style="text-align:center;margin-top:16px"><img src="${qrImageDataUrl(qr)}" width="120" height="120" alt="QR ZATCA" /><div style="font-size:10px;color:#94a3b8;margin-top:4px">QR Code — ZATCA Phase 1</div></div>` : ''}
 </div></body></html>`
   const w = window.open('', '_blank')
   if (!w) return
@@ -226,16 +231,25 @@ function CatalogModal({ tenantId, onClose }: { tenantId: string; onClose: () => 
   const [editItem, setEditItem] = useState<CatalogItem | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState({ name: '', item_type: 'خدمة', unit: 'وحدة', unit_price: '0', is_active: true })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
-  useEffect(() => { loadItems() }, [])
-
-  async function loadItems() {
+  const loadItems = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const { data } = await supabase.from('finance_catalog_items').select('*').eq('tenant_id', tenantId).order('item_type').order('name')
+    if (!isCurrent()) return
     setItems(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadItems(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadItems])
 
   function openAdd() { setEditItem(null); setForm({ name: '', item_type: 'خدمة', unit: 'وحدة', unit_price: '0', is_active: true }); setShowForm(true) }
   function openEdit(item: CatalogItem) { setEditItem(item); setForm({ name: item.name, item_type: item.item_type, unit: item.unit, unit_price: String(item.unit_price), is_active: item.is_active }); setShowForm(true) }
@@ -331,13 +345,13 @@ function CatalogModal({ tenantId, onClose }: { tenantId: string; onClose: () => 
 // ════════════════════════════════════════
 // مودال: إنشاء / تعديل فاتورة
 // ════════════════════════════════════════
-function InvoiceModal({ invoice, clients, projects, company, tenantId, catalogItems, onClose, onSave }: {
+function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onClose, onSave }: {
   invoice: Invoice | null; clients: Client[]; projects: Project[]
   company: Company; tenantId: string; catalogItems: CatalogItem[]
   onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
-  const [items, setItems]   = useState<InvoiceItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [items, setItems]   = useState<EditableInvoiceItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const [attachments, setAttachments] = useState<FinanceAttachment[]>([])
   const today = new Date().toISOString().split('T')[0]
 
@@ -347,22 +361,27 @@ function InvoiceModal({ invoice, clients, projects, company, tenantId, catalogIt
     project_id: invoice?.project_id ? String(invoice.project_id) : '', extract_ref: invoice?.extract_ref || '',
     vat_rate: invoice?.vat_rate ?? 15, notes: invoice?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
+  const invoiceId = invoice?.id
   useEffect(() => {
-    if (invoice) { loadItems(); loadAttachments(tenantId, 'فاتورة مبيعات', invoice.id).then(setAttachments) }
-    else generateNumber()
-  }, [])
-
-  async function loadItems() {
-    const { data } = await supabase.from('finance_invoice_items').select('*').eq('invoice_id', invoice!.id).order('id')
-    if (data && data.length > 0) setItems(data)
-  }
-
-  async function generateNumber() {
-    const { count } = await supabase.from('finance_invoices').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    set('invoice_number', `INV-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
-  }
+    let current = true
+    if (invoiceId) {
+      void supabase.from('finance_invoice_items').select('*').eq('invoice_id', invoiceId).order('id')
+        .then(({ data }) => { if (current && data?.length) setItems(data) })
+      void loadAttachments(tenantId, 'فاتورة مبيعات', invoiceId)
+        .then(files => { if (current) setAttachments(files) })
+    } else {
+      void supabase.from('finance_invoices').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
+        .then(({ count }) => {
+          if (!current) return
+          const number = `INV-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
+          setForm(previous => previous.invoice_number ? previous : { ...previous, invoice_number: number })
+        })
+    }
+    return () => { current = false }
+  }, [invoiceId, tenantId])
 
   const selectedClient = clients.find(c => c.id === Number(form.client_id))
   const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
@@ -547,7 +566,7 @@ function InvoiceViewModal({ invoice, items, company, client, onClose, onPrint }:
             <TotalsBox subtotal={Number(invoice.subtotal)} vatRate={invoice.vat_rate} vatAmount={Number(invoice.vat_amount)} total={Number(invoice.total_amount)} />
             {qr && (
               <div style={{ textAlign: 'center', marginTop: '12px' }}>
-                <img src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(qr)}`} alt="QR ZATCA" />
+                <NextImage unoptimized src={qrImageDataUrl(qr)} width={100} height={100} alt="QR ZATCA" />
                 <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: '4px' }}>ZATCA QR — المرحلة الأولى</div>
               </div>
             )}
@@ -569,18 +588,26 @@ function PaymentModal({ invoice, tenantId, onClose, onSave }: { invoice: Invoice
   const [cnTotal, setCnTotal]           = useState<number>(0)
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({ payment_date: today, payment_method: 'تحويل بنكي', cash_account_id: '', reference: '', notes: '' })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
+  const { id: invoiceId, total_amount: invoiceTotal } = invoice
   useEffect(() => {
-    supabase.from('finance_cash_accounts').select('*, fa:finance_accounts(code)').eq('tenant_id', tenantId).eq('is_active', true).order('name')
-      .then(({ data }) => setCashAccounts((data || []).map((a: any) => ({ ...a, account_code: a.fa?.code }))))
-    supabase.from('finance_credit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invoice.id)
+    let current = true
+    void supabase.from('finance_cash_accounts').select('*, fa:finance_accounts(code)').eq('tenant_id', tenantId).eq('is_active', true).order('name')
+      .overrideTypes<(CashAccount & { fa: { code: string } | null })[], { merge: false }>()
       .then(({ data }) => {
-        const cn = (data || []).reduce((s: number, n: any) => s + Number(n.total_amount), 0)
-        setCnTotal(cn)
-        setNetDue(Math.max(0, Number(invoice.total_amount) - cn))
+        if (current) setCashAccounts((data || []).map(account => ({ ...account, account_code: account.fa?.code })))
       })
-  }, [])
+    void supabase.from('finance_credit_notes').select('total_amount').eq('tenant_id', tenantId).eq('original_invoice_id', invoiceId)
+      .then(({ data }) => {
+        if (!current) return
+        const total = (data || []).reduce((sum, note) => sum + Number(note.total_amount), 0)
+        setCnTotal(total)
+        setNetDue(Math.max(0, Number(invoiceTotal) - total))
+      })
+    return () => { current = false }
+  }, [tenantId, invoiceId, invoiceTotal])
 
   const bankAccounts    = cashAccounts.filter(a => a.account_type === 'بنك' || a.account_type === 'حساب بنكي')
   const cashBoxes       = cashAccounts.filter(a => a.account_type === 'صندوق' || a.account_type === 'نقدية')
@@ -707,7 +734,7 @@ export default function SalesInvoicesListPage() {
   const [paymentInvoice, setPaymentInvoice]     = useState<Invoice | null>(null)
   const [showCatalogModal, setShowCatalogModal] = useState(false)
 
-  useEffect(() => { if (tenantId) { loadInvoices(1, filterStatus, search); loadCreditNotesFlags() } }, [tenantId])
+  const invoiceRequest = useRef(0)
 
   // ══ إشعارات دائنة (غير ملغاة) مجمعة حسب الفاتورة — لحساب الحالة العرضية والشارات ══
   const cnByInvoice: Record<number, number> = {}
@@ -720,11 +747,12 @@ export default function SalesInvoicesListPage() {
   async function loadCreditNotesFlags() {
     if (!tenantId) return
     const { data } = await supabase.from('finance_credit_notes').select('original_invoice_id, total_amount, status').eq('tenant_id', tenantId)
-    setCreditNotes((data || []) as any)
+    setCreditNotes((data || []))
   }
 
   async function loadInvoices(page: number, status: string, q: string) {
     if (!tenantId) return
+    const request = ++invoiceRequest.current
     setLoading(true)
     try {
       const from = (page - 1) * 50
@@ -733,17 +761,29 @@ export default function SalesInvoicesListPage() {
       if (status && status !== 'الكل') query = query.eq('status', status)
       if (q) query = query.or(`invoice_number.ilike.%${q}%,client_name.ilike.%${q}%`)
       const { data, count, error } = await query.range(from, to)
+      if (request !== invoiceRequest.current) return
       if (error) { console.error('[loadInvoices]', error.message); setInvoices([]); return }
       setInvoices(data || [])
       invPagination.setPage(page)
       invPagination.setTotal(count || 0)
     } catch (err) {
+      if (request !== invoiceRequest.current) return
       console.error('[loadInvoices] استثناء:', err)
       setInvoices([])
     } finally {
-      setLoading(false)
+      if (request === invoiceRequest.current) setLoading(false)
     }
   }
+
+  const loadInitialInvoices = useEffectEvent(() => {
+    void loadInvoices(1, filterStatus, search)
+    void loadCreditNotesFlags()
+  })
+  useEffect(() => {
+    if (!tenantId) return
+    const timer = window.setTimeout(() => { loadInitialInvoices() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [tenantId])
 
   async function handleViewInvoice(inv: Invoice) {
     const { data: items } = await supabase.from('finance_invoice_items').select('*').eq('invoice_id', inv.id).order('id')

@@ -66,7 +66,6 @@ export async function loadDashboardStats(tenantId: string): Promise<DashboardSta
   const thisMonth = now.getMonth() + 1
   const thisYear = now.getFullYear()
   const monthStart = `${thisYear}-${String(thisMonth).padStart(2, '0')}-01`
-  const today = now.toISOString().split('T')[0]
   const in60Days = new Date(now.getTime() + 60 * 86400000).toISOString().split('T')[0]
 
   const [

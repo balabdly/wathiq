@@ -1,23 +1,29 @@
 // src/app/(dashboard)/finance/expenses/list/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { getErrorMessage } from '@/lib/utils'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Pencil, Trash2, Search, Receipt } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { usePagination } from '@/hooks/usePagination'
-import { createJournalEntry, getCashAccountCode, journalExpense, nextDocNumber, confirmCashSpendById } from '@/lib/journal'
+import { getCashAccountCode, journalExpense, nextDocNumber, confirmCashSpendById } from '@/lib/journal'
 import { useExpenses } from '../ExpensesContext'
-import type { Expense, Account, CostCenter, Project, Vendor } from '@/lib/expenses-types'
+import type { Expense, Account, CostCenter, Project, Vendor, CashAccount } from '@/lib/expenses-types'
 import { CATEGORIES, STATUS_COLOR, TYPE_COLOR, fmt } from '@/lib/expenses-types'
 
 // ════════════════════════════════════════
 // مكوّن: اختيار حساب الدفع (بنك / صندوق / عهدة)
 // ════════════════════════════════════════
+type CashCustody = {
+  id: number; custody_no: string; employee_name: string
+  amount: number | string; settled_amount: number | string | null
+}
+
 function CashAccountSelector({ paymentMethod, value, tenantId, onChange }: {
   paymentMethod: string; value: string; tenantId: string; onChange: (v: string) => void
 }) {
-  const [cashAccounts, setCashAccounts] = useState<any[]>([])
-  const [custodies,    setCustodies]    = useState<any[]>([])
+  const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
+  const [custodies,    setCustodies]    = useState<CashCustody[]>([])
 
   useEffect(() => {
     supabase.from('finance_cash_accounts').select('*').eq('tenant_id', tenantId).eq('is_active', true).order('name')
@@ -160,7 +166,8 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
     status:          expense?.status          || 'مدفوع',
     notes:           expense?.notes           || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // هل النوع مشاريع؟
   const isProject = form.expense_type === 'مشاريع'
@@ -174,8 +181,8 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
   // فلترة الحسابات المحاسبية — فروع فقط (is_parent = false)
   // فقط حسابات المصروفات والتكلفة الفرعية — قاعدة محاسبية صارمة
   const leafAccounts = accounts.filter(a =>
-    !(a as any).is_parent &&
-    ['مصروفات', 'تكلفة'].includes((a as any).account_type)
+    !a.is_parent &&
+    ['مصروفات', 'تكلفة'].includes(a.account_type)
   )
 
   async function handleSave() {
@@ -203,7 +210,7 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
       const expenseNumber = expense?.expense_number || (await nextDocNumber(tenantId, 'EXP', 'EXP'))!
 
       // الفئة: فقط لمصروفات المشاريع
-      const payload: Record<string, any> = {
+      const payload = {
         tenant_id: tenantId, expense_number: expenseNumber,
         expense_date: form.expense_date, expense_type: form.expense_type,
         category: null, description: form.description.trim(),
@@ -213,15 +220,11 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
         vendor_name: form.vendor_name.trim() || null,
         receipt_no: form.receipt_no.trim() || null,
         status: form.status, notes: form.notes || null,
+        ...(form.cash_account_id.startsWith('cash:') ? { cash_account_id: Number(form.cash_account_id.slice(5)) } : {}),
+        ...(form.cost_center_id ? { cost_center_id: Number(form.cost_center_id) } : {}),
+        ...(form.vendor_id ? { vendor_id: Number(form.vendor_id) } : {}),
+        ...(isProject && form.project_id ? { project_id: Number(form.project_id) } : {}),
       }
-      // استخراج cash_account_id الحقيقي (بدون prefix)
-      if (form.cash_account_id && form.cash_account_id.startsWith('cash:')) {
-        payload.cash_account_id = Number(form.cash_account_id.replace('cash:', ''))
-      }
-      if (form.cost_center_id)  payload.cost_center_id  = Number(form.cost_center_id)
-      if (form.vendor_id)       payload.vendor_id        = Number(form.vendor_id)
-      // المشروع فقط لنوع مشاريع
-      if (isProject && form.project_id) payload.project_id = Number(form.project_id)
 
       let savedId: number | null = null
       if (expense?.id) {
@@ -282,15 +285,14 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
       }
       toast.success(expense ? 'تم التعديل ✅' : 'تم الحفظ ✅')
       onSave()
-    } catch (err: any) {
-      toast.error('خطأ: ' + err.message)
+    } catch (err) {
+      toast.error('خطأ: ' + getErrorMessage(err))
     } finally { setSaving(false) }
   }
 
   const TYPE_COLOR: Record<string, string> = {
     'مشاريع': '#1a56db', 'تشغيلي': '#e6820a', 'إداري': '#6b7280'
   }
-  const typeColor = TYPE_COLOR[form.expense_type] || '#374151'
 
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -448,6 +450,11 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
 // الصفحة
 // ════════════════════════════════════════
 export default function ExpensesListPage() {
+  const tenantId = useExpenses().tenantId
+  return <ScopedExpenses key={tenantId} />
+}
+
+function ScopedExpenses() {
   const { tenantId, accounts, costCenters, projects, vendors } = useExpenses()
   const [expenseTab, setExpenseTab] = useState<'مشاريع' | 'تشغيلي' | 'إداري'>('مشاريع')
   const pagination = usePagination(50)
@@ -457,10 +464,11 @@ export default function ExpensesListPage() {
   const [showExpModal, setShowExpModal] = useState(false)
   const [editExpense, setEditExpense]   = useState<Expense | null>(null)
 
-  useEffect(() => { if (tenantId) loadExpenses(1, expenseTab, search) }, [tenantId])
+  const expenseRequest = useRef(0)
 
   async function loadExpenses(page = 1, tab = expenseTab, q = search) {
     if (!tenantId) return
+    const request = ++expenseRequest.current
     setLoading(true)
     const from = (page - 1) * 50, to = from + 49
     let query = supabase.from('finance_expenses')
@@ -468,11 +476,19 @@ export default function ExpensesListPage() {
       .eq('tenant_id', tenantId).eq('expense_type', tab)
       .order('expense_date', { ascending: false }).range(from, to)
     if (q) query = query.or(`description.ilike.%${q}%,category.ilike.%${q}%,vendor_name.ilike.%${q}%`)
-    const { data, count } = await query
+    const { data, count } = await query.overrideTypes<Expense[], { merge: false }>()
+    if (request !== expenseRequest.current) return
     setExpenses(data || [])
     pagination.setTotal(count || 0)
     setLoading(false)
   }
+
+  const loadInitialExpenses = useEffectEvent(() => { void loadExpenses(1) })
+  useEffect(() => {
+    if (!tenantId) return
+    const timer = window.setTimeout(() => { loadInitialExpenses() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [tenantId])
 
   async function handleDeleteExpense(id: number) {
     if (!confirm('حذف هذا المصروف؟')) return
@@ -487,7 +503,7 @@ export default function ExpensesListPage() {
     { id: 'مشاريع', label: '🏗️ مصروفات المشاريع', color: '#1a56db' },
     { id: 'تشغيلي', label: '⚙️ مصروفات تشغيلية',  color: '#e6820a' },
     { id: 'إداري',  label: '🏢 إدارية وعمومية',    color: '#c81e1e' },
-  ]
+  ] as const
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -515,7 +531,7 @@ export default function ExpensesListPage() {
           {/* تابات فرعية */}
           <div style={{ display: 'flex', gap: '6px', background: '#f1f5f9', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>
             {EXP_TABS.map(t => (
-              <button key={t.id} onClick={() => { setExpenseTab(t.id as any); setSearch(''); loadExpenses(1, t.id as any, '') }}
+              <button key={t.id} onClick={() => { setExpenseTab(t.id); setSearch(''); loadExpenses(1, t.id, '') }}
                 style={{ padding: '7px 14px', borderRadius: '9px', fontSize: '0.82rem', fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.15s',
                   background: expenseTab === t.id ? t.color : 'transparent',
                   color: expenseTab === t.id ? 'white' : 'var(--text3)' }}>

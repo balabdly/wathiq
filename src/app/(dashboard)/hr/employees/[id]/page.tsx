@@ -1,14 +1,11 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import { escapeHtml } from '@/lib/escape-html'
 import { formatDate } from '@/lib/utils'
-import {
-  Users, ArrowRight, Pencil, FileText, Calendar, Clock,
-  ShieldAlert, Banknote, BookOpen, AlertTriangle, Plus,
-  Printer, Save, X, CheckCircle2, XCircle
-} from 'lucide-react'
+import { Users, ArrowRight, Pencil, FileText, Calendar, Clock, ShieldAlert, Banknote, BookOpen, AlertTriangle, Plus, Printer, X, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { calcAnnualLeaveBalance } from '@/lib/hrLeaveCalculations'
 
@@ -33,6 +30,40 @@ type HREmployee = {
   employee?: { name: string; role: string }
 }
 
+type LetterCompany = {
+  name: string | null
+  logo_url: string | null
+  cr_number: string | null
+  vat_number: string | null
+  phone: string | null
+  address: string | null
+  ceo_name: string | null
+  footer_text: string | null
+}
+type LeaveRow = {
+  id: number; days: number; leave_type: string; start_date: string; end_date: string
+  status: string; reason: string | null
+}
+type AttendanceRow = {
+  id: number; date: string; status: string; hours_worked: number | null
+  overtime_hours: number | null; notes: string | null
+}
+type DisciplinaryRow = {
+  id: number; incident_date: string; violation_name: string; penalty_type: string
+  penalty_degree: number | null; salary_deduct_days: number | null; status: string
+}
+type PayrollRow = {
+  id: number; month: number; year: number; gross_salary: number | null; net_salary: number | null
+  gosi_deduction: number | null; absence_deduct: number | null; other_deduct: number | null; status: string
+}
+type DocumentRow = {
+  id: number; doc_type: string; doc_number: string | null; issue_date: string | null; expiry_date: string | null
+}
+type EmergencyContact = {
+  id: string | number; full_name: string; relationship: string
+  phone_primary: string; phone_secondary: string | null; city: string | null; priority: number
+}
+
 const LETTER_TYPES = [
   { id: 'work',   label: 'خطاب عمل',      icon: '📋', desc: 'إثبات عمل الموظف في الشركة' },
   { id: 'salary', label: 'خطاب راتب',     icon: '💰', desc: 'تفاصيل الراتب والبدلات' },
@@ -44,18 +75,18 @@ const LETTER_TYPES = [
 // مودال إصدار الخطاب
 // ══════════════════════════════════════
 function LetterModal({ emp, tenant, onClose }: {
-  emp: HREmployee; tenant: any; onClose: () => void
+  emp: HREmployee; tenant: LetterCompany | null; onClose: () => void
 }) {
   const [type, setType] = useState('work')
   const [customTitle, setCustomTitle] = useState('')
+  const [referenceSuffix] = useState(() => Date.now().toString().slice(-6))
   const [customBody, setCustomBody] = useState('')
   const [addressedTo, setAddressedTo] = useState('من يهمه الأمر')
-  const [generating, setGenerating] = useState(false)
 
   const empName = [emp.first_name, emp.father_name, emp.grandfather_name, emp.family_name].filter(Boolean).join(' ') || emp.first_name_en || '—'
   const totalSalary = emp.basic_salary + emp.housing_allow + emp.transport_allow + emp.other_allow
   const today = new Date().toLocaleDateString('ar-SA', { year: 'numeric', month: 'long', day: 'numeric' })
-  const refNo = `${tenant?.name?.slice(0,3) || 'HR'}-${Date.now().toString().slice(-6)}`
+  const refNo = `${tenant?.name?.slice(0,3) || 'HR'}-${referenceSuffix}`
 
   // حساب مدة الخدمة
   function serviceYears() {
@@ -71,20 +102,20 @@ function LetterModal({ emp, tenant, onClose }: {
   function buildLetterBody(): string {
     if (type === 'work') return `
       <p style="line-height:2.2">
-        نفيد بأن السيد / السيدة <strong>${empName}</strong>
-        يعمل/تعمل لدى شركتنا بمسمى وظيفي <strong>${emp.job_title || '—'}</strong>
-        في قسم <strong>${emp.department || '—'}</strong>،
+        نفيد بأن السيد / السيدة <strong>${escapeHtml(empName)}</strong>
+        يعمل/تعمل لدى شركتنا بمسمى وظيفي <strong>${escapeHtml(emp.job_title || '—')}</strong>
+        في قسم <strong>${escapeHtml(emp.department || '—')}</strong>،
         وذلك بتاريخ ${emp.hire_date ? formatDate(emp.hire_date) : '—'} حتى تاريخه.
       </p>
       <p style="line-height:2.2;margin-top:12px">
-        وقد أُصدرت هذه الشهادة بناءً على طلبه/طلبها لتقديمها إلى ${addressedTo}،
+        وقد أُصدرت هذه الشهادة بناءً على طلبه/طلبها لتقديمها إلى ${escapeHtml(addressedTo)}،
         ولا تُعدّ تزكيةً بأي شكل من الأشكال.
       </p>`
 
     if (type === 'salary') return `
       <p style="line-height:2.2">
-        نفيد بأن السيد / السيدة <strong>${empName}</strong>
-        يعمل/تعمل لدى شركتنا بمسمى <strong>${emp.job_title || '—'}</strong>،
+        نفيد بأن السيد / السيدة <strong>${escapeHtml(empName)}</strong>
+        يعمل/تعمل لدى شركتنا بمسمى <strong>${escapeHtml(emp.job_title || '—')}</strong>،
         ويتقاضى/تتقاضى الراتب الشهري التالي:
       </p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px">
@@ -102,13 +133,13 @@ function LetterModal({ emp, tenant, onClose }: {
           <tr style="background:#f0fdf4"><td style="padding:8px 12px;border:1px solid #e5e7eb;font-weight:bold">الإجمالي</td><td style="padding:8px 12px;text-align:center;border:1px solid #e5e7eb;font-weight:bold;color:#0ea77b">${totalSalary.toLocaleString()}</td></tr>
         </tbody>
       </table>
-      <p style="line-height:2">وقد أُصدرت هذه الشهادة بناءً على طلبه/طلبها لتقديمها إلى ${addressedTo}.</p>`
+      <p style="line-height:2">وقد أُصدرت هذه الشهادة بناءً على طلبه/طلبها لتقديمها إلى ${escapeHtml(addressedTo)}.</p>`
 
     if (type === 'exp') return `
       <p style="line-height:2.2">
-        نشهد بأن السيد / السيدة <strong>${empName}</strong>
-        قد عمل/عملت في شركتنا بمسمى وظيفي <strong>${emp.job_title || '—'}</strong>
-        في قسم <strong>${emp.department || '—'}</strong>،
+        نشهد بأن السيد / السيدة <strong>${escapeHtml(empName)}</strong>
+        قد عمل/عملت في شركتنا بمسمى وظيفي <strong>${escapeHtml(emp.job_title || '—')}</strong>
+        في قسم <strong>${escapeHtml(emp.department || '—')}</strong>،
         وذلك من تاريخ <strong>${emp.hire_date ? formatDate(emp.hire_date) : '—'}</strong>
         لمدة <strong>${serviceYears()}</strong>.
       </p>
@@ -116,11 +147,11 @@ function LetterModal({ emp, tenant, onClose }: {
         وقد كان/كانت يؤدي/تؤدي عمله/عملها بأمانة واجتهاد، ونتمنى له/لها التوفيق والنجاح.
       </p>
       <p style="line-height:2.2;margin-top:12px">
-        وقد أُصدرت هذه الشهادة بناءً على طلبه/طلبها لتقديمها إلى ${addressedTo}.
+        وقد أُصدرت هذه الشهادة بناءً على طلبه/طلبها لتقديمها إلى ${escapeHtml(addressedTo)}.
       </p>`
 
     if (type === 'custom') return `
-      <p style="line-height:2.2">${customBody.replace(/\n/g, '<br/>')}</p>`
+      <p style="line-height:2.2">${escapeHtml(customBody).replace(/\n/g, '<br/>')}</p>`
 
     return ''
   }
@@ -153,34 +184,34 @@ function LetterModal({ emp, tenant, onClose }: {
 </head>
 <body>
 <div class="header">
-  ${tenant?.logo_url ? `<img src="${tenant.logo_url}" class="logo" alt="شعار" />` : `<div style="font-size:20px;font-weight:bold;color:#1a56db">${tenant?.name || ''}</div>`}
+  ${tenant?.logo_url ? `<img src="${escapeHtml(tenant.logo_url)}" class="logo" alt="شعار" />` : `<div style="font-size:20px;font-weight:bold;color:#1a56db">${escapeHtml(tenant?.name || '')}</div>`}
   <div class="company-info">
-    <div style="font-weight:bold;font-size:14px">${tenant?.name || ''}</div>
-    ${tenant?.cr_number ? `<div>س.ت: ${tenant.cr_number}</div>` : ''}
-    ${tenant?.vat_number ? `<div>الرقم الضريبي: ${tenant.vat_number}</div>` : ''}
-    ${tenant?.phone ? `<div>هاتف: ${tenant.phone}</div>` : ''}
-    ${tenant?.address ? `<div>${tenant.address}</div>` : ''}
+    <div style="font-weight:bold;font-size:14px">${escapeHtml(tenant?.name || '')}</div>
+    ${tenant?.cr_number ? `<div>س.ت: ${escapeHtml(tenant.cr_number)}</div>` : ''}
+    ${tenant?.vat_number ? `<div>الرقم الضريبي: ${escapeHtml(tenant.vat_number)}</div>` : ''}
+    ${tenant?.phone ? `<div>هاتف: ${escapeHtml(tenant.phone)}</div>` : ''}
+    ${tenant?.address ? `<div>${escapeHtml(tenant.address)}</div>` : ''}
   </div>
 </div>
 
 <div class="meta">
-  <div>رقم المرجع: <strong>${refNo}</strong></div>
+  <div>رقم المرجع: <strong>${escapeHtml(refNo)}</strong></div>
   <div>التاريخ: <strong>${today}</strong></div>
 </div>
 
-<div class="title">${title}</div>
+<div class="title">${escapeHtml(title)}</div>
 
-<div class="salutation">السادة / ${addressedTo} — المحترمون</div>
+<div class="salutation">السادة / ${escapeHtml(addressedTo)} — المحترمون</div>
 <div class="salutation">تحية طيبة وبعد،</div>
 
 <div class="body">${buildLetterBody()}</div>
 
 <div class="signatures">
   <div class="sig-box"><div class="sig-line">مدير الموارد البشرية</div></div>
-  <div class="sig-box"><div class="sig-line">${tenant?.ceo_name ? `م. ${tenant.ceo_name}` : 'المدير العام'}</div></div>
+  <div class="sig-box"><div class="sig-line">${tenant?.ceo_name ? `م. ${escapeHtml(tenant.ceo_name)}` : 'المدير العام'}</div></div>
 </div>
 
-${tenant?.footer_text ? `<div class="footer">${tenant.footer_text}</div>` : ''}
+${tenant?.footer_text ? `<div class="footer">${escapeHtml(tenant.footer_text)}</div>` : ''}
 </body>
 </html>`
 
@@ -277,26 +308,26 @@ export default function EmployeeProfilePage() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('personal')
   const [showLetter, setShowLetter] = useState(false)
-  const [tenantData, setTenantData] = useState<any>(null)
+  const [tenantData, setTenantData] = useState<LetterCompany | null>(null)
 
   // بيانات التابات
-  const [leaves, setLeaves] = useState<any[]>([])
+  const [leaves, setLeaves] = useState<LeaveRow[]>([])
   const [annualTakenAll, setAnnualTakenAll] = useState<number | null>(null)
-  const [attendance, setAttendance] = useState<any[]>([])
-  const [disciplinary, setDisciplinary] = useState<any[]>([])
-  const [payrolls, setPayrolls] = useState<any[]>([])
-  const [documents, setDocuments] = useState<any[]>([])
-  const [emergencyContacts, setEmergencyContacts] = useState<any[]>([])
+  const [attendance, setAttendance] = useState<AttendanceRow[]>([])
+  const [disciplinary, setDisciplinary] = useState<DisciplinaryRow[]>([])
+  const [payrolls, setPayrolls] = useState<PayrollRow[]>([])
+  const [documents, setDocuments] = useState<DocumentRow[]>([])
+  const [emergencyContacts, setEmergencyContacts] = useState<EmergencyContact[]>([])
 
   // modal الطوارئ
   const [showEmergencyModal, setShowEmergencyModal] = useState(false)
-  const [editEmergency, setEditEmergency] = useState<any | null>(null)
+  const [editEmergency, setEditEmergency] = useState<EmergencyContact | null>(null)
   const [emergencyForm, setEmergencyForm] = useState({
     full_name: '', relationship: 'أب', phone_primary: '',
     phone_secondary: '', city: '', priority: 1,
   })
   const [emergencySaving, setEmergencySaving] = useState(false)
-  const [emergencyDeleteId, setEmergencyDeleteId] = useState<string | null>(null)
+  const [emergencyDeleteId, setEmergencyDeleteId] = useState<EmergencyContact['id'] | null>(null)
   const [emergencyError, setEmergencyError] = useState('')
 
   const RELATIONSHIPS = ['أب','أم','زوجة','زوج','أخ','أخت','ابن','ابنة','صديق','أخرى']
@@ -306,26 +337,26 @@ export default function EmployeeProfilePage() {
   const isAdmin = currentUser?.role === 'مدير عام'
   const now = new Date()
 
-  useEffect(() => { 
-    if (tenant && activeBranch && id) loadAll() 
-  }, [tenant?.id, activeBranch?.id, id])
-
-  async function loadAll() {
-    if (!tenant || !activeBranch) return
+  const tenantId = tenant?.id
+  const branchId = activeBranch?.id
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId || !branchId || !id) return
     setLoading(true)
 
     // جلب بيانات الشركة للخطابات
-    const { data: td } = await supabase.from('tenants').select('*').eq('id', tenant.id).single()
-    setTenantData(td)
+    const { data: td } = await supabase.from('tenants').select('*').eq('id', tenantId).limit(1).overrideTypes<LetterCompany[], { merge: false }>()
+    if (!isCurrent()) return
+    setTenantData(td?.[0] ?? null)
 
     // جلب بيانات الموظف — مباشرة من hr_employees
     const { data: empData, error: empErr } = await supabase
       .from('hr_employees')
       .select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('id', Number(id))
       .single()
 
+    if (!isCurrent()) return
     if (!empData || empErr) {
       console.error('لم يُعثر على الموظف:', empErr)
       router.push('/hr')
@@ -338,30 +369,31 @@ export default function EmployeeProfilePage() {
     // جلب كل البيانات معاً
     const [leavesRes, attRes, discRes, payRes, docRes] = await Promise.all([
       supabase.from('hr_leaves')
-        .select('*').eq('tenant_id', tenant.id).eq('employee_id', hrEmpId)
-        .order('start_date', { ascending: false }).limit(20),
+        .select('*').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
+        .order('start_date', { ascending: false }).limit(20).overrideTypes<LeaveRow[], { merge: false }>(),
       supabase.from('hr_attendance')
-        .select('*').eq('tenant_id', tenant.id).eq('employee_id', hrEmpId)
-        .order('date', { ascending: false }).limit(30),
+        .select('*').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
+        .order('date', { ascending: false }).limit(30).overrideTypes<AttendanceRow[], { merge: false }>(),
       supabase.from('hr_disciplinary')
-        .select('*').eq('tenant_id', tenant.id).eq('employee_id', hrEmpId)
-        .order('created_at', { ascending: false }),
+        .select('*').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
+        .order('created_at', { ascending: false }).overrideTypes<DisciplinaryRow[], { merge: false }>(),
       supabase.from('hr_payroll')
-        .select('*').eq('tenant_id', tenant.id).eq('employee_id', hrEmpId)
-        .order('year', { ascending: false }).order('month', { ascending: false }).limit(6),
+        .select('*').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
+        .order('year', { ascending: false }).order('month', { ascending: false }).limit(6).overrideTypes<PayrollRow[], { merge: false }>(),
       supabase.from('hr_documents')
-        .select('*').eq('tenant_id', tenant.id).eq('employee_id', hrEmpId)
-        .order('expiry_date'),
+        .select('*').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
+        .order('expiry_date').overrideTypes<DocumentRow[], { merge: false }>(),
     ])
 
+    if (!isCurrent()) return
     setLeaves(leavesRes.data || [])
     // The profile only displays 20 recent leaves, but the balance must use
     // ALL approved annual leave throughout the employee's service.
     let takenTotal = 0
     let allLeavesComplete = true
-    for (let offset = 0; ; offset += 500) {
+    for (let offset = 0; isCurrent(); offset += 500) {
       const { data: approved, error: approvedError } = await supabase.from('hr_leaves')
-        .select('id, days').eq('tenant_id', tenant.id).eq('employee_id', hrEmpId)
+        .select('id, days').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
         .eq('leave_type', 'سنوية').in('status', ['موافق', 'معتمد'])
         .order('id', { ascending: true }).range(offset, offset + 499)
       if (approvedError) {
@@ -372,6 +404,7 @@ export default function EmployeeProfilePage() {
       takenTotal += (approved || []).reduce((total, leave) => total + Number(leave.days || 0), 0)
       if ((approved || []).length < 500) break
     }
+    if (!isCurrent()) return
     setAnnualTakenAll(allLeavesComplete ? takenTotal : null)
     setAttendance(attRes.data || [])
     setDisciplinary(discRes.data || [])
@@ -382,13 +415,24 @@ export default function EmployeeProfilePage() {
     const { data: emergencyData } = await supabase
       .from('hr_emergency_contacts')
       .select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('employee_id', hrEmpId)
       .order('priority', { ascending: true })
+      .overrideTypes<EmergencyContact[], { merge: false }>()
+    if (!isCurrent()) return
     setEmergencyContacts(emergencyData || [])
 
     setLoading(false)
-  }
+  }, [tenantId, branchId, id, router])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadAll])
 
   if (loading) return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '80px' }}>
@@ -641,7 +685,7 @@ export default function EmployeeProfilePage() {
                       <span className={`badge ${a.status === 'حضور' ? 'badge-green' : a.status === 'غياب' ? 'badge-red' : 'badge-amber'}`} style={{ fontSize: '0.72rem' }}>{a.status}</span>
                     </td>
                     <td style={{ padding: '10px 14px', textAlign: 'center' }}>{a.hours_worked || '—'}</td>
-                    <td style={{ padding: '10px 14px', textAlign: 'center', color: a.overtime_hours > 0 ? '#e6820a' : 'var(--text3)', fontWeight: a.overtime_hours > 0 ? 700 : 400 }}>{a.overtime_hours || '—'}</td>
+                    <td style={{ padding: '10px 14px', textAlign: 'center', color: (a.overtime_hours ?? 0) > 0 ? '#e6820a' : 'var(--text3)', fontWeight: (a.overtime_hours ?? 0) > 0 ? 700 : 400 }}>{a.overtime_hours || '—'}</td>
                     <td style={{ padding: '10px 14px', fontSize: '0.78rem', color: 'var(--text3)' }}>{a.notes || '—'}</td>
                   </tr>
                 ))}
@@ -670,7 +714,7 @@ export default function EmployeeProfilePage() {
               </thead>
               <tbody>
                 {disciplinary.map(d => (
-                  <tr key={d.id} style={{ borderBottom: '1px solid var(--bg2)', background: d.status === 'نافذ' && d.penalty_degree >= 3 ? '#fff5f5' : 'transparent' }}>
+                  <tr key={d.id} style={{ borderBottom: '1px solid var(--bg2)', background: d.status === 'نافذ' && (d.penalty_degree ?? 0) >= 3 ? '#fff5f5' : 'transparent' }}>
                     <td style={{ padding: '10px 14px' }}>{formatDate(d.incident_date)}</td>
                     <td style={{ padding: '10px 14px', fontWeight: 600 }}>{d.violation_name}</td>
                     <td style={{ padding: '10px 14px' }}>
@@ -679,8 +723,8 @@ export default function EmployeeProfilePage() {
                       </span>
                     </td>
                     <td style={{ padding: '10px 14px', fontSize: '0.78rem', color: 'var(--text3)' }}>{d.penalty_type}</td>
-                    <td style={{ padding: '10px 14px', textAlign: 'center', color: d.salary_deduct_days > 0 ? '#c81e1e' : 'var(--text3)', fontWeight: 600 }}>
-                      {d.salary_deduct_days > 0 ? `${d.salary_deduct_days} يوم` : '—'}
+                    <td style={{ padding: '10px 14px', textAlign: 'center', color: (d.salary_deduct_days ?? 0) > 0 ? '#c81e1e' : 'var(--text3)', fontWeight: 600 }}>
+                      {(d.salary_deduct_days ?? 0) > 0 ? `${d.salary_deduct_days} يوم` : '—'}
                     </td>
                     <td style={{ padding: '10px 14px' }}>
                       <span className={`badge ${d.status === 'نافذ' ? 'badge-red' : d.status === 'ملغي' ? 'badge-gray' : 'badge-amber'}`} style={{ fontSize: '0.72rem' }}>{d.status}</span>
@@ -1073,6 +1117,7 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
   emp: HREmployee; tenantId: string
   onClose: () => void; onSave: () => void
 }) {
+  const backdropTarget = useRef<EventTarget | null>(null)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
     first_name:       emp.first_name       || '',
@@ -1139,8 +1184,8 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
 
   return (
     <div className="modal-overlay"
-      onMouseDown={(e) => { (e.currentTarget as any)._md = e.target }}
-      onClick={(e) => { if (e.target === e.currentTarget && (e.currentTarget as any)._md === e.currentTarget) onClose() }}>
+      onMouseDown={(e) => { backdropTarget.current = e.target }}
+      onClick={(e) => { if (e.target === e.currentTarget && backdropTarget.current === e.currentTarget) onClose() }}>
       <div className="modal-box" style={{ maxWidth: '700px', maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
         <div className="modal-header" style={{ background: '#eff6ff', borderBottom: '2px solid #bfdbfe' }}>
           <h3 style={{ fontWeight: 700, color: '#1a56db' }}>✏️ تعديل بيانات — {emp.first_name} {emp.family_name}</h3>

@@ -9,7 +9,8 @@ export function calcGratuity(
   hireDateStr: string,
   lastDayStr: string,
   lastWage: number,
-  terminationType: string
+  terminationType: string,
+  article80Confirmed = false,
 ): GratuityResult {
   const empty = (msg: string): GratuityResult => ({
     years: 0, months: 0, days: 0, fullAmount: 0, finalAmount: 0,
@@ -56,9 +57,10 @@ export function calcGratuity(
     reductionFactor = serviceYears < 2 ? 0 : serviceYears <= 5 ? 1/3 : serviceYears < 10 ? 2/3 : 1
     entitlement = 'مكافأة استقالة وفق المادة 85 من نظام العمل'
   } else if (terminationType === 'فصل تأديبي') {
-    // Only if the conditions and evidence of Article 80 are documented.
-    reductionFactor = 0
-    entitlement = 'فصل تأديبي: لا يطبق استثناء المادة 80 إلا بعد التحقق من شروطه'
+    reductionFactor = article80Confirmed ? 0 : 1
+    entitlement = article80Confirmed
+      ? 'استثناء المادة 80 بعد تأكيد توثيق الشروط'
+      : 'احتساب مبدئي بانتظار التحقق من شروط المادة 80'
   } else if (terminationType === 'فصل') {
     // A generic employer dismissal does not automatically forfeit gratuity.
     entitlement = 'فصل من صاحب العمل؛ لا تسقط المكافأة دون ثبوت حالة المادة 80'
@@ -96,9 +98,8 @@ export function calcGOSI(
   nationality: string,
   basicSalary: number,
   housingAllow: number,
-  _transportAllow = 0,
-  scheme: GosiScheme = 'existing',
-  contributionDate = new Date().toISOString().slice(0, 10),
+  ...[, scheme = 'existing', contributionDate = new Date().toISOString().slice(0, 10)]:
+    [transportAllow?: number, scheme?: GosiScheme, contributionDate?: string]
 ) {
   const base = gosiContributoryWage(basicSalary, housingAllow)
   const round = (amount: number) => Math.round(amount * 100) / 100

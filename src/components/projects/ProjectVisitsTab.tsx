@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import type { Visit } from '@/types'
 import { useRouter } from 'next/navigation'
 import { ExternalLink, Plus, Shield, CheckCircle, Zap, Hammer, Leaf, Eye } from 'lucide-react'
 
@@ -26,20 +27,26 @@ interface Props {
 export default function ProjectVisitsTab({ projectId, onAddVisit }: Props) {
   const router = useRouter()
   const { tenant } = useStore()
-  const [visits,     setVisits]     = useState<any[]>([])
-  const [loading,    setLoading]    = useState(true)
+  const tenantId = tenant?.id
+  const [result, setResult] = useState<{ tenantId: string; projectId: number; visits: Visit[] }>()
+  const currentResult = result && result.tenantId === tenantId && result.projectId === projectId ? result : undefined
+  const visits = currentResult?.visits ?? []
+  const loading = !currentResult
   const [typeFilter, setTypeFilter] = useState('all')
 
   useEffect(() => {
-    if (!tenant || !projectId) return
-    setLoading(true)
+    if (!tenantId || !projectId) return
+    let current = true
     supabase.from('visits')
       .select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('project_id', projectId)
-      .order('date', { ascending: false })
-      .then(({ data }) => { setVisits(data || []); setLoading(false) })
-  }, [tenant?.id, projectId])
+      .order('date', { ascending: false }).overrideTypes<Visit[], { merge: false }>()
+      .then(({ data }) => {
+        if (current) setResult({ tenantId, projectId, visits: data || [] })
+      })
+    return () => { current = false }
+  }, [tenantId, projectId])
 
   const existingTypes = Array.from(new Set(visits.map(v => v.type))).filter(Boolean)
   const filtered = typeFilter === 'all' ? visits : visits.filter(v => v.type === typeFilter)

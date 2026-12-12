@@ -1,9 +1,49 @@
 'use client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Package, Search, X, Download } from 'lucide-react'
-import toast from 'react-hot-toast'
+
+type NamedOption = { id: number; name: string }
+type WarehouseRelation = Pick<NamedOption, 'name'> | null
+type LedgerRow = {
+  id: number
+  txn_number: string | null
+  created_at: string
+  type: string
+  mat_name: string | null
+  qty: number
+  unit: string | null
+  wh_name: string | null
+  project_name: string | null
+  client_name: string | null
+  booking_no: string | null
+  doc_code: string | null
+  dispatch_note: string | null
+  note: string | null
+}
+type WarehouseBalance = NamedOption & {
+  unit: string | null
+  qty: number | null
+  reorder: number | null
+  warehouse_id: number
+  warehouse: WarehouseRelation
+}
+type ProjectMaterial = {
+  id: number
+  project_name?: string | null
+  mat_name?: string | null
+  project: WarehouseRelation
+  material: { name: string; unit: string | null } | null
+  warehouse: WarehouseRelation
+  qty_received: number | null
+  qty_issued: number | null
+  qty_balance: number | null
+}
+type InventoryReport =
+  | { kind: 'ledger'; rows: LedgerRow[] }
+  | { kind: 'balance'; rows: WarehouseBalance[] }
+  | { kind: 'project'; rows: ProjectMaterial[] }
 
 const REPORTS = [
   { id: 'movements',   title: 'تقرير حركة المواد',              icon: '🔄', color: '#1a56db', bg: '#eff6ff', border: '#bfdbfe', desc: 'جميع حركات المواد (استلام، صرف، إرجاع، تحويل) مع فلترة متقدمة', filters: ['material', 'wh', 'type', 'date_range', 'project'] },
@@ -16,13 +56,19 @@ const REPORTS = [
 ]
 
 export default function ReportsInventoryPage() {
-  const { tenant, activeBranch } = useStore()
+  const tenantId = useStore(state => state.tenant?.id)
+  return <InventoryReports key={tenantId} tenantId={tenantId} />
+}
+
+function InventoryReports({ tenantId }: { tenantId?: string }) {
   const [selected,   setSelected]   = useState<string | null>(null)
   const [loading,    setLoading]    = useState(false)
-  const [results,    setResults]    = useState<any[]>([])
-  const [warehouses, setWarehouses] = useState<any[]>([])
-  const [materials,  setMaterials]  = useState<any[]>([])
-  const [projects,   setProjects]   = useState<any[]>([])
+  const [result, setResult] = useState<InventoryReport | null>(null)
+  const requestId = useRef(0)
+  const results = result?.rows ?? []
+  const [warehouses, setWarehouses] = useState<NamedOption[]>([])
+  const [materials,  setMaterials]  = useState<NamedOption[]>([])
+  const [projects,   setProjects]   = useState<NamedOption[]>([])
   const [loaded,     setLoaded]     = useState(false)
 
   const [fMat,      setFMat]      = useState('')
@@ -35,11 +81,11 @@ export default function ReportsInventoryPage() {
   const report = REPORTS.find(r => r.id === selected)
 
   async function loadFiltersData() {
-    if (loaded || !tenant) return
+    if (loaded || !tenantId) return
     const [whRes, matRes, projRes] = await Promise.all([
-      supabase.from('warehouses').select('id, name').eq('tenant_id', tenant.id),
-      supabase.from('materials').select('id, name').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
-      supabase.from('projects').select('id, name').eq('tenant_id', tenant.id).order('name'),
+      supabase.from('warehouses').select('id, name').eq('tenant_id', tenantId),
+      supabase.from('materials').select('id, name').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
+      supabase.from('projects').select('id, name').eq('tenant_id', tenantId).order('name'),
     ])
     setWarehouses(whRes.data || [])
     setMaterials(matRes.data || [])
@@ -47,80 +93,99 @@ export default function ReportsInventoryPage() {
     setLoaded(true)
   }
 
-  async function selectReport(id: string) {
-    setSelected(id); setResults([])
-    await loadFiltersData()
+  function selectReport(id: string | null) {
+    requestId.current += 1
+    setSelected(id)
+    setResult(null)
+    setLoading(false)
+    if (id) void loadFiltersData()
   }
 
   async function runReport() {
-    if (!tenant || !selected) return
-    setLoading(true); setResults([])
+    if (!tenantId || !selected) return
+    const request = ++requestId.current
+    setLoading(true)
+    setResult(null)
+    const publish = (value: InventoryReport) => {
+      if (request === requestId.current) setResult(value)
+    }
 
     let q = supabase.from('stock_ledger')
       .select('*')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
 
-    if (fWh)       q = q.eq('wh_name', warehouses.find((w: any) => w.id === Number(fWh))?.name || '')
+    if (fWh)       q = q.eq('wh_name', warehouses.find(w => w.id === Number(fWh))?.name || '')
     if (fDateFrom) q = q.gte('created_at', fDateFrom)
     if (fDateTo)   q = q.lte('created_at', fDateTo + 'T23:59:59')
     if (fProject)  q = q.eq('project_id', Number(fProject))
-    if (fMat)      q = q.eq('mat_name', materials.find((m: any) => m.id === Number(fMat))?.name || '')
+    if (fMat)      q = q.eq('mat_name', materials.find(m => m.id === Number(fMat))?.name || '')
 
     if (selected === 'movements') {
       if (fType) q = q.eq('type', fType)
-      const { data } = await q.order('created_at', { ascending: false }).limit(500)
-      setResults(data || [])
+      const { data } = await q.order('created_at', { ascending: false }).limit(500).overrideTypes<LedgerRow[], { merge: false }>()
+      publish({ kind: 'ledger', rows: data || [] })
 
     } else if (selected === 'balance') {
       const { data: mats } = await supabase.from('materials')
         .select('id, name, unit, qty, reorder, warehouse_id, warehouse:warehouses(name)')
-        .eq('tenant_id', tenant.id).eq('is_active', true)
+        .eq('tenant_id', tenantId).eq('is_active', true)
         .order('name')
+        .overrideTypes<WarehouseBalance[], { merge: false }>()
       let filtered = mats || []
-      if (fWh) filtered = filtered.filter((m: any) => m.warehouse_id === Number(fWh))
-      if (fMat) filtered = filtered.filter((m: any) => m.id === Number(fMat))
-      setResults(filtered)
+      if (fWh) filtered = filtered.filter((m) => m.warehouse_id === Number(fWh))
+      if (fMat) filtered = filtered.filter((m) => m.id === Number(fMat))
+      publish({ kind: 'balance', rows: filtered })
 
     } else if (selected === 'project_mat') {
       let pmQ = supabase.from('project_materials')
         .select('*, material:materials(name, unit), project:projects(name), warehouse:warehouses(name)')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
       if (fProject) pmQ = pmQ.eq('project_id', Number(fProject))
-      const { data } = await pmQ
-      setResults(data || [])
+      if (fMat) pmQ = pmQ.eq('material_id', Number(fMat))
+      const { data } = await pmQ.overrideTypes<ProjectMaterial[], { merge: false }>()
+      publish({ kind: 'project', rows: data || [] })
 
     } else if (selected === 'bookings') {
-      const { data } = await q.eq('type', 'استلام').not('booking_no', 'is', null).order('created_at', { ascending: false }).limit(500)
-      setResults((data || []).filter((r: any) => r.booking_no))
+      const { data } = await q.eq('type', 'استلام').not('booking_no', 'is', null).order('created_at', { ascending: false }).limit(500).overrideTypes<LedgerRow[], { merge: false }>()
+      publish({ kind: 'ledger', rows: (data || []).filter(r => r.booking_no) })
 
     } else if (selected === 'docs') {
-      const { data } = await q.not('doc_code', 'is', null).order('created_at', { ascending: false }).limit(500)
-      setResults((data || []).filter((r: any) => r.doc_code))
+      const { data } = await q.not('doc_code', 'is', null).order('created_at', { ascending: false }).limit(500).overrideTypes<LedgerRow[], { merge: false }>()
+      publish({ kind: 'ledger', rows: (data || []).filter(r => r.doc_code) })
 
     } else if (selected === 'returns') {
-      const { data } = await q.eq('type', 'إرجاع للعميل').order('created_at', { ascending: false }).limit(500)
-      setResults(data || [])
+      const { data } = await q.eq('type', 'إرجاع للعميل').order('created_at', { ascending: false }).limit(500).overrideTypes<LedgerRow[], { merge: false }>()
+      publish({ kind: 'ledger', rows: data || [] })
 
     } else if (selected === 'transfers') {
-      const { data } = await q.eq('type', 'نقل مخزني').order('created_at', { ascending: false }).limit(500)
-      setResults(data || [])
+      const { data } = await q.eq('type', 'نقل مخزني').order('created_at', { ascending: false }).limit(500).overrideTypes<LedgerRow[], { merge: false }>()
+      publish({ kind: 'ledger', rows: data || [] })
     }
 
-    setLoading(false)
+    if (request === requestId.current) setLoading(false)
   }
 
   function exportCSV() {
     if (!results.length) return
     const skip = ['material', 'project', 'warehouse', 'id', 'tenant_id', 'branch_id']
     const headers = Object.keys(results[0]).filter(k => !skip.includes(k))
-    const rows = results.map(r => headers.map(h => String(r[h] ?? '')).join(','))
-    const csv = [headers.join(','), ...rows].join('\n')
+    function csvCell(value: unknown) {
+      const text = String(value ?? '')
+      const safeText = typeof value === 'string' && /^[\s]*[=+\-@]/.test(text) ? "'" + text : text
+      return '"' + safeText.replace(/"/g, '""') + '"'
+    }
+    const rows = results.map((row: Record<string, unknown>) => headers.map(header => csvCell(row[header])).join(','))
+    const csv = [headers.map(csvCell).join(','), ...rows].join('\n')
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
-    a.download = `${report?.title}.csv`; a.click()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${report?.title}.csv`
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
   }
 
-  const fmt = (n: number) => Number(n || 0).toLocaleString('ar-SA')
+  const fmt = (n: number | null) => Number(n || 0).toLocaleString('ar-SA')
   const fmtDate = (d: string) => d ? new Date(d).toLocaleDateString('ar-SA') : '—'
 
   const TYPE_COLOR: Record<string, string> = {
@@ -154,7 +219,7 @@ export default function ReportsInventoryPage() {
         <div style={{ background: 'white', borderRadius: '14px', border: '1px solid var(--border)', overflow: 'hidden' }}>
           <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', background: report.bg, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ fontWeight: 700, color: report.color }}>{report.icon} {report.title}</div>
-            <button onClick={() => { setSelected(null); setResults([]) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
+            <button onClick={() => selectReport(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }}>
               <X style={{ width: '16px', height: '16px' }} />
             </button>
           </div>
@@ -225,7 +290,7 @@ export default function ReportsInventoryPage() {
             <div style={{ overflowX: 'auto' }}>
 
               {/* حركة المواد + إرجاعات + تحويلات */}
-              {(selected === 'movements' || selected === 'returns' || selected === 'transfers') && (
+              {result?.kind === 'ledger' && (selected === 'movements' || selected === 'returns' || selected === 'transfers') && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['الرقم', 'التاريخ', 'النوع', 'المادة', 'الكمية', 'المستودع', 'المشروع', 'العميل', 'الحجز', 'الوثيقة', 'ملاحظة'].map(h => (
@@ -233,7 +298,7 @@ export default function ReportsInventoryPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontSize: '0.72rem', color: '#7c3aed' }}>{r.txn_number || '—'}</td>
                         <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: '#6b7280' }}>{fmtDate(r.created_at)}</td>
@@ -259,7 +324,7 @@ export default function ReportsInventoryPage() {
               )}
 
               {/* الأرصدة */}
-              {selected === 'balance' && (
+              {result?.kind === 'balance' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['اسم المادة', 'المستودع', 'الوحدة', 'الكمية الحالية', 'الحالة'].map(h => (
@@ -267,15 +332,15 @@ export default function ReportsInventoryPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '10px 16px', fontWeight: 600 }}>{r.name}</td>
                         <td style={{ padding: '10px 16px', color: '#6b7280' }}>{r.warehouse?.name || '—'}</td>
                         <td style={{ padding: '10px 16px', color: '#9ca3af' }}>{r.unit}</td>
-                        <td style={{ padding: '10px 16px', fontWeight: 700, fontFamily: 'monospace', color: r.qty <= 0 ? '#c81e1e' : '#0ea77b' }}>{fmt(r.qty)}</td>
+                        <td style={{ padding: '10px 16px', fontWeight: 700, fontFamily: 'monospace', color: (r.qty ?? 0) <= 0 ? '#c81e1e' : '#0ea77b' }}>{fmt(r.qty)}</td>
                         <td style={{ padding: '10px 16px' }}>
-                          <span className={`badge ${r.qty <= 0 ? 'badge-red' : r.qty <= r.reorder ? 'badge-amber' : 'badge-green'}`} style={{ fontSize: '0.68rem' }}>
-                            {r.qty <= 0 ? 'نفدت' : r.qty <= r.reorder ? 'منخفض' : 'طبيعي'}
+                          <span className={`badge ${(r.qty ?? 0) <= 0 ? 'badge-red' : (r.qty ?? 0) <= (r.reorder ?? 0) ? 'badge-amber' : 'badge-green'}`} style={{ fontSize: '0.68rem' }}>
+                            {(r.qty ?? 0) <= 0 ? 'نفدت' : (r.qty ?? 0) <= (r.reorder ?? 0) ? 'منخفض' : 'طبيعي'}
                           </span>
                         </td>
                       </tr>
@@ -285,7 +350,7 @@ export default function ReportsInventoryPage() {
               )}
 
               {/* مواد المشاريع */}
-              {selected === 'project_mat' && (
+              {result?.kind === 'project' && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['المشروع', 'المادة', 'المستودع', 'الوحدة', 'مستلم', 'مصروف', 'المتبقي', 'نسبة الصرف'].map(h => (
@@ -293,12 +358,13 @@ export default function ReportsInventoryPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => {
-                      const pct = r.qty_received > 0 ? Math.round(r.qty_issued / r.qty_received * 100) : 0
+                    {result.rows.map((r, i) => {
+                      const received = r.qty_received ?? 0
+                      const pct = received > 0 ? Math.round((r.qty_issued ?? 0) / received * 100) : 0
                       return (
                         <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '10px 14px', fontWeight: 600, color: '#1a56db' }}>{r.project_name || '—'}</td>
-                          <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.mat_name || '—'}</td>
+                          <td style={{ padding: '10px 14px', fontWeight: 600, color: '#1a56db' }}>{r.project_name || r.project?.name || '—'}</td>
+                          <td style={{ padding: '10px 14px', fontWeight: 600 }}>{r.mat_name || r.material?.name || '—'}</td>
                           <td style={{ padding: '10px 14px', color: '#6b7280' }}>{r.warehouse?.name || '—'}</td>
                           <td style={{ padding: '10px 14px', color: '#9ca3af' }}>{r.material?.unit || '—'}</td>
                           <td style={{ padding: '10px 14px', fontFamily: 'monospace', color: '#0ea77b', fontWeight: 700 }}>{fmt(r.qty_received)}</td>
@@ -320,7 +386,7 @@ export default function ReportsInventoryPage() {
               )}
 
               {/* الحجوزات والوثائق */}
-              {(selected === 'bookings' || selected === 'docs') && (
+              {result?.kind === 'ledger' && (selected === 'bookings' || selected === 'docs') && (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead><tr style={{ background: '#f8fafc' }}>
                     {['الرقم المسلسل', 'التاريخ', selected === 'bookings' ? 'رقم الحجز' : 'رقم الوثيقة', 'العميل', 'المادة', 'الكمية', 'المستودع', 'المشروع'].map(h => (
@@ -328,7 +394,7 @@ export default function ReportsInventoryPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {results.map((r: any, i) => (
+                    {result.rows.map((r, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontSize: '0.72rem', color: '#7c3aed', fontWeight: 700 }}>{r.txn_number || '—'}</td>
                         <td style={{ padding: '10px 14px', color: '#6b7280', whiteSpace: 'nowrap' }}>{fmtDate(r.created_at)}</td>
@@ -349,7 +415,7 @@ export default function ReportsInventoryPage() {
           {results.length === 0 && !loading && (
             <div style={{ padding: '40px', textAlign: 'center', color: '#9ca3af' }}>
               <div style={{ fontSize: '2rem', marginBottom: '8px' }}>📦</div>
-              اضغط "عرض التقرير" لتحميل البيانات
+              اضغط &quot;عرض التقرير&quot; لتحميل البيانات
             </div>
           )}
         </div>

@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { FileText, TrendingUp, Scale, ChevronDown, ChevronUp, Download, RefreshCw, Calendar } from 'lucide-react'
+import { Scale, ChevronDown, RefreshCw, Calendar } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { buildIncomeStatement, buildBalanceSheet, summarizeJournalLines } from '@/lib/financial-statement-calculations'
 import type { DatedJournalLine } from '@/lib/financial-statement-calculations'
@@ -108,7 +108,7 @@ function AccountRow({ account, indent = 0, showDebitCredit = false }: {
 // ════════════════════════════════════
 // ميزان المراجعة
 // ════════════════════════════════════
-function TrialBalance({ accounts, period }: { accounts: Account[]; period: Period }) {
+function TrialBalance({ accounts }: { accounts: Account[]; period: Period }) {
   const leafAccounts = accounts.filter(a => !a.is_parent && Math.abs(a.balanceAsOf) > 0.009)
     .map(a => ({ ...a, debit: Math.max(a.balanceAsOf, 0), credit: Math.max(-a.balanceAsOf, 0), balance: a.balanceAsOf }))
   const totalDebit   = leafAccounts.reduce((s, a) => s + a.debit,  0)
@@ -211,7 +211,23 @@ function TrialBalance({ accounts, period }: { accounts: Account[]; period: Perio
 // ════════════════════════════════════
 // قائمة الدخل
 // ════════════════════════════════════
-function IncomeStatement({ accounts, period }: { accounts: Account[]; period: Period }) {
+function SectionRow({ label, amount, isTotal = false, isNeg = false, indent = false }: {
+  label: string; amount: number; isTotal?: boolean; isNeg?: boolean; indent?: boolean
+}) {
+  const fmt = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 2 })
+  return (
+    <tr style={{ borderBottom: '1px solid var(--bg2)', background: isTotal ? '#f8fafc' : 'white' }}>
+      <td style={{ padding: `${isTotal ? 10 : 8}px 14px`, paddingRight: indent ? '28px' : '14px', fontWeight: isTotal ? 700 : 400, fontSize: isTotal ? '0.875rem' : '0.82rem', color: '#1a1a2e' }}>
+        {label}
+      </td>
+      <td style={{ padding: `${isTotal ? 10 : 8}px 14px`, textAlign: 'left', fontFamily: 'monospace', fontSize: isTotal ? '0.875rem' : '0.82rem', fontWeight: isTotal ? 700 : 400, direction: 'ltr', color: amount >= 0 ? (isTotal ? '#0ea77b' : '#1a1a2e') : '#c81e1e' }}>
+        {amount !== 0 ? (isNeg ? (amount < 0 ? '+' : '-') : amount < 0 ? '-' : '') + fmt(Math.abs(amount)) : '—'}
+      </td>
+    </tr>
+  )
+}
+
+function IncomeStatement({ accounts }: { accounts: Account[]; period: Period }) {
   const {
     revenues, costAccounts, opexAccounts, otherExpenses,
     totalRevenue, totalCost, totalOpex, totalOther, grossProfit, operatingProfit, netProfit,
@@ -219,20 +235,6 @@ function IncomeStatement({ accounts, period }: { accounts: Account[]; period: Pe
 
   const fmt = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 2 })
 
-  function SectionRow({ label, amount, isTotal = false, isNeg = false, indent = false }: {
-    label: string; amount: number; isTotal?: boolean; isNeg?: boolean; indent?: boolean
-  }) {
-    return (
-      <tr style={{ borderBottom: '1px solid var(--bg2)', background: isTotal ? '#f8fafc' : 'white' }}>
-        <td style={{ padding: `${isTotal ? 10 : 8}px 14px`, paddingRight: indent ? '28px' : '14px', fontWeight: isTotal ? 700 : 400, fontSize: isTotal ? '0.875rem' : '0.82rem', color: '#1a1a2e' }}>
-          {label}
-        </td>
-        <td style={{ padding: `${isTotal ? 10 : 8}px 14px`, textAlign: 'left', fontFamily: 'monospace', fontSize: isTotal ? '0.875rem' : '0.82rem', fontWeight: isTotal ? 700 : 400, direction: 'ltr', color: amount >= 0 ? (isTotal ? '#0ea77b' : '#1a1a2e') : '#c81e1e' }}>
-          {amount !== 0 ? (isNeg ? (amount < 0 ? '+' : '-') : amount < 0 ? '-' : '') + fmt(Math.abs(amount)) : '—'}
-        </td>
-      </tr>
-    )
-  }
 
   return (
     <div className="card" style={{ overflow: 'hidden' }}>
@@ -323,43 +325,45 @@ function IncomeStatement({ accounts, period }: { accounts: Account[]; period: Pe
 // ════════════════════════════════════
 // الميزانية العمومية
 // ════════════════════════════════════
-function BalanceSheet({ accounts, period }: { accounts: Account[]; period: Period }) {
+function Section({ title, items, total, color, bg }: {
+  title: string; items: Account[]; total: number; color: string; bg: string
+}) {
+  const fmt = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 2 })
+  return (
+    <>
+      <tr style={{ background: bg }}>
+        <td colSpan={2} style={{ padding: '10px 14px', fontWeight: 700, color, fontSize: '0.875rem' }}>{title}</td>
+      </tr>
+      {items.map(a => (
+        <tr key={a.id} style={{ borderBottom: '1px solid var(--bg2)' }}>
+          <td style={{ padding: '8px 14px', paddingRight: '28px', fontSize: '0.82rem' }}>
+            <span style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: '#9ca3af', marginLeft: '8px' }}>{a.code}</span>
+            {a.name}
+          </td>
+          <td style={{ padding: '8px 14px', textAlign: 'left', fontFamily: 'monospace', fontSize: '0.82rem', direction: 'ltr' }}>
+            {fmt(a.account_type === 'أصول' ? a.balanceAsOf : -a.balanceAsOf)}
+          </td>
+        </tr>
+      ))}
+      <tr style={{ background: '#f8fafc', borderTop: '1px solid var(--border)' }}>
+        <td style={{ padding: '8px 14px', paddingRight: '28px', fontWeight: 700, fontSize: '0.82rem' }}>إجمالي {title}</td>
+        <td style={{ padding: '8px 14px', textAlign: 'left', fontFamily: 'monospace', fontWeight: 700, fontSize: '0.82rem', direction: 'ltr', color }}>
+          {fmt(total)}
+        </td>
+      </tr>
+    </>
+  )
+}
+
+function BalanceSheet({ accounts }: { accounts: Account[]; period: Period }) {
   const {
     currentAssets, nonCurrentAssets, currentLiab, nonCurrentLiab, equity,
     netProfit, totalCurrentAssets, totalNonCurrentAssets, totalAssets,
-    totalCurrentLiab, totalNonCurrentLiab, totalLiab, totalEquity, totalLiabEq, isBalanced,
+    totalCurrentLiab, totalNonCurrentLiab, totalEquity, totalLiabEq, isBalanced,
   } = buildBalanceSheet(accounts)
 
   const fmt = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 2 })
 
-  function Section({ title, items, total, color, bg }: {
-    title: string; items: Account[]; total: number; color: string; bg: string
-  }) {
-    return (
-      <>
-        <tr style={{ background: bg }}>
-          <td colSpan={2} style={{ padding: '10px 14px', fontWeight: 700, color, fontSize: '0.875rem' }}>{title}</td>
-        </tr>
-        {items.map(a => (
-          <tr key={a.id} style={{ borderBottom: '1px solid var(--bg2)' }}>
-            <td style={{ padding: '8px 14px', paddingRight: '28px', fontSize: '0.82rem' }}>
-              <span style={{ fontFamily: 'monospace', fontSize: '0.72rem', color: '#9ca3af', marginLeft: '8px' }}>{a.code}</span>
-              {a.name}
-            </td>
-            <td style={{ padding: '8px 14px', textAlign: 'left', fontFamily: 'monospace', fontSize: '0.82rem', direction: 'ltr' }}>
-              {fmt(a.account_type === 'أصول' ? a.balanceAsOf : -a.balanceAsOf)}
-            </td>
-          </tr>
-        ))}
-        <tr style={{ background: '#f8fafc', borderTop: '1px solid var(--border)' }}>
-          <td style={{ padding: '8px 14px', paddingRight: '28px', fontWeight: 700, fontSize: '0.82rem' }}>إجمالي {title}</td>
-          <td style={{ padding: '8px 14px', textAlign: 'left', fontFamily: 'monospace', fontWeight: 700, fontSize: '0.82rem', direction: 'ltr', color }}>
-            {fmt(total)}
-          </td>
-        </tr>
-      </>
-    )
-  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -503,13 +507,16 @@ export default function FinancialStatementsPage() {
     }
   }, [tenant, period])
 
-  useEffect(() => { void loadAccounts() }, [loadAccounts])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadAccounts() }, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [loadAccounts])
 
   const TABS = [
     { id: 'trial',   label: '⚖️ ميزان المراجعة',    color: '#1a56db' },
     { id: 'income',  label: '📈 قائمة الدخل',        color: '#0ea77b' },
     { id: 'balance', label: '🏦 الميزانية العمومية',  color: '#7c3aed' },
-  ]
+  ] as const
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -543,7 +550,7 @@ export default function FinancialStatementsPage() {
       {/* تبويبات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{ padding: '8px 20px', borderRadius: '8px', border: 'none', cursor: 'pointer',
               fontSize: '0.875rem', fontWeight: 600, transition: 'all 0.2s',
               background: activeTab === t.id ? t.color : 'transparent',

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import {
@@ -11,7 +11,7 @@ import {
 import {
   RESERVATION_STATUS_LABELS, BOQ_VERSION_TYPE_LABELS, VARIATION_STATUS_LABELS,
   type MaterialReservation, type ProjectBoqVersion, type ReservationReconciliation,
-  type BoqVariationOrder,
+  type BoqVariationOrder, type BoqVersionType,
 } from '@/lib/pmc-types'
 import { Plus, Search, BookOpen, ClipboardList, BarChart3, GitBranch, Lock } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -51,52 +51,71 @@ export default function PmcPage() {
   const [closeResId, setCloseResId] = useState<number | ''>('')
   const [closeBoqId, setCloseBoqId] = useState<number | ''>('')
   const [boqForm, setBoqForm] = useState({
-    project_id: '', version_type: 'INITIAL' as const,
+    project_id: '', version_type: 'INITIAL' as BoqVersionType,
     description: '', unit: 'قطعة', qty_planned: '',
   })
 
-  useEffect(() => { if (tenant) loadBase() }, [tenant?.id])
-
-  async function loadBase() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const loadBase = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [projRes, resRes] = await Promise.all([
-      supabase.from('projects').select('id, name').eq('tenant_id', tenant.id)
+      supabase.from('projects').select('id, name').eq('tenant_id', tenantId)
         .not('status', 'eq', 'مكتمل').order('name'),
-      fetchReservations(tenant.id),
+      fetchReservations(tenantId),
     ])
+    if (!isCurrent()) return
     setProjects(projRes.data || [])
     setReservations(resRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function loadBoq(projectId: number) {
-    if (!tenant) return
-    const { data } = await fetchBoqVersions(tenant.id, projectId)
+  const loadBoq = useCallback(async (projectId: number, isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
+    const { data } = await fetchBoqVersions(tenantId, projectId)
+    if (!isCurrent()) return
     setBoqVersions(data || [])
-  }
+  }, [tenantId])
 
-  async function loadReconcile(projectId?: number) {
-    if (!tenant) return
-    const { data } = await fetchReservationReconciliation(tenant.id, { projectId })
+  const loadReconcile = useCallback(async (projectId: number | undefined = undefined, isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
+    const { data } = await fetchReservationReconciliation(tenantId, { projectId })
+    if (!isCurrent()) return
     setReconcile(data || [])
-  }
+  }, [tenantId])
 
-  async function loadVariations(projectId: number) {
-    if (!tenant) return
-    const { data } = await fetchVariationOrders(tenant.id, projectId)
+  const loadVariations = useCallback(async (projectId: number, isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
+    const { data } = await fetchVariationOrders(tenantId, projectId)
+    if (!isCurrent()) return
     setVariations(data || [])
-  }
+  }, [tenantId])
 
   useEffect(() => {
-    if (!tenant) return
-    if (tab === 'boq' && filterProject) loadBoq(Number(filterProject))
-    if (tab === 'variations' && filterProject) loadVariations(Number(filterProject))
-    if (tab === 'reconcile') {
-      loadReconcile(filterProject ? Number(filterProject) : undefined)
-      if (filterProject) loadBoq(Number(filterProject))
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadBase(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
     }
-  }, [tab, filterProject, tenant?.id])
+  }, [tenantId, loadBase])
+
+  useEffect(() => {
+    if (!tenantId || tab === 'reservations') return
+    let current = true
+    const isCurrent = () => current
+    const timer = window.setTimeout(() => {
+      const projectId = filterProject || undefined
+      if ((tab === 'boq' || tab === 'reconcile') && projectId) void loadBoq(projectId, isCurrent)
+      if (tab === 'variations' && projectId) void loadVariations(projectId, isCurrent)
+      if (tab === 'reconcile') void loadReconcile(projectId, isCurrent)
+    }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, tab, filterProject, loadBoq, loadVariations, loadReconcile])
 
   async function handleCreateReservation() {
     if (!tenant || !resForm.project_id || !resForm.reservation_no) {
@@ -192,7 +211,7 @@ export default function PmcPage() {
     if (!search) return true
     const q = search.toLowerCase()
     return r.reservation_no.toLowerCase().includes(q)
-      || (r.project as any)?.name?.toLowerCase().includes(q)
+      || r.project?.name?.toLowerCase().includes(q)
       || (r.client_name || '').toLowerCase().includes(q)
   })
 
@@ -293,7 +312,7 @@ export default function PmcPage() {
                   return (
                     <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '11px 14px', fontFamily: 'monospace', fontWeight: 700, direction: 'ltr', textAlign: 'right' }}>{r.reservation_no}</td>
-                      <td style={{ padding: '11px 14px', fontWeight: 600 }}>{(r.project as any)?.name || '—'}</td>
+                      <td style={{ padding: '11px 14px', fontWeight: 600 }}>{r.project?.name || '—'}</td>
                       <td style={{ padding: '11px 14px', color: '#6b7280' }}>{r.client_name || 'SEC'}</td>
                       <td style={{ padding: '11px 14px' }}>
                         <span style={{ background: sc.bg, color: sc.color, padding: '3px 10px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: 700 }}>
@@ -539,7 +558,7 @@ export default function PmcPage() {
           <div style={{ background: 'white', borderRadius: '14px', padding: '24px', width: '420px', maxWidth: '95vw' }}>
             <h3 style={{ fontWeight: 800, marginBottom: '16px' }}>إصدار BOQ جديد</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <select value={boqForm.version_type} onChange={e => setBoqForm(f => ({ ...f, version_type: e.target.value as any }))}
+              <select value={boqForm.version_type} onChange={e => setBoqForm(f => ({ ...f, version_type: e.target.value as BoqVersionType }))}
                 style={{ padding: '10px', borderRadius: '8px', border: '1px solid var(--border)' }}>
                 <option value="INITIAL">مقايسة أولية</option>
                 <option value="VARIATION">أمر تغيير</option>

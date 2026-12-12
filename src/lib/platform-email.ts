@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 export type PlatformEmailConfig = {
   enabled: boolean
   provider: 'resend' | 'env'
@@ -36,7 +38,7 @@ export function serializeEmailConfig(config: PlatformEmailConfig): string {
   return JSON.stringify(config)
 }
 
-export async function loadEmailConfig(admin: { from: (table: string) => any }): Promise<PlatformEmailConfig> {
+export async function loadEmailConfig(admin: Pick<SupabaseClient, 'from'>): Promise<PlatformEmailConfig> {
   const envFrom = process.env.PLATFORM_ALERT_FROM?.trim() || process.env.RESEND_FROM?.trim() || ''
   const envTo = process.env.PLATFORM_ALERT_TO?.trim() || ''
   const hasResend = !!process.env.RESEND_API_KEY?.trim()

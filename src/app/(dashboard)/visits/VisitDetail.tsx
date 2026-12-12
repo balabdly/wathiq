@@ -1,5 +1,5 @@
 'use client'
-import { X, AlertTriangle, CheckCircle2, Clock, Shield } from 'lucide-react'
+import { X, AlertTriangle, CheckCircle2, Shield } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
 import type { Visit } from '@/types'
 import PhotoUploader from './PhotoUploader'
@@ -17,10 +17,9 @@ export default function VisitDetail({ visit, onClose, onEdit }: {
   onClose: () => void
   onEdit?: () => void
 }) {
-  const v        = visit as any
+  const v        = visit
   const isNCR    = visit.specs === 'غير مطابق'
   const lifecycle = v.lifecycle || (visit.resolved_report ? 'اعتماد' : 'رصد')
-  const isOpen   = !visit.resolved_report
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -120,7 +119,7 @@ export default function VisitDetail({ visit, onClose, onEdit }: {
           {/* صور الزيارة */}
           {visit.attachments && visit.attachments.length > 0 && (
             <PhotoUploader
-              photos={visit.attachments.map((a: any) => ({ name: a.name, data: a.data || a.url || '' }))}
+              photos={visit.attachments.map((a) => ({ name: a.name, data: a.data || a.url || '' }))}
               onChange={() => {}}
               label={`📷 صور الزيارة (${visit.attachments.length})`}
             />
@@ -139,7 +138,7 @@ export default function VisitDetail({ visit, onClose, onEdit }: {
                 {v.correction_notes && <div style={{ fontSize: '0.85rem' }}>{v.correction_notes}</div>}
                 {v.correction_files && v.correction_files.length > 0 && (
                   <PhotoUploader
-                    photos={v.correction_files.map((f: any) => ({ name: f.name, data: f.data || f.url || '' }))}
+                    photos={v.correction_files.map(f => ({ name: f.name, data: f.data || f.url || '' }))}
                     onChange={() => {}}
                     label={`📎 مرفقات التصحيح (${v.correction_files.length})`}
                   />

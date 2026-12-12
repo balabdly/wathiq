@@ -27,28 +27,32 @@ const ARABIC_MONTHS = ['يناير','فبراير','مارس','أبريل','ما
 
 export default function MyPayrollPage() {
   const { hrEmployeeId, tenant } = useMyHrEmployee()
-  const [rows, setRows] = useState<Payslip[]>([])
-  const [loading, setLoading] = useState(true)
+  const tenantId = tenant?.id
+  const requestKey = tenantId && hrEmployeeId ? `${tenantId}:${hrEmployeeId}` : null
+  const [result, setResult] = useState<{ key: string; rows: Payslip[] } | null>(null)
+  const loaded = result !== null && result.key === requestKey
+  const rows = loaded ? result.rows : []
 
   useEffect(() => {
-    if (!tenant?.id || !hrEmployeeId) return
-    setLoading(true)
+    if (!requestKey || !tenantId || !hrEmployeeId) return
+    const controller = new AbortController()
     supabase.from('hr_payroll')
       .select('id, month, year, basic_salary, housing_allow, transport_allow, other_allow, overtime_pay, bonuses, gosi_deduction, absence_deduct, other_deduct, gross_salary, net_salary, status')
-      .eq('tenant_id', tenant.id)
+      .eq('tenant_id', tenantId)
       .eq('employee_id', hrEmployeeId)
       .in('status', ['معتمد', 'مدفوع', 'موافق'])
       .order('year', { ascending: false })
       .order('month', { ascending: false })
+      .abortSignal(controller.signal)
       .then(({ data }) => {
-        setRows(data || [])
-        setLoading(false)
+        if (!controller.signal.aborted) setResult({ key: requestKey, rows: data || [] })
       })
-  }, [tenant?.id, hrEmployeeId])
+    return () => controller.abort()
+  }, [tenantId, hrEmployeeId, requestKey])
 
   return (
     <div className="space-y-4">
-      {loading ? (
+      {!loaded ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '50px' }}>
           <div style={{ width: '32px', height: '32px', border: '3px solid var(--border)', borderTopColor: '#1a56db', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
         </div>

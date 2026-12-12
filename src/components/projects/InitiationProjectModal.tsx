@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import { X, Save, Upload, Paperclip, Trash2 } from 'lucide-react'
@@ -84,10 +84,6 @@ export default function InitiationProjectModal({ project, projectTypes, consulta
       .then(({ data }) => setClients(data || []))
   }, [tenantId])
 
-  useEffect(() => {
-    if (project?.id) loadAttachments(project.id)
-  }, [project?.id])
-
   const selectedClient = clients.find(c => c.id === Number(form.client_id))
 
   const consultantNames = consultants.map(c => c.name)
@@ -108,6 +104,15 @@ export default function InitiationProjectModal({ project, projectTypes, consulta
       category: a.category.replace(/^مرحلة البدء — /, ''),
     })))
   }
+
+  const runLoadAttachmentsEffect = useEffectEvent(() => {
+    if (project?.id) loadAttachments(project.id)
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadAttachmentsEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [project?.id])
 
   function onFilesSelected(files: FileList | null) {
     if (!files) return

@@ -11,7 +11,7 @@ export default function NcrModal({ visit, onClose, onResolve }: {
   onResolve: (id: number, report: string) => Promise<void>
 }) {
   const [photos,    setPhotos]    = useState<{name:string;data:string}[]>(
-    (visit as any).resolved_files?.map((f:any) => ({ name: f.name, data: f.data||f.url||'' })) || []
+    visit.resolved_files?.map(f => ({ name: f.name, data: f.data||f.url||'' })) || []
   )
   const [report,    setReport]    = useState('')
   const [notes,     setNotes]     = useState('')

@@ -679,11 +679,9 @@ export async function fetchProjectCustodyPageData(
 }
 
 /** @deprecated استخدم fetchProjectCustodyPageData */
-export async function fetchProjectCustodyDetail(
-  tenantId: string,
-  projectId: number,
-  _projectName?: string | null,
-): Promise<ProjectCustodyDetail> {
+export const fetchProjectCustodyDetail: (
+  tenantId: string, projectId: number, projectName?: string | null,
+) => Promise<ProjectCustodyDetail> = async (tenantId, projectId) => {
   const page = await fetchProjectCustodyPageData(tenantId, projectId)
   if (!page) {
     return { received: [], notYetReceived: [], pendingInWarehouse: [], has_boq: false, meta: { booking_numbers: [], exit_permits: [], doc_codes: [], client_names: [] } }

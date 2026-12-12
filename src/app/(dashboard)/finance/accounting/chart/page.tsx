@@ -1,11 +1,10 @@
 // src/app/(dashboard)/finance/accounting/chart/page.tsx
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Pencil, Trash2, ChevronDown, ChevronLeft, BookOpen, ExternalLink } from 'lucide-react'
+import { Plus, X, Save, Pencil, Trash2, BookOpen, ExternalLink } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { createJournalEntry } from '@/lib/journal'
 import { suggestChildAccountCode, suggestRootAccountCode } from '@/lib/suggest-account-code'
 import { repairChartOfAccounts, seedChartOfAccounts } from '@/lib/seed-chart-of-accounts'
 import type { Account, AccountLedgerLine } from '@/lib/accounting-types'
@@ -32,12 +31,7 @@ function AccountModal({ account, accounts, defaultParent, tenantId, onClose, onS
     ? accounts.find(a => a.id === account.parent_id)
     : defaultParent || null
 
-  // القواعد المورّثة من الأب
-  const inheritedType    = parentAcc?.account_type   || account?.account_type   || 'مصروفات'
-  const inheritedBalance = parentAcc?.normal_balance  || account?.normal_balance  ||
-    (['أصول','مصروفات'].includes(inheritedType) ? 'مدين' : 'دائن')
-  const inheritedClass   = parentAcc?.account_class   || account?.account_class   ||
-    (['أصول','خصوم','حقوق ملكية'].includes(inheritedType) ? 'ميزانية' : 'دخل')
+  const inheritedType = parentAcc?.account_type || account?.account_type || 'مصروفات'
 
   const [selectedType, setSelectedType] = useState(
     parentAcc?.account_type || account?.account_type || 'أصول'
@@ -70,7 +64,8 @@ function AccountModal({ account, accounts, defaultParent, tenantId, onClose, onS
     is_active:  account?.is_active ?? true,
     notes:      account?.notes || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   // الأب المحدد حالياً
   const selectedParent = accounts.find(a => a.id === Number(form.parent_id)) || parentAcc
@@ -304,13 +299,20 @@ function AccountModal({ account, accounts, defaultParent, tenantId, onClose, onS
 // ════════════════════════════════════════
 // Panel: كشف حساب — يفتح من اليسار
 // ════════════════════════════════════════
+type LedgerEntryLine = {
+  debit: number | string | null
+  credit: number | string | null
+  description: string | null
+  account: Pick<Account, 'code' | 'name'> | null
+}
+
 function AccountLedgerPanel({ account, tenantId, onClose }: {
   account: Account; tenantId: string; onClose: () => void
 }) {
   const [lines, setLines]     = useState<AccountLedgerLine[]>([])
   const [loading, setLoading] = useState(true)
   // ══ عرض القيد كاملاً في نافذة منفصلة (بدل التنقل لصفحة المصدر) ══
-  const [viewEntry, setViewEntry] = useState<{ header: any; lines: any[]; loading: boolean } | null>(null)
+  const [viewEntry, setViewEntry] = useState<{ header: AccountLedgerLine; lines: LedgerEntryLine[]; loading: boolean } | null>(null)
 
   async function openEntry(entryId: number, header: AccountLedgerLine) {
     setViewEntry({ header, lines: [], loading: true })
@@ -319,82 +321,89 @@ function AccountLedgerPanel({ account, tenantId, onClose }: {
       .select('debit, credit, description, account:finance_accounts(code, name)')
       .eq('entry_id', entryId)
       .order('debit', { ascending: false })
-    setViewEntry({ header, lines: data || [], loading: false })
+      .overrideTypes<LedgerEntryLine[], { merge: false }>()
+    setViewEntry(previous => previous?.header.entry_id === entryId ? { header, lines: data || [], loading: false } : previous)
   }
 
-  useEffect(() => { loadLines() }, [account.id])
-
-  async function loadLines() {
-    setLoading(true)
-    type LedgerRecord = {
-      id: number
-      debit: number | string | null
-      credit: number | string | null
-      description: string | null
-      finance_journal_entries: {
+  const accountId = account.id
+  useEffect(() => {
+    let current = true
+    async function loadLines() {
+      type LedgerRecord = {
         id: number
-        entry_number: string
-        entry_date: string
-        description: string
-        reference_type: string | null
-        reference_id: number | null
-        entry_source: string | null
-      } | null
-    }
-    try {
-      const records: LedgerRecord[] = []
-      const pageSize = 500
-      for (let offset = 0; ; offset += pageSize) {
-        const { data, error } = await supabase.from('finance_journal_lines')
-          .select(`
-            id, debit, credit, description,
-            finance_journal_entries!inner(
-              id, entry_number, entry_date, description, reference_type, reference_id,
-              entry_source, tenant_id, status
-            )
-          `)
-          .eq('account_id', account.id)
-          .eq('finance_journal_entries.tenant_id', tenantId)
-          .eq('finance_journal_entries.status', 'معتمد')
-          .order('id', { ascending: true })
-          .range(offset, offset + pageSize - 1)
-        if (error) throw error
-        records.push(...(data || []) as unknown as LedgerRecord[])
-        if ((data || []).length < pageSize) break
+        debit: number | string | null
+        credit: number | string | null
+        description: string | null
+        finance_journal_entries: {
+          id: number
+          entry_number: string
+          entry_date: string
+          description: string
+          reference_type: string | null
+          reference_id: number | null
+          entry_source: string | null
+        } | null
       }
-      // Chronological running balances are calculated only after all rows load.
-      records.sort((a, b) => {
-        const first = a.finance_journal_entries
-        const second = b.finance_journal_entries
-        const byDate = (first?.entry_date || '').localeCompare(second?.entry_date || '')
-        return byDate || (first?.id || 0) - (second?.id || 0) || a.id - b.id
-      })
-      let balance = 0
-      const mapped: AccountLedgerLine[] = []
-      for (const l of records) {
-        const entry = l.finance_journal_entries
-        if (!entry) continue
-        const debit = Number(l.debit || 0)
-        const credit = Number(l.credit || 0)
-        balance += debit - credit
-        mapped.push({
-          id: l.id, entry_id: entry.id, entry_number: entry.entry_number,
-          entry_date: entry.entry_date, description: l.description || entry.description,
-          debit, credit, entry_source: entry.entry_source || 'آلي',
-          reference_type: entry.reference_type || undefined,
-          reference_id: entry.reference_id || undefined,
-          running_balance: balance,
+      try {
+        const records: LedgerRecord[] = []
+        const pageSize = 500
+        for (let offset = 0; ; offset += pageSize) {
+          const { data, error } = await supabase.from('finance_journal_lines')
+            .select(`
+              id, debit, credit, description,
+              finance_journal_entries!inner(
+                id, entry_number, entry_date, description, reference_type, reference_id,
+                entry_source, tenant_id, status
+              )
+            `)
+            .eq('account_id', accountId)
+            .eq('finance_journal_entries.tenant_id', tenantId)
+            .eq('finance_journal_entries.status', 'معتمد')
+            .order('id', { ascending: true })
+            .range(offset, offset + pageSize - 1)
+            .overrideTypes<LedgerRecord[], { merge: false }>()
+          if (error) throw error
+          if (!current) return
+          records.push(...(data || []))
+          if ((data || []).length < pageSize) break
+        }
+        // Chronological running balances are calculated only after all rows load.
+        records.sort((a, b) => {
+          const first = a.finance_journal_entries
+          const second = b.finance_journal_entries
+          const byDate = (first?.entry_date || '').localeCompare(second?.entry_date || '')
+          return byDate || (first?.id || 0) - (second?.id || 0) || a.id - b.id
         })
+        let balance = 0
+        const mapped: AccountLedgerLine[] = []
+        for (const l of records) {
+          const entry = l.finance_journal_entries
+          if (!entry) continue
+          const debit = Number(l.debit || 0)
+          const credit = Number(l.credit || 0)
+          balance += debit - credit
+          mapped.push({
+            id: l.id, entry_id: entry.id, entry_number: entry.entry_number,
+            entry_date: entry.entry_date, description: l.description || entry.description,
+            debit, credit, entry_source: entry.entry_source || 'آلي',
+            reference_type: entry.reference_type || undefined,
+            reference_id: entry.reference_id || undefined,
+            running_balance: balance,
+          })
+        }
+        if (current) setLines(mapped)
+      } catch (error: unknown) {
+        if (!current) return
+        console.error('[accountLedger] failed to load', error)
+        setLines([])
+        toast.error('تعذر تحميل كشف الحساب كاملاً؛ لم يتم عرض أرصدة ناقصة')
+      } finally {
+        if (current) setLoading(false)
       }
-      setLines(mapped)
-    } catch (error: unknown) {
-      console.error('[accountLedger] failed to load', error)
-      setLines([])
-      toast.error('تعذر تحميل كشف الحساب كاملاً؛ لم يتم عرض أرصدة ناقصة')
-    } finally {
-      setLoading(false)
     }
-  }
+    void loadLines()
+    return () => { current = false }
+  }, [accountId, tenantId])
 
   const totalDebit  = lines.reduce((s, l) => s + l.debit, 0)
   const totalCredit = lines.reduce((s, l) => s + l.credit, 0)
@@ -440,7 +449,7 @@ function AccountLedgerPanel({ account, tenantId, onClose }: {
                   <div key={s.label} style={{ background: s.bg, borderRadius: '8px', padding: '8px 14px', border: '1px solid var(--border)' }}>
                     <div style={{ fontSize: '0.65rem', color: 'var(--text3)', marginBottom: '2px' }}>{s.label}</div>
                     <div style={{ fontWeight: 700, fontSize: '0.9rem', color: s.color, direction: 'ltr' }}>
-                      {s.value.toLocaleString()} ر.س{(s as any).suffix || ''}
+                      {s.value.toLocaleString()} ر.س{s.suffix || ''}
                     </div>
                   </div>
                 ))}
@@ -583,7 +592,7 @@ function AccountLedgerPanel({ account, tenantId, onClose }: {
                     </tr>
                   </thead>
                   <tbody>
-                    {viewEntry.lines.map((l: any, i: number) => (
+                    {viewEntry.lines.map((l, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid var(--bg2)' }}>
                         <td style={{ padding: '8px 14px', whiteSpace: 'nowrap' }}>
                           <span style={{ fontFamily: 'monospace', color: '#1a56db', fontWeight: 600, marginLeft: '6px' }}>{l.account?.code}</span>
@@ -596,8 +605,8 @@ function AccountLedgerPanel({ account, tenantId, onClose }: {
                     ))}
                     <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
                       <td colSpan={2} style={{ padding: '8px 14px' }}>الإجمالي</td>
-                      <td style={{ padding: '8px 14px', fontFamily: 'monospace', color: '#1a56db', direction: 'ltr', textAlign: 'left' }}>{viewEntry.lines.reduce((s: number, l: any) => s + Number(l.debit || 0), 0).toLocaleString()}</td>
-                      <td style={{ padding: '8px 14px', fontFamily: 'monospace', color: '#c81e1e', direction: 'ltr', textAlign: 'left' }}>{viewEntry.lines.reduce((s: number, l: any) => s + Number(l.credit || 0), 0).toLocaleString()}</td>
+                      <td style={{ padding: '8px 14px', fontFamily: 'monospace', color: '#1a56db', direction: 'ltr', textAlign: 'left' }}>{viewEntry.lines.reduce((s: number, l) => s + Number(l.debit || 0), 0).toLocaleString()}</td>
+                      <td style={{ padding: '8px 14px', fontFamily: 'monospace', color: '#c81e1e', direction: 'ltr', textAlign: 'left' }}>{viewEntry.lines.reduce((s: number, l) => s + Number(l.credit || 0), 0).toLocaleString()}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -626,9 +635,7 @@ function ChartOfAccounts({ tenantId }: { tenantId: string }) {
   const [seeding,       setSeeding]       = useState(false)
   const [repairing,     setRepairing]     = useState(false)
 
-  useEffect(() => { loadAll() }, [])
-
-  async function loadAll() {
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     try {
       const { data: accs, error: accError } = await supabase.from('finance_accounts')
@@ -670,17 +677,28 @@ function ChartOfAccounts({ tenantId }: { tenantId: string }) {
         return children.reduce((total, child) => total + sumBalance(child.id, next), 0)
       }
       accounts.forEach(a => { bal[a.id] = sumBalance(a.id) })
+      if (!isCurrent()) return
       setAccounts(accounts)
       setBalances(bal)
     } catch (error: unknown) {
+      if (!isCurrent()) return
       console.error('[accounting/chart] incomplete account data', error)
       setAccounts([])
       setBalances({})
       toast.error('تعذر تحميل شجرة الحسابات والأرصدة كاملة')
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [loadAll])
 
   const currentParentId = path.length > 0 ? path[path.length - 1].id : null
   const currentAccounts = accounts
@@ -996,6 +1014,7 @@ function ChartOfAccounts({ tenantId }: { tenantId: string }) {
       {/* Panel كشف الحساب */}
       {ledgerAccount && (
         <AccountLedgerPanel
+          key={ledgerAccount.id}
           account={ledgerAccount}
           tenantId={tenantId}
           onClose={() => setLedgerAccount(null)}
@@ -1012,5 +1031,5 @@ function ChartOfAccounts({ tenantId }: { tenantId: string }) {
 export default function ChartOfAccountsPage() {
   const { tenant } = useStore()
   if (!tenant) return <Spinner />
-  return <ChartOfAccounts tenantId={tenant.id} />
+  return <ChartOfAccounts key={tenant.id} tenantId={tenant.id} />
 }

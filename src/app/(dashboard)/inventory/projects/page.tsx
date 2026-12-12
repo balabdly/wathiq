@@ -1,7 +1,7 @@
 // src/app/(dashboard)/inventory/projects/page.tsx
 // عهدة المشاريع — قائمة + صفحة تفاصيل لكل مشروع
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
 import { fetchCustodyProjectsList, type CustodyProjectListRow } from '@/lib/project-custody-service'
@@ -48,7 +48,12 @@ export default function InventoryProjectsPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
-  useEffect(() => { if (tenant) loadBase() }, [tenant?.id, activeBranch?.id])
+  const runLoadBaseEffect = useEffectEvent(() => { if (tenant) loadBase() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadBaseEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, activeBranch?.id])
 
   async function loadBase() {
     if (!tenant) return

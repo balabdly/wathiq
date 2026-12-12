@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Plus, X, Save, Pencil, Trash2, Search, ShieldAlert, Shield } from 'lucide-react'
+import { Plus, X, Save, Pencil, Trash2, Search } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 type Risk = {
@@ -52,7 +52,8 @@ function RiskModal({ risk, projects, tenantId, onClose, onSave }: {
     due_date:      risk?.due_date      || '',
     notes:         risk?.notes         || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const score = PROB_SCORE[form.probability] * PROB_SCORE[form.impact]
   const level = RISK_LEVEL(score)
@@ -69,7 +70,8 @@ function RiskModal({ risk, projects, tenantId, onClose, onSave }: {
       riskCode = `R-${String((count || 0) + 1).padStart(3, '0')}`
     }
 
-    const payload: any = {
+    const payload = {
+      ...(form.status === 'مغلق' && (!risk || risk.status !== 'مغلق') ? { closed_at: new Date().toISOString() } : {}),
       tenant_id: tenantId, project_id: Number(form.project_id),
       risk_code: riskCode, title: form.title.trim(),
       description: form.description || null, category: form.category,
@@ -77,9 +79,6 @@ function RiskModal({ risk, projects, tenantId, onClose, onSave }: {
       status: form.status, response_plan: form.response_plan || null,
       response_type: form.response_type || null, owner: form.owner || null,
       due_date: form.due_date || null, notes: form.notes || null,
-    }
-    if (form.status === 'مغلق' && (!risk || risk.status !== 'مغلق')) {
-      payload.closed_at = new Date().toISOString()
     }
 
     if (risk) await supabase.from('project_risks').update(payload).eq('id', risk.id)
@@ -232,7 +231,12 @@ export default function ProjectRisksPage() {
 
   const canEdit = currentUser?.role === 'مدير عام' || currentUser?.permissions?.includes('projects_edit')
 
-  useEffect(() => { if (tenant && activeBranch) loadAll() }, [tenant?.id, activeBranch?.id])
+  const runLoadAllEffect = useEffectEvent(() => { if (tenant && activeBranch) loadAll() })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadAllEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id, activeBranch?.id])
 
   async function loadAll() {
     if (!tenant || !activeBranch) return

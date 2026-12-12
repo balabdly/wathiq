@@ -8,7 +8,6 @@ export default function PlanningProgressBadge({ progress, size = 'md' }: {
   if (!progress) return null
   const { percent, label, isComplete, completed, total } = progress
   const color = isComplete ? '#0ea77b' : percent >= 50 ? '#e6820a' : '#9ca3af'
-  const bg = isComplete ? '#ecfdf5' : percent >= 50 ? '#fffbeb' : '#f3f4f6'
   const h = size === 'sm' ? 6 : 8
 
   return (

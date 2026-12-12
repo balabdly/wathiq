@@ -2,7 +2,6 @@ import { supabase } from '@/lib/supabase'
 import { CATEGORIES } from '@/lib/expenses-types'
 
 const CANCELLED_INVOICE = new Set(['ملغاة', 'ملغى'])
-const DRAFT_INVOICE = new Set(['مسودة'])
 const CANCELLED_EXP = new Set(['ملغي', 'ملغى'])
 const CANCELLED_VENDOR = new Set(['ملغي', 'ملغى', 'ملغاة'])
 

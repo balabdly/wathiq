@@ -1,9 +1,19 @@
 'use client'
+
+import Image from 'next/image'
 import { useState, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
-import { MapPin, Clock, GraduationCap, Briefcase, CheckCircle2, Upload, X } from 'lucide-react'
+import { CheckCircle2, Upload, X } from 'lucide-react'
 
-export default function CareerForm({ job }: { job: any }) {
+type CareerJob = {
+  id: number; tenant_id: string; title: string; job_type: string
+  experience_years: number; show_salary: boolean; questions?: string[] | null
+  location?: string | null; deadline?: string | null; salary_min?: number | null; salary_max?: number | null
+  description?: string | null; requirements?: string | null; benefits?: string | null
+  tenant?: { name: string; logo_url?: string | null } | null
+}
+
+export default function CareerForm({ job }: { job: CareerJob }) {
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
   const [cvFile, setCvFile] = useState<{ name: string; data: string } | null>(null)
@@ -11,10 +21,11 @@ export default function CareerForm({ job }: { job: any }) {
   const [answers, setAnswers] = useState<Record<number, string>>({})
   const [form, setForm] = useState({
     full_name: '', email: '', phone: '', nationality: '',
-    gender: 'ذكر', education: '', experience_years: 0,
+    gender: 'ذكر', education: '', experience_years: 0 as number | string,
     current_job: '', expected_salary: '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -75,7 +86,7 @@ export default function CareerForm({ job }: { job: any }) {
       {/* Header */}
       <div style={{ background: 'linear-gradient(135deg, #0e3485, #1a56db)', padding: '32px 20px', textAlign: 'center', color: 'white' }}>
         {tenant?.logo_url && (
-          <img src={tenant.logo_url} alt="شعار الشركة" style={{ height: '50px', objectFit: 'contain', margin: '0 auto 12px', display: 'block' }} />
+          <Image unoptimized width={100} height={50} src={tenant.logo_url} alt="شعار الشركة" style={{ height: '50px', width: 'auto', objectFit: 'contain', margin: '0 auto 12px', display: 'block' }} />
         )}
         <h1 style={{ fontSize: '1.75rem', fontWeight: 700, marginBottom: '8px' }}>{job.title}</h1>
         <p style={{ opacity: 0.85, fontSize: '1rem' }}>{tenant?.name}</p>

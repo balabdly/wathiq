@@ -5,14 +5,15 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Employee = { id: number; name: string; job_title?: string }
-type Props = { employees: Employee[]; editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvTraining, EnvEmployee } from './types'
+
+type Props = { employees: EnvEmployee[]; editItem?: EnvTraining | null; onClose: () => void; onSave: () => void }
 
 export default function EnvTrainingModal({ employees, editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
-    employee_id:   editItem?.employee_id   || '',
+    employee_id:   String(editItem?.employee_id || ''),
     employee_name: editItem?.employee_name || '',
     course_name:   editItem?.course_name   || '',
     iso_ref:       editItem?.iso_ref       || '',
@@ -23,7 +24,8 @@ export default function EnvTrainingModal({ employees, editItem, onClose, onSave 
     cert_number:   editItem?.cert_number   || '',
     notes:         editItem?.notes         || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   const COURSES = [
     { name: 'التوعية البيئية ISO 14001', ref: 'ISO 14001:2015 — الفقرة 7.2' },

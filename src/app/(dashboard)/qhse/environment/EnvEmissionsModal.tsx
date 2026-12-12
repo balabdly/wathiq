@@ -5,7 +5,9 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+import type { EnvEmission } from './types'
+
+type Props = { editItem?: EnvEmission | null; onClose: () => void; onSave: () => void }
 
 export default function EnvEmissionsModal({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()
@@ -14,15 +16,16 @@ export default function EnvEmissionsModal({ editItem, onClose, onSave }: Props) 
   const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']
   const [form, setForm] = useState({
     month:    editItem?.month    || MONTHS[now.getMonth()],
-    year:     editItem?.year     || now.getFullYear(),
+    year:     String(editItem?.year || now.getFullYear()),
     source:   editItem?.source   || '',
     scope:    editItem?.scope    || 'S1',
     unit:     editItem?.unit     || 'طن CO₂',
-    quantity: editItem?.quantity || '',
-    target:   editItem?.target   || '',
+    quantity: String(editItem?.quantity || ''),
+    target:   String(editItem?.target || ''),
     notes:    editItem?.notes    || '',
   })
-  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
+  const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
+    setForm(previous => ({ ...previous, [key]: value }))
 
   async function handleSave() {
     if (!form.source || !form.quantity) { toast.error('مصدر الانبعاث والكمية مطلوبان'); return }

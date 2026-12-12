@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Truck, Wrench, AlertTriangle, Fuel, FileWarning, CheckCircle } from 'lucide-react'
@@ -17,8 +17,6 @@ export default function FleetDashboardPage() {
   const [stoppedToday, setStoppedToday] = useState(0)
   const [fuelMonth, setFuelMonth] = useState(0)
   const [loading, setLoading] = useState(true)
-
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
 
   async function load() {
     if (!tenant) return
@@ -50,6 +48,16 @@ export default function FleetDashboardPage() {
 
     setLoading(false)
   }
+
+  const runLoadEffect = useEffectEvent(() => {
+    if (!tenant) return
+    void load()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id])
 
   const byStatus = (s: string) => units.filter(u => u.operational_status === s).length
   const byCat = (c: string) => units.filter(u => u.category === c).length

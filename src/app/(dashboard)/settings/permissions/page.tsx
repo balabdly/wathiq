@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Shield, Users, ChevronDown, ChevronUp, Search } from 'lucide-react'
@@ -25,8 +25,6 @@ export default function PermissionsPage() {
 
   const isAdmin = currentUser?.role === 'مدير عام'
 
-  useEffect(() => { if (tenant) loadEmployees() }, [tenant?.id])
-
   async function loadEmployees() {
     const { data } = await supabase.from('employees')
       .select('id, name, role, permissions, is_active, username, is_tenant_owner')
@@ -40,6 +38,16 @@ export default function PermissionsPage() {
       if (updated) setUserPerms(updated.permissions || [])
     }
   }
+
+  const runLoadEmployeesEffect = useEffectEvent(() => {
+    if (!tenant) return
+    void loadEmployees()
+  })
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => runLoadEmployeesEffect(), 0)
+    return () => window.clearTimeout(timer)
+  }, [tenant?.id])
 
   function selectEmployee(emp: Employee) {
     setSelected(emp.id)
