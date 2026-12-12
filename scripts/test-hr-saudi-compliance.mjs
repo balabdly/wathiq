@@ -14,8 +14,8 @@ function loadTypeScript(file) {
   return exports
 }
 const { calcGratuity, calcGOSI } = loadTypeScript('../src/app/(dashboard)/hr/hr_utils.ts')
-const { calcAnnualLeaveBalance, calcSickLeavePay } = loadTypeScript('../src/lib/hrLeaveCalculations.ts')
-const { overtimeHourlyRate, dailyRate, calcAttendanceStats } =
+const { calcAnnualLeaveBalance, calcSickLeavePay, calcMonthlySickLeave } = loadTypeScript('../src/lib/hrLeaveCalculations.ts')
+const { overtimeHourlyRate, dailyRate, calcAttendanceStats, fetchApprovedSickLeaveByEmployee } =
   loadTypeScript('../src/lib/payrollAttendance.ts')
 
 test('5 exact years: resignation gets ONE THIRD of the full gratuity', () => {
@@ -172,4 +172,69 @@ test('Article 117 opens a new sick-leave year after the prior entitlement expire
   assert.equal(result.threeQuarterDays, 1)
   assert.equal(result.fullPayDays, 2)
   assert.equal(calcSickLeavePay([], { start_date: '2026-02-30', end_date: '2026-03-02' }), null)
+})
+
+test('payroll deducts only the selected month and excuses matching attendance', () => {
+  const sick = calcMonthlySickLeave([
+    { start_date: '2025-12-01', end_date: '2026-01-02' },
+    { start_date: '2026-01-02', end_date: '2026-01-03' },
+  ], '2026-01-01', '2026-01-31')
+  assert.equal(sick.fullPayDays, 0)
+  assert.equal(sick.threeQuarterDays, 3)
+  assert.equal(sick.deductionDays, 0.75)
+  const salary = { basic: 6000, housing: 0, transport: 0, other: 0 }
+  const attendance = calcAttendanceStats([
+    { employee_id: 1, date: '2026-01-02', status: 'غياب' },
+    { employee_id: 1, date: '2026-01-05', status: 'غياب' },
+  ], salary, 26, sick.coversDate)
+  assert.equal(attendance.absence_deduct, 200)
+  assert.equal(sick.deductionDays * dailyRate(6000, 0, 0, 0), 150)
+})
+
+test('payroll flags days beyond the statutory sick-leave entitlement separately', () => {
+  const sick = calcMonthlySickLeave([
+    { start_date: '2026-01-01', end_date: '2026-05-03' },
+  ], '2026-05-01', '2026-05-31')
+  assert.equal(sick.outsideEntitlementDays, 3)
+  assert.equal(sick.deductionDays, 0)
+})
+
+test('payroll fetches complete approved sick-leave history for the selected company and employees', async () => {
+  const queries = []
+  const supabase = {
+    from(table) {
+      const fields = []
+      const query = {
+        select(value) { fields.push(['select', value]); return this },
+        eq(...args) { fields.push(['eq', ...args]); return this },
+        in(...args) { fields.push(['in', ...args]); return this },
+        lte(...args) { fields.push(['lte', ...args]); return this },
+        order(...args) { fields.push(['order', ...args]); return this },
+        range(from, to) {
+          fields.push(['range', from, to])
+          queries.push({ table, fields })
+          return {
+            async overrideTypes() {
+              return { data: Array.from({ length: from === 0 ? 500 : 1 }, () => ({
+                employee_id: 42, start_date: '2025-12-01', end_date: '2025-12-01',
+              })), error: null }
+            },
+          }
+        },
+      }
+      return query
+    },
+  }
+  const result = await fetchApprovedSickLeaveByEmployee(supabase, 'tenant-test', [42], '2026-01-31')
+  assert.equal(result[42].length, 501)
+  assert.deepEqual(queries.map(q => q.fields.at(-1)), [['range', 0, 499], ['range', 500, 999]])
+  const fields = JSON.parse(JSON.stringify(queries[0].fields))
+  assert.equal(queries[0].table, 'hr_leaves')
+  assert.deepEqual(fields.slice(1, 6), [
+    ['eq', 'tenant_id', 'tenant-test'],
+    ['eq', 'leave_type', 'مرضية'],
+    ['eq', 'status', 'موافق'],
+    ['in', 'employee_id', [42]],
+    ['lte', 'start_date', '2026-01-31'],
+  ])
 })

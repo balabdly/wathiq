@@ -47,6 +47,7 @@ export function overtimeHourlyRate(basic: number, housing = 0, transport = 0, ot
 type AttendanceRow = {
   employee_id: number
   status: string
+  date?: string
   overtime_hours?: number | null
 }
 
@@ -54,7 +55,8 @@ type AttendanceRow = {
 export function calcAttendanceStats(
   records: AttendanceRow[],
   salary: { basic: number; housing: number; transport: number; other: number },
-  workingDays = DEFAULT_WORKING_DAYS
+  workingDays = DEFAULT_WORKING_DAYS,
+  excusedDate?: (date: string) => boolean,
 ): AttendancePayrollStats {
   if (!records.length) {
     return {
@@ -80,7 +82,8 @@ export function calcAttendanceStats(
       if (r.status === 'إجازة') leave++
       else present++
     } else if (ABSENT_STATUSES.has(r.status)) {
-      absent++
+      if (r.date && excusedDate?.(r.date)) leave++
+      else absent++
     }
     overtimeHours += Number(r.overtime_hours || 0)
   }
@@ -101,6 +104,43 @@ export function calcAttendanceStats(
   }
 }
 
+export function getPayrollMonthDates(month: number, year: number) {
+  const prefix = `${year}-${String(month).padStart(2, '0')}`
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return { start: `${prefix}-01`, end: `${prefix}-${String(lastDay).padStart(2, '0')}` }
+}
+
+type ApprovedSickLeave = { employee_id: number; start_date: string; end_date: string }
+
+export async function fetchApprovedSickLeaveByEmployee(
+  supabase: Pick<SupabaseClient, 'from'>,
+  tenantId: string,
+  employeeIds: number[],
+  end: string,
+): Promise<Record<number, ApprovedSickLeave[]>> {
+  const map: Record<number, ApprovedSickLeave[]> = {}
+  const pageSize = 500
+  const batchSize = 100
+  for (let batch = 0; batch < employeeIds.length; batch += batchSize) {
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from('hr_leaves')
+        .select('employee_id, start_date, end_date')
+        .eq('tenant_id', tenantId)
+        .eq('leave_type', 'مرضية')
+        .eq('status', 'موافق')
+        .in('employee_id', employeeIds.slice(batch, batch + batchSize))
+        .lte('start_date', end)
+        .order('id')
+        .range(offset, offset + pageSize - 1)
+        .overrideTypes<ApprovedSickLeave[], { merge: false }>()
+      if (error) throw error
+      for (const leave of data || []) (map[leave.employee_id] ??= []).push(leave)
+      if (!data || data.length < pageSize) break
+    }
+  }
+  return map
+}
+
 /** جلب سجلات الحضور لشهر معين وتجميعها حسب الموظف */
 export async function fetchAttendanceByEmployee(
   supabase: Pick<SupabaseClient, 'from'>,
@@ -108,21 +148,25 @@ export async function fetchAttendanceByEmployee(
   month: number,
   year: number
 ): Promise<Record<number, AttendanceRow[]>> {
-  const start = `${year}-${String(month).padStart(2, '0')}-01`
-  const lastDay = new Date(year, month, 0).getDate()
-  const end = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-
-  const { data } = await supabase
-    .from('hr_attendance')
-    .select('employee_id, status, overtime_hours')
-    .eq('tenant_id', tenantId)
-    .gte('date', start)
-    .lte('date', end)
-
+  const { start, end } = getPayrollMonthDates(month, year)
   const map: Record<number, AttendanceRow[]> = {}
-  for (const row of (data || []) as AttendanceRow[]) {
-    if (!map[row.employee_id]) map[row.employee_id] = []
-    map[row.employee_id].push(row)
+  const pageSize = 500
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('hr_attendance')
+      .select('employee_id, date, status, overtime_hours')
+      .eq('tenant_id', tenantId)
+      .gte('date', start)
+      .lte('date', end)
+      .order('id')
+      .range(offset, offset + pageSize - 1)
+
+    if (error) throw error
+    for (const row of (data || []) as AttendanceRow[]) {
+      if (!map[row.employee_id]) map[row.employee_id] = []
+      map[row.employee_id].push(row)
+    }
+    if (!data || data.length < pageSize) break
   }
   return map
 }

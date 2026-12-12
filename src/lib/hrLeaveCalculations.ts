@@ -57,10 +57,12 @@ function sickYearEnd(day: number): number {
 export function calcSickLeavePay(
   approvedHistory: SickLeaveDates[],
   requested: SickLeaveDates,
+  reportFrom = requested.start_date,
 ) {
   const start = calendarDay(requested.start_date)
   const end = calendarDay(requested.end_date)
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null
+  const firstReportedDay = calendarDay(reportFrom)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(firstReportedDay) || end < start) return null
 
   const approved = approvedHistory
     .map(leave => ({ start: calendarDay(leave.start_date), end: calendarDay(leave.end_date) }))
@@ -82,9 +84,10 @@ export function calcSickLeavePay(
       }
       const length = Math.min(last + 1, cycleEnd) - day
       const total = used + length
-      if (isRequest) {
+      if (isRequest && day + length > firstReportedDay) {
+        const from = used + Math.max(0, firstReportedDay - day)
         const tier = (lower: number, upper: number) =>
-          Math.max(0, Math.min(total, upper) - Math.max(used, lower))
+          Math.max(0, Math.min(total, upper) - Math.max(from, lower))
         result.fullPayDays += tier(0, 30)
         result.threeQuarterDays += tier(30, 90)
         result.unpaidDays += tier(90, 120)
@@ -103,4 +106,53 @@ export function calcSickLeavePay(
   }
   countRange(start, end, true)
   return result
+}
+
+
+export function calcMonthlySickLeave(
+  approved: SickLeaveDates[],
+  monthStart: string,
+  monthEnd: string,
+) {
+  const start = calendarDay(monthStart)
+  const end = calendarDay(monthEnd)
+  const ranges: { start: number; end: number }[] = []
+  const dates = approved.map(leave => ({ start: calendarDay(leave.start_date), end: calendarDay(leave.end_date) }))
+    .filter(range => Number.isFinite(range.start) && Number.isFinite(range.end) && range.start <= range.end)
+    .sort((a, b) => a.start - b.start)
+  for (const range of dates) {
+    if (range.start > end) break
+    const previous = ranges.at(-1)
+    if (previous && range.start <= previous.end + 1) {
+      previous.end = Math.max(previous.end, range.end)
+    } else {
+      ranges.push({ ...range })
+    }
+  }
+
+  const totals = { fullPayDays: 0, threeQuarterDays: 0, unpaidDays: 0, outsideEntitlementDays: 0 }
+  const earlier: SickLeaveDates[] = []
+  const formatDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10)
+  for (const range of ranges) {
+    const current = { start_date: formatDay(range.start), end_date: formatDay(Math.min(range.end, end)) }
+    if (range.end >= start) {
+      const pay = calcSickLeavePay(earlier, current, monthStart)
+      if (pay) {
+        totals.fullPayDays += pay.fullPayDays
+        totals.threeQuarterDays += pay.threeQuarterDays
+        totals.unpaidDays += pay.unpaidDays
+        totals.outsideEntitlementDays += pay.outsideEntitlementDays
+      }
+    }
+    earlier.push(current)
+  }
+
+  return {
+    ...totals,
+    deductionDays: totals.threeQuarterDays / 4 + totals.unpaidDays,
+    coversDate(date: string) {
+      const day = calendarDay(date)
+      return ranges.some(range => day >= range.start && day <= range.end)
+    },
+  }
 }
