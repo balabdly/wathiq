@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
+import type { AcceptedHireOffer } from '@/lib/hrRecruitment'
 import type { HREmployee, Department } from './hr_types'
 import EmployeesList from './components/EmployeesList'
 import HireEmployee  from './components/HireEmployee'
@@ -25,6 +26,7 @@ export default function HRPage() {
   const { tenant, currentUser } = useStore()
   const searchParams = useSearchParams()
 
+  const [hireOffer, setHireOffer] = useState<AcceptedHireOffer | null>(null)
   const [activeTab,   setActiveTab]   = useState<TabId>('employees')
   const [stats,       setStats]       = useState({ total: 0, active: 0, saudi: 0, expats: 0, totalSalaries: 0 })
   const [departments, setDepartments] = useState<Department[]>([])
@@ -125,7 +127,7 @@ export default function HRPage() {
       {/* التابات */}
       <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '12px', padding: '4px', gap: '4px', flexWrap: 'wrap' }}>
         {TABS.map(tab => (
-          <button key={tab.id} onClick={() => setActiveTab(tab.id)}
+          <button key={tab.id} onClick={() => { if (tab.id !== activeTab) setHireOffer(null); setActiveTab(tab.id) }}
             style={{
               flex: 1, minWidth: '120px', padding: '9px 16px', borderRadius: '9px', border: 'none',
               cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', transition: 'all 0.15s',
@@ -150,11 +152,16 @@ export default function HRPage() {
       )}
 
       {activeTab === 'joboffers' && tenant && (
-        <JobOffers tenant={tenant} hrEmployees={hrEmployees} />
+        <JobOffers key={tenant.id} tenant={tenant} hrEmployees={hrEmployees} onHire={offer => {
+          setHireOffer(offer)
+          setActiveTab('hire')
+        }} />
       )}
 
       {activeTab === 'hire' && (
-        <HireEmployee onSuccess={() => { setActiveTab('employees'); loadStats() }} />
+        <HireEmployee key={`${tenantId}:${hireOffer?.id ?? ''}`}
+          offer={hireOffer?.tenant_id === tenantId ? hireOffer : null}
+          onSuccess={() => { setHireOffer(null); setActiveTab('employees'); void loadStats() }} />
       )}
 
       {activeTab === 'terminations' && tenant && (

@@ -1,25 +1,31 @@
 'use client'
+import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, FileText, Trash2, Printer, X, Save, Mail } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { escapeHtml } from '@/lib/escape-html'
-import { createOfferEmailLink, getPrintableCompanyLogo, isRecruitmentEmail } from '@/lib/hrRecruitment'
+import { createOfferEmailLink, getPrintableCompanyLogo, isRecruitmentEmail, type AcceptedHireOffer } from '@/lib/hrRecruitment'
 import type { HREmployee } from '../hr_types'
 
-type JobOffer = {
-  id: number
-  candidate_name: string; candidate_email?: string | null; candidate_phone?: string | null; job_title: string; department: string | null; division: string | null
-  contract_type: string; basic_salary: number; housing_allow: number; transport_allow: number
-  other_allow: number; total_salary: number; start_date: string; offer_date: string
+type JobOffer = AcceptedHireOffer & {
+  hr_employee_id: number | null
+  hired_employees?: { id: number }[] | { id: number } | null
+  division: string | null
+  total_salary: number; offer_date: string
   offer_expiry: string | null; notes: string | null; status: string
 }
 
-export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: string; name: string; logo_url?: string | null }; hrEmployees: HREmployee[] }) {
+export default function JobOffersTab({ tenant, hrEmployees, onHire }: {
+  tenant: { id: string; name: string; logo_url?: string | null }
+  hrEmployees: HREmployee[]
+  onHire: (offer: AcceptedHireOffer) => void
+}) {
   const [mode, setMode] = useState<'list' | 'create'>('list')
   const [offers, setOffers] = useState<JobOffer[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [updatingOffer, setUpdatingOffer] = useState<number | null>(null)
   const [ceoName, setCeoName] = useState('')
 
   // نموذج عرض العمل
@@ -56,10 +62,11 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
   const loadData = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const [offersRes, tenantRes] = await Promise.all([
-      supabase.from('hr_job_offers').select('*').eq('tenant_id', tenantId).order('created_at', { ascending: false }).overrideTypes<JobOffer[], { merge: false }>(),
+      supabase.from('hr_job_offers').select('*, hired_employees:hr_employees!hr_employees_source_offer_fk(id)').eq('tenant_id', tenantId).order('created_at', { ascending: false }).overrideTypes<JobOffer[], { merge: false }>(),
       supabase.from('tenants').select('ceo_id').eq('id', tenantId).single(),
     ])
     if (!isCurrent()) return
+    if (offersRes.error) toast.error('تعذر جلب عروض العمل')
     setOffers(offersRes.data || [])
     // جلب اسم CEO
     if (tenantRes.data?.ceo_id) {
@@ -140,6 +147,29 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
       setMode('list')
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function recordOfferStatus(offer: JobOffer, status: 'مرسل' | 'مقبول' | 'مرفوض') {
+    if (updatingOffer !== null) return
+    const message = status === 'مرسل' ? 'هل أُرسل العرض للمرشح؟ هذا الإجراء يسجّل الحالة فقط.'
+      : status === 'مقبول' ? 'هل استلمت قبول المرشح لهذا العرض؟'
+        : 'هل استلمت رفض المرشح لهذا العرض؟'
+    if (!confirm(message)) return
+
+    setUpdatingOffer(offer.id)
+    try {
+      const { error } = await supabase.from('hr_job_offers').update({ status })
+        .eq('id', offer.id).eq('tenant_id', tenant.id).eq('status', offer.status).select('id').single()
+      if (error) {
+        toast.error('تعذر تحديث العرض. حدّث القائمة وتحقق من حالته.')
+        await loadData()
+        return
+      }
+      setOffers(previous => previous.map(item => item.id === offer.id ? { ...item, status } : item))
+      toast.success('تم تسجيل حالة العرض')
+    } finally {
+      setUpdatingOffer(null)
     }
   }
 
@@ -504,6 +534,7 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
               </thead>
               <tbody>
                 {offers.map(o => {
+                  const linkedEmployee = Array.isArray(o.hired_employees) ? o.hired_employees[0] : o.hired_employees
                   const emailLink = createOfferEmailLink(o.candidate_email || '', o.candidate_name, o.job_title, tenant.name)
                   return (
                     <tr key={o.id} style={{ borderBottom: '1px solid var(--bg2)' }}
@@ -520,20 +551,40 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
                         </span>
                       </td>
                       <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                        <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           <button onClick={() => generatePDF(o)}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #0ea77b', background: '#ecfdf5', color: '#0ea77b', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}>
                             <Printer style={{ width: '13px', height: '13px' }} /> PDF
                           </button>
                           {emailLink && <a href={emailLink} className="btn btn-ghost btn-xs" title="افتح مسودة البريد وأرفق ملف العرض بعد حفظه"><Mail size={14} /> تجهيز بريد</a>}
-                          <button onClick={async () => {
-                            if (!confirm('حذف هذا العرض؟')) return
-                            const { error } = await supabase.from('hr_job_offers').delete().eq('id', o.id).eq('tenant_id', tenant.id)
-                            if (error) { toast.error('تعذر حذف العرض'); return }
-                            await loadData(); toast.success('تم الحذف')
-                          }} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
-                            <Trash2 style={{ width: '13px', height: '13px' }} />
-                          </button>
+                          {o.status === 'مسودة' && !o.hr_employee_id && (
+                            <button type="button" className="btn btn-ghost btn-xs" disabled={updatingOffer !== null}
+                              onClick={() => void recordOfferStatus(o, 'مرسل')}>تسجيل الإرسال</button>
+                          )}
+                          {o.status === 'مرسل' && !o.hr_employee_id && (
+                            <>
+                              <button type="button" className="btn btn-ghost btn-xs" disabled={updatingOffer !== null}
+                                onClick={() => void recordOfferStatus(o, 'مقبول')}>تسجيل القبول</button>
+                              <button type="button" className="btn btn-ghost btn-xs" disabled={updatingOffer !== null}
+                                onClick={() => void recordOfferStatus(o, 'مرفوض')}>تسجيل الرفض</button>
+                            </>
+                          )}
+                          {linkedEmployee ? (
+                            <Link href={`/hr/employees/${linkedEmployee.id}`} className="btn btn-ghost btn-xs">ملف الموظف</Link>
+                          ) : o.status === 'مقبول' && !o.hr_employee_id ? (
+                            <button type="button" className="btn btn-primary btn-xs" onClick={() => onHire(o)}>بدء التعيين</button>
+                          ) : null}
+                          {o.status === 'مسودة' && (
+                            <button type="button" aria-label="حذف مسودة العرض" disabled={updatingOffer !== null} onClick={async () => {
+                              if (!confirm('حذف هذا العرض؟')) return
+                              const { error } = await supabase.from('hr_job_offers').delete()
+                                .eq('id', o.id).eq('tenant_id', tenant.id).eq('status', 'مسودة').select('id').single()
+                              if (error) { toast.error('تعذر حذف العرض'); return }
+                              await loadData(); toast.success('تم الحذف')
+                            }} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
+                              <Trash2 style={{ width: '13px', height: '13px' }} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

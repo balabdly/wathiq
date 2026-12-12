@@ -239,7 +239,7 @@ test('payroll fetches complete approved sick-leave history for the selected comp
   ])
 })
 
-const { createOfferEmailLink, getPrintableCompanyLogo, isRecruitmentEmail } =
+const { createOfferEmailLink, getPrintableCompanyLogo, isRecruitmentEmail, hireFieldsFromOffer } =
   loadTypeScript('../src/lib/hrRecruitment.ts')
 
 test('offer email encodes candidate data and rejects recipient and header injection', () => {
@@ -255,4 +255,22 @@ test('offer print accepts web logos and rejects unsafe URL schemes', () => {
   assert.equal(getPrintableCompanyLogo('https://example.com/company.png'), 'https://example.com/company.png')
   assert.equal(getPrintableCompanyLogo('javascript:alert(1)'), null)
   assert.equal(getPrintableCompanyLogo(null), null)
+})
+
+
+test('an accepted offer seeds hiring data without inventing legal name parts or login identity', () => {
+  const fields = hireFieldsFromOffer({
+    id: 1, tenant_id: 'tenant-test', candidate_name: 'مرشح تجريبي',
+    candidate_email: 'candidate@example.test', candidate_phone: '0500000000',
+    job_title: 'مهندس', department: 'التنفيذ', start_date: '2027-01-01',
+    contract_type: 'مياومة', basic_salary: 6000, housing_allow: 1250,
+    transport_allow: 300, other_allow: 0,
+  })
+  assert.equal(fields.email, 'candidate@example.test')
+  assert.equal(fields.mobile, '0500000000')
+  assert.equal(fields.hire_date, '2027-01-01')
+  assert.equal(fields.contract_type, 'مياومة')
+  assert.equal(fields.housing_allow, '1250')
+  assert(!('first_name' in fields))
+  assert(!('wathiq_login_email' in fields))
 })

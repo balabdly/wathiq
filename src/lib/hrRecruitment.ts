@@ -22,3 +22,34 @@ export function getPrintableCompanyLogo(value?: string | null) {
     return null
   }
 }
+
+export type AcceptedHireOffer = {
+  id: number
+  tenant_id: string
+  candidate_name: string
+  candidate_email?: string | null
+  candidate_phone?: string | null
+  job_title: string
+  department: string | null
+  start_date: string | null
+  contract_type: string | null
+  basic_salary: number
+  housing_allow: number
+  transport_allow: number
+  other_allow: number
+}
+
+export function hireFieldsFromOffer(offer?: AcceptedHireOffer | null) {
+  return {
+    email: offer?.candidate_email ?? '',
+    mobile: offer?.candidate_phone ?? '',
+    hire_date: offer?.start_date ?? '',
+    contract_type: offer?.contract_type || 'دوام كامل',
+    job_title: offer?.job_title ?? '',
+    department: offer?.department ?? '',
+    basic_salary: offer ? String(offer.basic_salary ?? 0) : '',
+    housing_allow: offer ? String(offer.housing_allow ?? 0) : '',
+    transport_allow: offer ? String(offer.transport_allow ?? 0) : '',
+    other_allow: offer ? String(offer.other_allow ?? 0) : '',
+  }
+}

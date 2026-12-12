@@ -7,7 +7,7 @@ import { Save, User, Briefcase, DollarSign, Building2, CheckCircle2 } from 'luci
 import toast from 'react-hot-toast'
 import type { Department, JobTitle } from '../hr_types'
 import { calcGOSI } from '../hr_utils'
-import { isRecruitmentEmail, JOINING_METHODS } from '@/lib/hrRecruitment'
+import { isRecruitmentEmail, JOINING_METHODS, hireFieldsFromOffer, type AcceptedHireOffer } from '@/lib/hrRecruitment'
 
 import type { EmployeeManager } from './HRModal'
 
@@ -43,7 +43,7 @@ function Section({ title, icon, color = '#1a56db', children }: { title: string; 
   )
 }
 
-export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
+export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHireOffer | null; onSuccess: () => void }) {
   const { tenant } = useStore()
   const [saving,     setSaving]     = useState(false)
   const [saved,      setSaved]      = useState(false)
@@ -54,12 +54,11 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
   const [form, setForm] = useState({
     first_name: '', father_name: '', grandfather_name: '', family_name: '',
     first_name_en: '', family_name_en: '',
-    email: '', wathiq_login_email: '', joining_method: '' as '' | typeof JOINING_METHODS[number],
+    ...hireFieldsFromOffer(offer),
+    wathiq_login_email: '', joining_method: '' as '' | typeof JOINING_METHODS[number],
     national_id: '', nationality: 'سعودي', nationality_text: '',
     birth_date: '', gender: 'ذكر', marital_status: 'أعزب',
-    hire_date: '', contract_type: 'دوام كامل',
-    job_title: '', department: '', work_location: '', direct_manager: '',
-    basic_salary: '', housing_allow: '', transport_allow: '', other_allow: '',
+    work_location: '', direct_manager: '',
     gosi_enrolled: true, gosi_pct: 10,
     bank_name: '', iban: '',
     iqama_number: '', iqama_expiry: '',
@@ -100,18 +99,19 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
     setForm(previous => ({
       ...previous,
       department: deptName,
-      job_title: '',
+      job_title: offer ? previous.job_title : '',
       direct_manager: department?.manager_id ? String(department.manager_id) : previous.direct_manager,
     }))
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!tenant) return
+    if (!tenant || saving || saved) return
+    if (offer && offer.tenant_id !== tenant.id) { toast.error('العرض يتبع شركة أخرى'); return }
     if (!form.first_name.trim())  { toast.error('أدخل الاسم الأول'); return }
     if (!form.father_name.trim()) { toast.error('أدخل اسم الأب'); return }
     if (!form.family_name.trim()) { toast.error('أدخل اسم العائلة'); return }
-    if (!form.department)         { toast.error('اختر القسم'); return }
+    if (!departments.some(department => department.name === form.department))         { toast.error('اختر القسم'); return }
     if (!form.job_title)          { toast.error('اختر المسمى الوظيفي'); return }
     if (!form.hire_date)          { toast.error('أدخل تاريخ التعيين'); return }
     if (!isRecruitmentEmail(form.email)) { toast.error('أدخل بريد التواصل'); return }
@@ -142,6 +142,8 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
       const hrPayload = {
         tenant_id: tenant.id, 
         email: form.email.trim(),
+        mobile: form.mobile.trim() || null,
+        ...(offer ? { source_offer_id: offer.id } : {}),
         wathiq_login_email: form.wathiq_login_email.trim().toLowerCase(),
         joining_method: form.joining_method,
         employee_number: empNum,
@@ -180,6 +182,9 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
       }
 
       const { error } = await supabase.from('hr_employees').insert(hrPayload)
+      if (error?.code === '23505' && error.message.includes('hr_employees_source_offer_unique')) {
+        toast.error('سبق إنشاء ملف لهذا العرض'); return
+      }
       if (error) throw error
 
       setSaved(true)
@@ -262,7 +267,15 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
       </Section>
 
       {/* ٢ — البيانات الوظيفية */}
+      {offer && (
+        <p className="card" style={{ padding: '12px 16px' }}>
+          تعيين من العرض المقبول للمرشح <strong>{offer.candidate_name}</strong>. راجع الاسم القانوني وتاريخ التعيين قبل الحفظ.
+        </p>
+      )}
       <Section title="التواصل والانضمام" icon={<User size={18} />} color="#1a56db">
+        <Field label="الجوال">
+          <input type="tel" dir="ltr" value={form.mobile} onChange={event => set('mobile', event.target.value)} className="input" />
+        </Field>
         <Field label="بريد التواصل" required>
           <input type="email" dir="ltr" required value={form.email} onChange={event => set('email', event.target.value)} className="input" />
         </Field>
@@ -297,6 +310,7 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
         </Field>
         <Field label="نوع العقد">
           <select value={form.contract_type} onChange={e => set('contract_type', e.target.value)} className="select">
+            {!CONTRACT_TYPES.includes(form.contract_type) && <option>{form.contract_type}</option>}
             {CONTRACT_TYPES.map(c => <option key={c}>{c}</option>)}
           </select>
         </Field>
