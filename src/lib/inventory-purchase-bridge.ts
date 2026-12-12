@@ -40,7 +40,15 @@ export async function receiveVendorInvoiceToWarehouse(params: {
   const validItems = params.items.filter(i => i.description.trim() && Number(i.quantity) > 0)
   if (!validItems.length) return { ok: true }
 
-  if (await alreadyPosted(params.tenantId, params.invoiceNumber, 'استلام_مورد')) {
+  const receiptNote = `استلام من فاتورة مورد ${params.invoiceNumber}`
+  const { count, error: lookupError } = await supabase.from('stock_ledger')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', params.tenantId)
+    .eq('doc_code', params.invoiceNumber)
+    .eq('movement_category', 'استلام_عام')
+    .eq('dispatch_note', receiptNote)
+  if (lookupError) return { ok: false, error: lookupError.message }
+  if (count || await alreadyPosted(params.tenantId, params.invoiceNumber, 'استلام_مورد')) {
     return { ok: true }
   }
 
@@ -82,7 +90,7 @@ export async function receiveVendorInvoiceToWarehouse(params: {
       branch_id:           params.branchId,
       txn_number:          voucherNo,
       type:                'استلام',
-      movement_category:   'استلام_مورد',
+      movement_category:   'استلام_عام',
       mat_name:            name,
       unit:                item.unit || 'وحدة',
       qty,
@@ -91,7 +99,7 @@ export async function receiveVendorInvoiceToWarehouse(params: {
       wh_name:             whName,
       vendor_name:         params.vendorName,
       doc_code:            params.invoiceNumber,
-      dispatch_note:       `استلام من فاتورة مورد ${params.invoiceNumber}`,
+      dispatch_note:       receiptNote,
     })
     if (ledErr) return { ok: false, error: ledErr.message }
   }

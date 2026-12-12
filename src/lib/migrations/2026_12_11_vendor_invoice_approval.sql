@@ -20,6 +20,7 @@ declare
   before_qty numeric;
   item_unit text;
   voucher_no text;
+  receipt_note text;
   journal_id bigint;
 begin
   if public.wathiq_current_employee_id(p_tenant) is null then
@@ -57,9 +58,12 @@ begin
     where w.id = warehouse_id and w.tenant_id = p_tenant
     for update;
 
+    receipt_note := 'استلام من فاتورة مورد ' || invoice.invoice_number;
     if exists (
       select 1 from public.stock_ledger s
-      where s.tenant_id = p_tenant and s.doc_code = invoice.invoice_number and s.movement_category = 'استلام_مورد'
+      where s.tenant_id = p_tenant and s.doc_code = invoice.invoice_number
+        and (s.movement_category = 'استلام_مورد'
+          or (s.movement_category = 'استلام_عام' and s.dispatch_note = receipt_note))
     ) then
       raise invalid_parameter_value using message = 'يوجد استلام سابق مرتبط بالفاتورة؛ راجع حركة المخزون';
     end if;
@@ -102,9 +106,9 @@ begin
         tenant_id, branch_id, txn_number, type, movement_category, mat_name, unit, qty,
         qty_before, qty_after, wh_name, vendor_name, doc_code, dispatch_note
       ) values (
-        p_tenant, warehouse.branch_id, voucher_no, 'استلام', 'استلام_مورد', btrim(item.description),
+        p_tenant, warehouse.branch_id, voucher_no, 'استلام', 'استلام_عام', btrim(item.description),
         item_unit, item.quantity, before_qty, before_qty + item.quantity, warehouse.name,
-        invoice.vendor_name, invoice.invoice_number, 'استلام من فاتورة مورد ' || invoice.invoice_number
+        invoice.vendor_name, invoice.invoice_number, receipt_note
       );
     end loop;
   end if;

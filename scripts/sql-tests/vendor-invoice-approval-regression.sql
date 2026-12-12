@@ -10,7 +10,11 @@ create table public.materials (id bigint generated always as identity, tenant_id
   warehouse_id bigint, catalog_no text, name text, unit text, qty numeric, reorder numeric, source text);
 create table public.stock_ledger (tenant_id uuid, branch_id bigint, txn_number text,
   type text, movement_category text, mat_name text, unit text, qty numeric,
-  qty_before numeric, qty_after numeric, wh_name text, vendor_name text, doc_code text, dispatch_note text);
+  qty_before numeric, qty_after numeric, wh_name text, vendor_name text, doc_code text, dispatch_note text,
+  constraint stock_ledger_movement_category_check check (movement_category in (
+    'استلام_عهدة', 'صرف_عهدة', 'ارجاع_عميل', 'استلام_مقايسة', 'استلام_عام',
+    'صرف_عام', 'ارجاع_مستودع', 'تحويل', 'تسوية', 'مرتجع_موقع'
+  )));
 create function public.generate_txn_number(kind text) returns text
 language sql as $$ select 'FIXTURE-' || kind $$;
 grant select, insert, update on public.warehouses, public.materials, public.stock_ledger to authenticated;
