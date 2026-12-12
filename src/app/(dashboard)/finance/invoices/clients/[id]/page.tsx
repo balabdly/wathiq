@@ -128,7 +128,7 @@ export default function ClientProfilePage() {
     { id: 'quotes',    label: '📋 عروض الأسعار',  color: '#6b7280' },
     { id: 'stats',     label: '📈 الإحصائيات',    color: '#e6820a' },
     { id: 'info',      label: '👤 بيانات العميل', color: '#374151' },
-  ]
+  ] as const
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="fade-in">
@@ -175,7 +175,7 @@ export default function ClientProfilePage() {
       {/* التابات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '6px', borderRadius: '14px', width: 'fit-content', flexWrap: 'wrap' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{ padding: '7px 14px', borderRadius: '10px', fontSize: '0.82rem', fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s',
               background: activeTab === t.id ? t.color : 'transparent',
               color: activeTab === t.id ? 'white' : 'var(--text3)',

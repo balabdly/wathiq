@@ -42,7 +42,7 @@ export function useMyHrEmployee() {
 
     load()
     return () => { cancelled = true }
-  }, [tenant?.id, currentUser?.id, (currentUser as any)?.hr_employee_id])
+  }, [tenant?.id, currentUser?.id, currentUser?.hr_employee_id])
 
   const hrEmployeeId = profile?.id ?? null
   const allowed = canAccessSelfService(currentUser?.permissions, hrEmployeeId, currentUser?.role)

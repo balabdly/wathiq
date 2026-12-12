@@ -2,13 +2,13 @@
 // مكوّنات مشتركة بين مودالات وحدة المشتريات — البنود، الإجماليات، وجهة التسليم
 'use client'
 import { Plus, Trash2 } from 'lucide-react'
-import type { POItem, Project, Warehouse } from '@/lib/purchases-types'
+import type { EditablePOItem, Project, Warehouse } from '@/lib/purchases-types'
 import { PURCHASE_ASSET_OPTIONS } from '@/lib/account-codes'
 
 export const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 
-export function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: POItem[]) => void }) {
-  function update(idx: number, k: keyof POItem, v: any) {
+export function ItemsTable({ items, onChange }: { items: EditablePOItem[]; onChange: (items: EditablePOItem[]) => void }) {
+  function update<K extends keyof EditablePOItem>(idx: number, k: K, v: EditablePOItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)

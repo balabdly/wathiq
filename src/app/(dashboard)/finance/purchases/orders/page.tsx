@@ -11,14 +11,14 @@ import { nextDocNumber } from '@/lib/journal'
 import { PURCHASE_ASSET_OPTIONS } from '@/lib/account-codes'
 import { useStore } from '@/hooks/useStore'
 import { usePurchases } from '../PurchasesContext'
-import type { PurchaseOrder, POItem, Vendor, Project, Warehouse } from '@/lib/purchases-types'
+import type { PurchaseOrder, POItem, EditablePOItem, Vendor, Project, Warehouse } from '@/lib/purchases-types'
 import { PO_STATUS_COLOR } from '@/lib/purchases-types'
 import { getFleetWorkOrderForPo } from '@/lib/fleet-procurement'
 
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 
-function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: POItem[]) => void }) {
-  function update(idx: number, k: keyof POItem, v: any) {
+function ItemsTable({ items, onChange }: { items: EditablePOItem[]; onChange: (items: EditablePOItem[]) => void }) {
+  function update<K extends keyof EditablePOItem>(idx: number, k: K, v: EditablePOItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)
@@ -146,7 +146,7 @@ function POModal({ po, vendors, projects, warehouses, tenantId, onClose, onSave 
 }) {
   const [saving, setSaving] = useState(false)
   const poStatusRef = useRef('مفتوحة')
-  const [items, setItems] = useState<POItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [items, setItems] = useState<EditablePOItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({
     po_number: po?.po_number || '', po_date: po?.po_date || today, expected_date: po?.expected_date || '',

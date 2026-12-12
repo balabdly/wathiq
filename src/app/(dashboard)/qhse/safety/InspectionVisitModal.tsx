@@ -129,7 +129,8 @@ export default function InspectionVisitModal({ projects, employees, onClose, onS
       // إنشاء ملاحظات تلقائية للبنود التي نتيجتها "لا"
       const failedItems = checklistData.filter(c => c.result === 'لا')
 
-      const payload: Record<string, any> = {
+      const payload = {
+        ...(form.project_id ? { project_id: Number(form.project_id) } : {}),
         tenant_id:            tenant!.id,
         branch_id:            activeBranch?.id || 1,
         type:                 'سلامة',
@@ -158,7 +159,7 @@ export default function InspectionVisitModal({ projects, employees, onClose, onS
           : null,
         severity: totalNo >= 5 ? 'عالي' : totalNo >= 2 ? 'متوسط' : totalNo === 1 ? 'منخفض' : null,
       }
-      if (form.project_id) payload.project_id = Number(form.project_id)
+
 
       const { error } = await supabase.from('visits').insert(payload)
       if (error) throw error

@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import type { Visit } from '@/types'
 import { useRouter } from 'next/navigation'
 import { ExternalLink, Plus, Shield, CheckCircle, Zap, Hammer, Leaf, Eye } from 'lucide-react'
 
@@ -26,7 +27,7 @@ interface Props {
 export default function ProjectVisitsTab({ projectId, onAddVisit }: Props) {
   const router = useRouter()
   const { tenant } = useStore()
-  const [visits,     setVisits]     = useState<any[]>([])
+  const [visits,     setVisits]     = useState<Visit[]>([])
   const [loading,    setLoading]    = useState(true)
   const [typeFilter, setTypeFilter] = useState('all')
 
@@ -37,7 +38,7 @@ export default function ProjectVisitsTab({ projectId, onAddVisit }: Props) {
       .select('*')
       .eq('tenant_id', tenant.id)
       .eq('project_id', projectId)
-      .order('date', { ascending: false })
+      .order('date', { ascending: false }).overrideTypes<Visit[], { merge: false }>()
       .then(({ data }) => { setVisits(data || []); setLoading(false) })
   }, [tenant?.id, projectId])
 

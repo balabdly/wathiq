@@ -34,7 +34,7 @@ function CashAccountModal({ account, tenantId, onClose, onSave }: {
     if (!form.name.trim()) { toast.error('اسم الحساب مطلوب'); return }
     setSaving(true)
     try {
-      const payload: Record<string, any> = {
+      const payload = {
         tenant_id:       tenantId,
         name:            form.name.trim(),
         account_type:    form.account_type,
@@ -93,8 +93,7 @@ function CashAccountModal({ account, tenantId, onClose, onSave }: {
           if (!accErr && newAcc) newAccountId = newAcc.id
         }
 
-        if (newAccountId) payload.account_id = newAccountId
-        await supabase.from('finance_cash_accounts').insert(payload)
+        await supabase.from('finance_cash_accounts').insert({ ...payload, ...(newAccountId ? { account_id: newAccountId } : {}) })
 
         // ✅ قيد الرصيد الافتتاحي
         let openingBalanceOk = true

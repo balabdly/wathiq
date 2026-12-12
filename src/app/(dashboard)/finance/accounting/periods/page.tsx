@@ -47,7 +47,7 @@ function FiscalPeriodsTab({ tenantId }: { tenantId: string }) {
         .maybeSingle(),
     ])
     setYearCloseEntry(yearClose?.entry_number || null)
-    const cl: Record<number, any> = {}
+    const cl: typeof closed = {}
     ;(periods || []).forEach((p) => { cl[p.month] = { closed_at: p.closed_at, closed_by: p.closed_by } })
     setClosed(cl)
     const cn: Record<number, number> = {}

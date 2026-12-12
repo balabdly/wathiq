@@ -84,7 +84,8 @@ export default function QualityObservationModal({ projects, employees, onClose, 
         ncrNo = `NCR-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
       }
 
-      const payload: Record<string, any> = {
+      const payload = {
+        ...(form.project_id ? { project_id: Number(form.project_id) } : {}),
         tenant_id:        tenant!.id,
         branch_id:        activeBranch?.id || 1,
         type:             'جودة',
@@ -103,7 +104,7 @@ export default function QualityObservationModal({ projects, employees, onClose, 
         latitude:         coords?.lat || null,
         longitude:        coords?.lng || null,
       }
-      if (form.project_id) payload.project_id = Number(form.project_id)
+
 
       const { error } = await supabase.from('visits').insert(payload)
       if (error) throw error

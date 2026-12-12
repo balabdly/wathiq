@@ -122,7 +122,8 @@ export default function QualityInspectionModal({ projects, employees, onClose, o
       }))
       const failedItems = checklistData.filter(c => c.result === 'لا')
 
-      const payload: Record<string, any> = {
+      const payload = {
+        ...(form.project_id ? { project_id: Number(form.project_id) } : {}),
         tenant_id:            tenant!.id,
         branch_id:            activeBranch?.id || 1,
         type:                 'جودة',
@@ -151,7 +152,7 @@ export default function QualityInspectionModal({ projects, employees, onClose, o
           : null,
         severity: totalNo >= 5 ? 'عالي' : totalNo >= 2 ? 'متوسط' : totalNo === 1 ? 'منخفض' : null,
       }
-      if (form.project_id) payload.project_id = Number(form.project_id)
+
 
       const { error } = await supabase.from('visits').insert(payload)
       if (error) throw error

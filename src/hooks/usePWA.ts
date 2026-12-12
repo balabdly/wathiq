@@ -77,35 +77,37 @@ function useAuthSyncInternal() {
 }
 
 // ── Hook لعرض زر "تثبيت التطبيق" ──
+type InstallPromptEvent = Event & {
+  prompt(): Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
 export function usePWAInstall() {
   useEffect(() => {
-    let deferredPrompt: any = null
-
-    const handler = (e: Event) => {
-      e.preventDefault()
-      deferredPrompt = e
-
-      // إظهار زر التثبيت
-      const btn = document.getElementById('pwa-install-btn')
-      if (btn) btn.style.display = 'flex'
-    }
-
-    window.addEventListener('beforeinstallprompt', handler)
-
-    // زر التثبيت
+    let deferredPrompt: InstallPromptEvent | null = null
     const installBtn = document.getElementById('pwa-install-btn')
-    if (installBtn) {
-      installBtn.addEventListener('click', async () => {
-        if (!deferredPrompt) return
-        deferredPrompt.prompt()
-        const { outcome } = await deferredPrompt.userChoice
-        if (outcome === 'accepted') {
-          installBtn.style.display = 'none'
-        }
-        deferredPrompt = null
-      })
+
+    function handlePrompt(event: Event) {
+      if (!('prompt' in event) || typeof event.prompt !== 'function' || !('userChoice' in event)) return
+      event.preventDefault()
+      deferredPrompt = event as InstallPromptEvent
+      if (installBtn) installBtn.style.display = 'flex'
     }
 
-    return () => window.removeEventListener('beforeinstallprompt', handler)
+    async function handleInstall() {
+      const event = deferredPrompt
+      if (!event) return
+      deferredPrompt = null
+      await event.prompt()
+      const { outcome } = await event.userChoice
+      if (outcome === 'accepted' && installBtn) installBtn.style.display = 'none'
+    }
+
+    window.addEventListener('beforeinstallprompt', handlePrompt)
+    installBtn?.addEventListener('click', handleInstall)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handlePrompt)
+      installBtn?.removeEventListener('click', handleInstall)
+    }
   }, [])
 }

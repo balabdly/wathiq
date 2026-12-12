@@ -3,7 +3,7 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { User, Monitor } from 'lucide-react'
 import toast from 'react-hot-toast'
-import type { DisplayView } from '@/hooks/useStore'
+import type { DisplayPrefs, DisplayView } from '@/hooks/useStore'
 
 const VIEW_OPTIONS: { value: DisplayView; label: string; icon: string; desc: string }[] = [
   { value: 'list',   label: 'قائمة',  icon: '☰', desc: 'عرض مدمج وسريع' },
@@ -17,13 +17,13 @@ const SECTIONS = [
   { key: 'tasks',     label: 'المهام',    icon: '✅', options: ['list', 'cards', 'kanban'] as DisplayView[] },
   { key: 'employees', label: 'الموظفون', icon: '👥', options: ['list', 'cards'] as DisplayView[] },
   { key: 'materials', label: 'الأذون والأرصدة', icon: '📦', options: ['list', 'cards'] as DisplayView[] },
-]
+] as const
 
 export default function UserSettingsPage() {
   const { currentUser, displayPrefs, updateDisplayPref } = useStore()
 
-  async function saveDisplayPref(key: string, value: DisplayView) {
-    updateDisplayPref(key as any, value)
+  async function saveDisplayPref(key: keyof DisplayPrefs, value: DisplayView) {
+    updateDisplayPref(key, value)
     if (currentUser?.id) {
       const newPrefs = { ...displayPrefs, [key]: value }
       const { error } = await supabase.from('employees')

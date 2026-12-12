@@ -5,6 +5,16 @@ import { supabase } from '@/lib/supabase'
 import { type LucideIcon, Users, Calendar, Banknote, AlertTriangle, TrendingUp, Clock, ShieldAlert } from 'lucide-react'
 import Link from 'next/link'
 
+type EmployeeName = { name: string } | null
+type PendingLeave = {
+  id: number; employee: EmployeeName; leave_type: string; start_date: string; days: number
+}
+type ExpiringIqama = { id: number; iqama_expiry: string; name: string }
+type EndedLeave = {
+  id: number; employee_id: number; employee: EmployeeName; end_date: string; leave_type: string; days: number
+}
+type OverdueReturn = EndedLeave & { overdue_days: number }
+
 const KPI = ({ label, value, color, bg, icon: Icon, href }: { label: string; value: number | string; color: string; bg: string; icon: LucideIcon; href?: string }) => (
   <Link href={href || '#'} style={{ textDecoration: 'none' }}>
     <div className="card" style={{ padding: '18px', background: bg, cursor: 'pointer', transition: 'transform 0.15s' }}
@@ -24,7 +34,11 @@ const KPI = ({ label, value, color, bg, icon: Icon, href }: { label: string; val
 )
 
 export default function HRDashboard() {
-  const { tenant } = useStore()
+  const tenantId = useStore(state => state.tenant?.id)
+  return <TenantHRDashboard key={tenantId} tenantId={tenantId} />
+}
+
+function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
   const [asOf] = useState(() => Date.now())
   const [stats, setStats] = useState({
     totalActive: 0, saudiCount: 0, expatCount: 0,
@@ -32,86 +46,87 @@ export default function HRDashboard() {
     expiringIqama: 0, newThisMonth: 0,
     unpaidPayrolls: 0, notReturnedCount: 0,
   })
-  const [, setLoading] = useState(false)
-  const [pendingLeavesList, setPendingLeavesList] = useState<any[]>([])
-  const [expiringList, setExpiringList] = useState<any[]>([])
-  const [absentList, setAbsentList] = useState<any[]>([])
+  const [pendingLeavesList, setPendingLeavesList] = useState<PendingLeave[]>([])
+  const [expiringList, setExpiringList] = useState<ExpiringIqama[]>([])
+  const [absentList, setAbsentList] = useState<OverdueReturn[]>([])
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
-    setLoading(true)
-    const now = new Date()
-    const thisMonth = now.getMonth() + 1
-    const thisYear = now.getFullYear()
-    const in60Days = new Date(now.getTime() + 60 * 86400000).toISOString().split('T')[0]
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    async function load() {
+      const now = new Date()
+      const thisMonth = now.getMonth() + 1
+      const thisYear = now.getFullYear()
+      const in60Days = new Date(now.getTime() + 60 * 86400000).toISOString().split('T')[0]
 
 
-    const [empRes, leavesRes, iqamaRes, payrollRes, absentRes] = await Promise.all([
-      supabase.from('hr_employees')
-        .select('id, nationality, hire_date, employee:employees!hr_employees_employee_id_fkey(name)')
-        .eq('tenant_id', tenant.id).eq('is_active', true),
-      supabase.from('hr_leaves')
-        .select('id, status, employee:employees!hr_leaves_employee_id_fkey(name), leave_type, start_date, days')
-        .eq('tenant_id', tenant.id).eq('status', 'بانتظار الموافقة'),
-      supabase.from('hr_employees')
-        .select('id, iqama_expiry, employee:employees!hr_employees_employee_id_fkey(name)')
-        .eq('tenant_id', tenant.id).eq('is_active', true)
-        .not('iqama_expiry', 'is', null)
-        .lte('iqama_expiry', in60Days),
-      supabase.from('hr_payroll')
-        .select('id').eq('tenant_id', tenant.id)
-        .eq('month', thisMonth).eq('year', thisYear).eq('status', 'مسودة'),
-      // الموظفون الذين انتهت إجازتهم ولم يسجلوا حضوراً
-      supabase.from('hr_leaves')
-        .select('id, employee_id, end_date, leave_type, days, employee:employees!hr_leaves_employee_id_fkey(name, role)')
-        .eq('tenant_id', tenant.id)
-        .eq('status', 'موافق')
-        .lt('end_date', now.toISOString().split('T')[0])
-        .gte('end_date', new Date(now.getTime() - 30 * 86400000).toISOString().split('T')[0]),
-    ])
+      const [empRes, leavesRes, iqamaRes, payrollRes, absentRes] = await Promise.all([
+        supabase.from('hr_employees')
+          .select('id, nationality, hire_date')
+          .eq('tenant_id', tenantId).eq('is_active', true),
+        supabase.from('hr_leaves')
+          .select('id, status, employee:hr_employees!hr_leaves_employee_id_fkey(name), leave_type, start_date, days')
+          .eq('tenant_id', tenantId).in('status', ['بانتظار الموافقة', 'قيد موافقة المدير المباشر', 'قيد موافقة مدير الإدارة']).overrideTypes<PendingLeave[], { merge: false }>(),
+        supabase.from('hr_employees')
+          .select('id, iqama_expiry, name')
+          .eq('tenant_id', tenantId).eq('is_active', true)
+          .not('iqama_expiry', 'is', null)
+          .lte('iqama_expiry', in60Days).overrideTypes<ExpiringIqama[], { merge: false }>(),
+        supabase.from('hr_payroll')
+          .select('id').eq('tenant_id', tenantId)
+          .eq('month', thisMonth).eq('year', thisYear).eq('status', 'مسودة'),
+        // الموظفون الذين انتهت إجازتهم ولم يسجلوا حضوراً
+        supabase.from('hr_leaves')
+          .select('id, employee_id, end_date, leave_type, days, employee:hr_employees!hr_leaves_employee_id_fkey(name)')
+          .eq('tenant_id', tenantId)
+          .eq('status', 'موافق')
+          .lt('end_date', now.toISOString().split('T')[0])
+          .gte('end_date', new Date(now.getTime() - 30 * 86400000).toISOString().split('T')[0]).overrideTypes<EndedLeave[], { merge: false }>(),
+      ])
 
-    const emps = empRes.data || []
-    const saudi = emps.filter(e => e.nationality === 'سعودي').length
-    const newThisMonth = emps.filter(e => {
-      if (!e.hire_date) return false
-      const d = new Date(e.hire_date)
-      return d.getMonth() + 1 === thisMonth && d.getFullYear() === thisYear
-    }).length
+      const emps = empRes.data || []
+      const saudi = emps.filter(e => e.nationality === 'سعودي').length
+      const newThisMonth = emps.filter(e => {
+        if (!e.hire_date) return false
+        const d = new Date(e.hire_date)
+        return d.getMonth() + 1 === thisMonth && d.getFullYear() === thisYear
+      }).length
 
-    // تصفية الموظفين الذين انتهت إجازتهم ولم يسجلوا حضوراً بعد
-    const recentLeaves = absentRes.data || []
-    // جلب سجلات الحضور لهؤلاء الموظفين بعد تاريخ انتهاء إجازتهم
-    const absentEmployees: any[] = []
-    for (const leave of recentLeaves) {
-      const { data: attendance } = await supabase
-        .from('hr_attendance')
-        .select('id')
-        .eq('tenant_id', tenant.id)
-        .eq('employee_id', leave.employee_id)
-        .eq('status', 'حضور')
-        .gt('date', leave.end_date)
-        .limit(1)
-      if (!attendance || attendance.length === 0) {
-        const overdueDays = Math.ceil((now.getTime() - new Date(leave.end_date).getTime()) / 86400000)
-        absentEmployees.push({ ...leave, overdue_days: overdueDays })
+      // تصفية الموظفين الذين انتهت إجازتهم ولم يسجلوا حضوراً بعد
+      const recentLeaves = absentRes.data || []
+      // جلب سجلات الحضور لهؤلاء الموظفين بعد تاريخ انتهاء إجازتهم
+      const absentEmployees: OverdueReturn[] = []
+      for (const leave of recentLeaves) {
+        if (!current) return
+        const { data: attendance } = await supabase
+          .from('hr_attendance')
+          .select('id')
+          .eq('tenant_id', tenantId)
+          .eq('employee_id', leave.employee_id)
+          .eq('status', 'حضور')
+          .gt('date', leave.end_date)
+          .limit(1)
+        if (!attendance || attendance.length === 0) {
+          const overdueDays = Math.ceil((now.getTime() - new Date(leave.end_date).getTime()) / 86400000)
+          absentEmployees.push({ ...leave, overdue_days: overdueDays })
+        }
       }
+
+      if (!current) return
+      setStats({
+        totalActive: emps.length, saudiCount: saudi, expatCount: emps.length - saudi,
+        pendingLeaves: leavesRes.data?.length || 0,
+        approvedLeaves: 0, expiringIqama: iqamaRes.data?.length || 0,
+        newThisMonth, unpaidPayrolls: payrollRes.data?.length || 0,
+        notReturnedCount: absentEmployees.length,
+      })
+      setPendingLeavesList(leavesRes.data || [])
+      setExpiringList(iqamaRes.data || [])
+      setAbsentList(absentEmployees)
     }
-
-    setStats({
-      totalActive: emps.length, saudiCount: saudi, expatCount: emps.length - saudi,
-      pendingLeaves: leavesRes.data?.length || 0,
-      approvedLeaves: 0, expiringIqama: iqamaRes.data?.length || 0,
-      newThisMonth, unpaidPayrolls: payrollRes.data?.length || 0,
-      notReturnedCount: absentEmployees.length,
-    })
-    setPendingLeavesList(leavesRes.data || [])
-    setExpiringList(iqamaRes.data || [])
-    setAbsentList(absentEmployees)
-    setLoading(false)
-  }
-
+    void load()
+    return () => { current = false }
+  }, [tenantId])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="fade-in">
@@ -227,7 +242,7 @@ export default function HRDashboard() {
               return (
                 <div key={e.id} style={{ padding: '12px 16px', borderBottom: '1px solid var(--bg2)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{e.employee?.name}</div>
+                    <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{e.name}</div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text3)' }}>تنتهي: {e.iqama_expiry}</div>
                   </div>
                   <span style={{ background: days! <= 0 ? '#fef2f2' : '#fffbeb', color: days! <= 0 ? '#c81e1e' : '#92400e', borderRadius: '20px', padding: '3px 10px', fontSize: '0.72rem', fontWeight: 600 }}>

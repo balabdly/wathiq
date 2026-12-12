@@ -5,7 +5,14 @@ import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 
-type Props = { editItem?: any; onClose: () => void; onSave: () => void }
+type SupplierFormRecord = {
+  id: number; name: string; category: string; supplier_code?: string | null
+  contact_person?: string | null; phone?: string | null; email?: string | null; cr_number?: string | null
+  vat_number?: string | null; iso_certified?: boolean | null; iso_cert_no?: string | null
+  iso_cert_expiry?: string | null; qualification_status?: string | null; qualification_date?: string | null
+  requalification_due?: string | null; overall_rating?: number | string | null; notes?: string | null
+}
+type Props = { editItem?: SupplierFormRecord | null; onClose: () => void; onSave: () => void }
 
 export default function SupplierModal({ editItem, onClose, onSave }: Props) {
   const { tenant } = useStore()

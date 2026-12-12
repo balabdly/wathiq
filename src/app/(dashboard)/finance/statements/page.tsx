@@ -513,7 +513,7 @@ export default function FinancialStatementsPage() {
     { id: 'trial',   label: '⚖️ ميزان المراجعة',    color: '#1a56db' },
     { id: 'income',  label: '📈 قائمة الدخل',        color: '#0ea77b' },
     { id: 'balance', label: '🏦 الميزانية العمومية',  color: '#7c3aed' },
-  ]
+  ] as const
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -547,7 +547,7 @@ export default function FinancialStatementsPage() {
       {/* تبويبات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>
         {TABS.map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id as any)}
+          <button key={t.id} onClick={() => setActiveTab(t.id)}
             style={{ padding: '8px 20px', borderRadius: '8px', border: 'none', cursor: 'pointer',
               fontSize: '0.875rem', fontWeight: 600, transition: 'all 0.2s',
               background: activeTab === t.id ? t.color : 'transparent',
