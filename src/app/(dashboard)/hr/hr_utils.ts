@@ -145,7 +145,7 @@ export function calcGOSI(
 }
 
 /**
- * مخصص مكافأة نهاية الخدمة الشهري (IAS 19 مبسّط)
+ * تقدير داخلي شهري لمخصص مكافأة نهاية الخدمة
  * أول 5 سنوات: 15 يوم/سنة ÷ 12 | بعد 5 سنوات: 30 يوم/سنة ÷ 12
  */
 export function calcMonthlyEOSProvision(basicSalary: number, hireDateStr: string): number {

@@ -231,7 +231,7 @@ export default function FinanceDashboard() {
     setPaying(null)
   }
 
-  // ══ مخصص مكافأة نهاية الخدمة الشهري (IAS 19) ══
+  // ══ التقدير الشهري لمخصص مكافأة نهاية الخدمة ══
   async function handleEOSProvision() {
     if (!tenant) return
     const now = new Date()
@@ -246,7 +246,7 @@ export default function FinanceDashboard() {
       s + calcMonthlyEOSProvision(Number(e.basic_salary || 0), e.hire_date || ''), 0)
 
     if (total <= 0) { toast.error('لا يوجد موظفون نشطون لاحتساب المخصص'); return }
-    if (!confirm(`تسجيل مخصص نهاية الخدمة لـ ${ARABIC_MONTHS[month - 1]} ${year}؟\nإجمالي المخصص: ${total.toLocaleString()} ر.س\n(${(emps || []).length} موظف)`)) return
+    if (!confirm(`تسجيل التقدير الشهري لمخصص نهاية الخدمة لـ ${ARABIC_MONTHS[month - 1]} ${year}؟\nإجمالي المخصص: ${total.toLocaleString()} ر.س\n(${(emps || []).length} موظف)`)) return
 
     setEosRunning(true)
     const result = await journalEOSProvision({
@@ -367,12 +367,12 @@ export default function FinanceDashboard() {
       {currentUser?.permissions?.includes('finance') && (
         <div className="card" style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', border: '1px solid #e9d5ff', background: '#faf5ff' }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#7c3aed' }}>📊 مخصص مكافأة نهاية الخدمة (IAS 19)</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginTop: '2px' }}>احتساب وتسجيل المخصص الشهري لجميع الموظفين النشطين</div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#7c3aed' }}>التقدير الشهري لمخصص مكافأة نهاية الخدمة</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginTop: '2px' }}>تقدير داخلي مبني على الراتب الأساسي ومدة الخدمة. يتطلب قياس IAS 19 تقييم الالتزام بالقيمة الحالية.</div>
           </div>
           <button onClick={handleEOSProvision} disabled={eosRunning}
             style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', cursor: 'pointer', background: '#7c3aed', color: 'white', fontWeight: 600, fontSize: '0.82rem' }}>
-            {eosRunning ? 'جاري التسجيل...' : 'تسجيل المخصص الشهري'}
+            {eosRunning ? 'جاري التسجيل...' : 'تسجيل التقدير الشهري'}
           </button>
         </div>
       )}

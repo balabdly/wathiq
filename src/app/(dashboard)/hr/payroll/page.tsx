@@ -6,10 +6,10 @@ import { supabase } from '@/lib/supabase'
 import { Banknote, Pencil, X, Save, ChevronDown, ChevronUp, CheckSquare, Square, FileText, Palmtree, Download, ShieldCheck, Send } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { calcGOSI } from '../hr_utils'
-import { calcAnnualLeaveBalance } from '@/lib/hrLeaveCalculations'
+import { calcAnnualLeaveBalance, calcMonthlySickLeave } from '@/lib/hrLeaveCalculations'
 import {
   fetchAttendanceByEmployee, calcAttendanceStats,
-  getWorkingDaysInMonth,
+  getWorkingDaysInMonth, getPayrollMonthDates, fetchApprovedSickLeaveByEmployee, dailyRate,
 } from '@/lib/payrollAttendance'
 import { journalSettlement, journalLeaveCompensation } from '@/lib/journal'
 
@@ -122,7 +122,7 @@ function EditPayrollModal({ payroll, onClose, onSave }: { payroll: Payroll; onCl
             <div style={{ background: '#fff5f5', borderRadius: '12px', padding: '14px' }}>
               <div style={{ fontWeight: 700, color: '#c81e1e', marginBottom: '10px', fontSize: '0.875rem' }}>❌ الخصومات</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-                {([{k:'gosi_deduction',l:'التأمينات'},{k:'absence_deduct',l:'خصم الغياب'},{k:'other_deduct',l:'خصومات أخرى'}] as const).map(({k,l}) => (
+                {([{k:'gosi_deduction',l:'التأمينات'},{k:'absence_deduct',l:'خصم الغياب والمرضية'},{k:'other_deduct',l:'خصومات أخرى'}] as const).map(({k,l}) => (
                   <div key={k}><label style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '4px' }}>{l}</label><input type="number" value={form[k]} onChange={e => set(k, Number(e.target.value))} className="input" min="0" /></div>
                 ))}
               </div>
@@ -636,8 +636,20 @@ export default function PayrollPage() {
       if (!confirm(`مسير ${ARABIC_MONTHS[filterMonth-1]} ${filterYear} موجود مسبقاً (${existing.length} موظف).\nهل تريد فتحه للتعديل؟`)) return
     }
 
+    if (!tenant) return
     const workingDays = getWorkingDaysInMonth(filterMonth, filterYear)
-    const attendanceMap = tenant ? await fetchAttendanceByEmployee(supabase, tenant.id, filterMonth, filterYear) : {}
+    const dates = getPayrollMonthDates(filterMonth, filterYear)
+    const existingEmployeeIds = new Set(existing.map(row => row.employee_id))
+    const newEmployeeIds = activeHREmployees.map(employee => employee.id).filter(id => !existingEmployeeIds.has(id))
+    const inputs = await Promise.all([
+      fetchAttendanceByEmployee(supabase, tenant.id, filterMonth, filterYear),
+      fetchApprovedSickLeaveByEmployee(supabase, tenant.id, newEmployeeIds, dates.end),
+    ]).catch(() => null)
+    if (!inputs) {
+      toast.error('تعذّر جلب الحضور والإجازات المعتمدة. أعد المحاولة قبل احتساب المسير.')
+      return
+    }
+    const [attendanceMap, sickLeaveMap] = inputs
 
     const built: PayrollRow[] = activeHREmployees.map(emp => {
       const ex = existing.find(p => p.employee_id === emp.id)
@@ -645,17 +657,26 @@ export default function PayrollPage() {
       const gosiAmt = gosi?.employeeDeduction ?? 0
       const gosiEmployerAmt = gosi?.employerContribution ?? 0
 
-      const attRecords = attendanceMap[emp.id] || []
-      const attStats = calcAttendanceStats(attRecords, {
+      const salary = {
         basic: emp.basic_salary, housing: emp.housing_allow,
         transport: emp.transport_allow, other: emp.other_allow,
-      }, workingDays)
+      }
+      const history = sickLeaveMap[emp.id]
+      const sick = history?.length ? calcMonthlySickLeave(history, dates.start, dates.end) : null
+      const attStats = calcAttendanceStats(attendanceMap[emp.id] || [], salary, workingDays, sick?.coversDate)
+      const sickDeduct = Math.round((sick?.deductionDays ?? 0) *
+        dailyRate(salary.basic, salary.housing, salary.transport, salary.other) * 100) / 100
+      const notes = [
+        attStats.has_records && `حضور: ${attStats.present_days} | غياب: ${attStats.absent_days} | إضافي: ${attStats.overtime_hours}س`,
+        sickDeduct > 0 && `خصم مرضية: ${sickDeduct.toFixed(2)} ر.س`,
+        !!sick?.outsideEntitlementDays && `مراجعة الموارد البشرية: ${sick.outsideEntitlementDays} يوم مرضية خارج الاستحقاق`,
+      ].filter(Boolean).join(' | ')
 
       const empDeducts = pendingDeducts.filter(d => d.employee_id === emp.id)
       // Disciplinary deductions are separate and must be explicitly selected.
       // Do NOT silently include them in absence deductions as that double-charges
       // them when the operator clicks "تطبيق الخصم".
-      const absenceDeduct = ex?.absence_deduct ?? attStats.absence_deduct
+      const absenceDeduct = ex?.absence_deduct ?? Math.round((attStats.absence_deduct + sickDeduct) * 100) / 100
       const overtimePay   = ex?.overtime_pay ?? attStats.overtime_pay
       const presentDays   = ex?.present_days ?? attStats.present_days
 
@@ -673,9 +694,7 @@ export default function PayrollPage() {
         present_days: presentDays,
         absent_days: ex?.absent_days ?? attStats.absent_days,
         overtime_hours: ex?.overtime_hours ?? attStats.overtime_hours,
-        notes: attStats.has_records
-          ? (ex?.notes || `حضور: ${attStats.present_days} | غياب: ${attStats.absent_days} | إضافي: ${attStats.overtime_hours}س`)
-          : (ex?.notes ?? ''),
+        notes: ex?.notes ?? notes,
         gross: 0, net: 0, existingId: ex?.id,
         _pendingDeductIds: empDeducts.map(d => d.id),
       })
@@ -810,7 +829,7 @@ export default function PayrollPage() {
   }
 
   function exportCSV(data: Payroll[], month: number, year: number) {
-    const headers = ['الموظف','الراتب الأساسي','السكن','النقل','بدلات أخرى','إضافي','مكافآت','الإجمالي','تأمينات','خصم غياب','خصومات أخرى','صافي الراتب','أيام الحضور','الحالة']
+    const headers = ['الموظف','الراتب الأساسي','السكن','النقل','بدلات أخرى','إضافي','مكافآت','الإجمالي','تأمينات','خصم الغياب والمرضية','خصومات أخرى','صافي الراتب','أيام الحضور','الحالة']
     const csvRows = data.map(p => [p.emp_name||'',p.basic_salary,p.housing_allow,p.transport_allow,p.other_allow,p.overtime_pay,p.bonuses,p.gross_salary,p.gosi_deduction,p.absence_deduct,p.other_deduct,p.net_salary,p.present_days,p.status])
     const csv = [headers, ...csvRows].map(r => r.map(c => '"' + c + '"').join(',')).join('\n')
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
@@ -960,8 +979,8 @@ export default function PayrollPage() {
                           {rows.every(r => r.included) ? <CheckSquare style={{ width: '18px', height: '18px' }} /> : <Square style={{ width: '18px', height: '18px', color: 'var(--text3)' }} />}
                         </button>
                       </th>
-                      {['الموظف','الأساسي','السكن','النقل','بدلات','إضافي','مكافأة','تأمينات','غياب','خصم آخر','الإجمالي','الصافي',''].map(h => (
-                        <th key={h} style={{ padding: '10px 8px', textAlign: 'right', fontWeight: 700, fontSize: '0.72rem', whiteSpace: 'nowrap', background: h==='الصافي'?'#ecfdf5':'transparent', color: ['تأمينات','غياب','خصم آخر'].includes(h)?'#c81e1e':['الأساسي','السكن','النقل','بدلات','إضافي','مكافأة'].includes(h)?'#0ea77b':h==='الإجمالي'?'var(--primary)':h==='الصافي'?'#0ea77b':'var(--text3)' }}>{h}</th>
+                      {['الموظف','الأساسي','السكن','النقل','بدلات','إضافي','مكافأة','تأمينات','غياب ومرضية','خصم آخر','الإجمالي','الصافي',''].map(h => (
+                        <th key={h} style={{ padding: '10px 8px', textAlign: 'right', fontWeight: 700, fontSize: '0.72rem', whiteSpace: 'nowrap', background: h==='الصافي'?'#ecfdf5':'transparent', color: ['تأمينات','غياب ومرضية','خصم آخر'].includes(h)?'#c81e1e':['الأساسي','السكن','النقل','بدلات','إضافي','مكافأة'].includes(h)?'#0ea77b':h==='الإجمالي'?'var(--primary)':h==='الصافي'?'#0ea77b':'var(--text3)' }}>{h}</th>
                       ))}
                     </tr>
                   </thead>
