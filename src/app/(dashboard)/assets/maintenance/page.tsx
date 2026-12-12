@@ -1,6 +1,6 @@
 'use client'
 import { getErrorMessage } from '@/lib/utils'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Wrench, Search } from 'lucide-react'
@@ -37,18 +37,12 @@ function MaintenanceModal({ assets, accounts, cashAccounts, tenantId, onClose, o
     maintenance_type:  'صيانة دورية',
     description:       '',
     cost:              '',
-    expense_account_id: '',
+    expense_account_id: String(accounts.find(a => a.code === ACC.EQUIPMENT_MAINTENANCE)?.id ?? ''),
     cash_account_id:   '',
     notes:             '',
   })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
-
-  // تعيين حساب المصروف تلقائياً
-  useEffect(() => {
-    const acc = accounts.find(a => a.code === ACC.EQUIPMENT_MAINTENANCE)
-    if (acc) set('expense_account_id', String(acc.id))
-  }, [accounts])
 
   async function handleSave() {
     if (!form.asset_id)       { toast.error('اختر الأصل'); return }
@@ -58,16 +52,16 @@ function MaintenanceModal({ assets, accounts, cashAccounts, tenantId, onClose, o
     if (!form.cash_account_id) { toast.error('اختر حساب الدفع لتسجيل القيد المحاسبي'); return }
     setSaving(true)
     try {
-      const payload: Record<string, any> = {
+      const payload = {
         tenant_id: tenantId, asset_id: Number(form.asset_id),
         maintenance_date: form.maintenance_date,
         maintenance_type: form.maintenance_type,
         description: form.description.trim(),
         cost: Number(form.cost),
         expense_account_id: Number(form.expense_account_id),
+        cash_account_id: Number(form.cash_account_id),
         notes: form.notes || null,
       }
-      if (form.cash_account_id) payload.cash_account_id = Number(form.cash_account_id)
 
       const { error } = await supabase.from('finance_asset_maintenance').insert(payload)
       if (error) throw error
@@ -186,7 +180,11 @@ function MaintenanceModal({ assets, accounts, cashAccounts, tenantId, onClose, o
 }
 
 export default function MaintenancePage() {
-  const { tenant } = useStore()
+  const tenant = useStore(state => state.tenant)
+  return <TenantMaintenance key={tenant?.id} tenantId={tenant?.id} />
+}
+
+function TenantMaintenance({ tenantId }: { tenantId?: string }) {
   const [records,      setRecords]      = useState<Maintenance[]>([])
   const [assets,       setAssets]       = useState<Asset[]>([])
   const [accounts,     setAccounts]     = useState<Account[]>([])
@@ -196,28 +194,37 @@ export default function MaintenancePage() {
   const [search,       setSearch]       = useState('')
   const [assetFilter,  setAssetFilter]  = useState('')
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
-
-  async function loadAll() {
-    if (!tenant) return
+  const loadAll = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [mRes, aRes, accRes, cashRes] = await Promise.all([
       supabase.from('finance_asset_maintenance')
         .select('*, asset:finance_assets(name,asset_no), expense_account:finance_accounts!finance_asset_maintenance_expense_account_id_fkey(code,name)')
-        .eq('tenant_id', tenant.id).order('maintenance_date', { ascending: false }),
-      supabase.from('finance_assets').select('id,asset_no,name,category').eq('tenant_id', tenant.id).eq('status', 'نشط').order('name'),
-      supabase.from('finance_accounts').select('id,code,name,is_parent').eq('tenant_id', tenant.id).eq('is_active', true).order('code'),
-      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenant.id).eq('is_active', true),
+        .eq('tenant_id', tenantId).order('maintenance_date', { ascending: false }).overrideTypes<Maintenance[], { merge: false }>(),
+      supabase.from('finance_assets').select('id,asset_no,name,category').eq('tenant_id', tenantId).eq('status', 'نشط').order('name'),
+      supabase.from('finance_accounts').select('id,code,name,is_parent').eq('tenant_id', tenantId).eq('is_active', true).order('code'),
+      supabase.from('finance_cash_accounts').select('id,name,account_type,account_id').eq('tenant_id', tenantId).eq('is_active', true),
     ])
+    if (!isCurrent()) return
     setRecords(mRes.data || [])
     setAssets(aRes.data || [])
     setAccounts(accRes.data || [])
     setCashAccounts(cashRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadAll(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadAll])
 
   const filtered = records.filter(r => {
-    const matchSearch = !search || r.description.includes(search) || (r.asset as any)?.name?.includes(search)
+    const matchSearch = !search || r.description.includes(search) || r.asset?.name?.includes(search)
     const matchAsset  = !assetFilter || String(r.asset_id) === assetFilter
     return matchSearch && matchAsset
   })
@@ -255,7 +262,7 @@ export default function MaintenancePage() {
           { label: 'إصلاح طارئ',           value: String(records.filter(r=>r.maintenance_type==='إصلاح طارئ').length),  color: '#c81e1e', bg: '#fef2f2', isCount: true },
         ].map(kpi => (
           <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-            <div style={{ fontSize: (kpi as any).isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
+            <div style={{ fontSize: kpi.isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
           </div>
         ))}
@@ -305,12 +312,12 @@ export default function MaintenancePage() {
                       onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg2)')}
                       onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                       <td style={{ padding: '10px 12px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>{r.maintenance_date}</td>
-                      <td style={{ padding: '10px 12px', fontWeight: 600 }}>{(r as any).asset?.name || '#' + r.asset_id}</td>
+                      <td style={{ padding: '10px 12px', fontWeight: 600 }}>{r.asset?.name || '#' + r.asset_id}</td>
                       <td style={{ padding: '10px 12px' }}>
                         <span style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: '20px', fontWeight: 600, background: tc.bg, color: tc.color }}>{r.maintenance_type}</span>
                       </td>
                       <td style={{ padding: '10px 12px', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.description}</td>
-                      <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{(r as any).expense_account?.code} — {(r as any).expense_account?.name}</td>
+                      <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{r.expense_account?.code} — {r.expense_account?.name}</td>
                       <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0ea77b', whiteSpace: 'nowrap' }}>{fmt(r.cost)} ر.س</td>
                     </tr>
                   )
@@ -327,10 +334,10 @@ export default function MaintenancePage() {
         </div>
       )}
 
-      {showModal && (
+      {tenantId && showModal && (
         <MaintenanceModal
           assets={assets} accounts={accounts} cashAccounts={cashAccounts}
-          tenantId={tenant!.id}
+          tenantId={tenantId}
           onClose={() => setShowModal(false)}
           onSave={() => { setShowModal(false); loadAll() }}
         />

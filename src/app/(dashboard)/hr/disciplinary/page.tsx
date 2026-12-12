@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
@@ -27,6 +27,13 @@ type Disciplinary = {
   issuer?: { name: string }
 }
 
+type EmployeeOption = { employee_id: number; name: string; job_title: string; role: string }
+type DisciplinarySubmission = Pick<Disciplinary,
+  'employee_id' | 'violation_name' | 'category' | 'incident_date' | 'penalty_degree' |
+  'penalty_type' | 'salary_deduct_days' | 'status'
+> & { id?: number; violation_type_id: number | null; penalty_details: string; notes: string }
+type WarningCompany = { name: string; logo_url?: string | null; cr_number?: string | null; phone?: string | null; address?: string | null }
+
 const CATEGORY_COLOR: Record<string, string> = {
   'خفيفة':  'badge-amber',
   'متوسطة': 'badge-coral' ,
@@ -49,10 +56,10 @@ const STATUS_COLOR: Record<string, string> = {
 // ══════════════════════════════════════
 function DisciplinaryModal({ record, employees, violationTypes, onClose, onSave }: {
   record: Disciplinary | null
-  employees: any[]
+  employees: EmployeeOption[]
   violationTypes: ViolationType[]
   onClose: () => void
-  onSave: (d: any) => Promise<void>
+  onSave: (d: DisciplinarySubmission) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
   const [legalConfirmation, setLegalConfirmation] = useState(false)
@@ -100,22 +107,26 @@ function DisciplinaryModal({ record, employees, violationTypes, onClose, onSave 
   }
 
   // حساب عدد الإنذارات السابقة للموظف المختار
-  const [prevCount, setPrevCount] = useState(0)
+  const [previousWarnings, setPreviousWarnings] = useState<{ employeeId: string; count: number } | null>(null)
+  const prevCount = previousWarnings?.employeeId === form.employee_id ? previousWarnings.count : 0
+  const tenantId = useStore(state => state.tenant?.id)
   useEffect(() => {
-    if (!form.employee_id) { setPrevCount(0); return }
+    if (!form.employee_id || !tenantId) return
+    let current = true
     // الدرجة المقترحة = عدد الإنذارات السابقة + 1
     supabase.from('hr_disciplinary')
       .select('id', { count: 'exact' })
+      .eq('tenant_id', tenantId)
       .eq('employee_id', Number(form.employee_id))
       .eq('status', 'نافذ')
       .then(({ count }) => {
-        const prev = count || 0
-        setPrevCount(prev)
+        if (current) setPreviousWarnings({ employeeId: form.employee_id, count: count || 0 })
         // Prior warnings must NOT automatically trigger penalty escalation.
         // Saudi Labor Law art. 68 requires checking the SAME violation and
         // the 180-day notice window; this form lacks a notice-date field.
       })
-  }, [form.employee_id])
+    return () => { current = false }
+  }, [form.employee_id, tenantId])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -397,7 +408,7 @@ function ViolationTypesModal({ tenantId, types, onClose, onRefresh }: {
 // ══════════════════════════════════════
 // توليد PDF الإنذار
 // ══════════════════════════════════════
-function printWarningLetter(record: Disciplinary, tenant: any) {
+function printWarningLetter(record: Disciplinary, tenant: WarningCompany | null) {
   const empName = record.employee?.name || '—'
   const today = new Date().toLocaleDateString('ar-SA', { year: 'numeric', month: 'long', day: 'numeric' })
   const incidentDate = record.incident_date ? new Date(record.incident_date).toLocaleDateString('ar-SA', { year: 'numeric', month: 'long', day: 'numeric' }) : '—'
@@ -500,9 +511,14 @@ ${record.notes ? `<p class="body-text"><strong>ملاحظات إضافية:</str
 // الصفحة الرئيسية
 // ══════════════════════════════════════
 export default function DisciplinaryPage() {
+  const tenantId = useStore(state => state.tenant?.id)
+  return <TenantDisciplinary key={tenantId} />
+}
+
+function TenantDisciplinary() {
   const { tenant, currentUser } = useStore()
   const [records, setRecords] = useState<Disciplinary[]>([])
-  const [employees, setEmployees] = useState<any[]>([])
+  const [employees, setEmployees] = useState<EmployeeOption[]>([])
   const [violationTypes, setViolationTypes] = useState<ViolationType[]>([])
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
@@ -513,26 +529,26 @@ export default function DisciplinaryPage() {
   const [expandedEmp, setExpandedEmp] = useState<number | null>(null)
   const isAdmin = currentUser?.role === 'مدير عام'
 
-  useEffect(() => { if (tenant) load() }, [tenant?.id])
-
-  async function load() {
-    if (!tenant) return
+  const tenantId = tenant?.id
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
+    if (!tenantId) return
     setLoading(true)
     const [recRes, empRes, vtRes] = await Promise.all([
       supabase.from('hr_disciplinary')
         .select('*, employee:hr_employees!hr_disciplinary_employee_id_fkey(name, job_title)')
-        .eq('tenant_id', tenant.id)
-        .order('created_at', { ascending: false }),
+        .eq('tenant_id', tenantId)
+        .order('created_at', { ascending: false }).overrideTypes<Disciplinary[], { merge: false }>(),
       supabase.from('hr_employees')
         .select('id, name, job_title')
-        .eq('tenant_id', tenant.id)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true),
       supabase.from('hr_violation_types')
         .select('*')
-        .or(`tenant_id.eq.${tenant.id},tenant_id.is.null`)
+        .or(`tenant_id.eq.${tenantId},tenant_id.is.null`)
         .order('category')
         .order('name'),
     ])
+    if (!isCurrent()) return
     setRecords(recRes.data || [])
     setEmployees((empRes.data || []).map((e) => ({
       employee_id: e.id,
@@ -542,9 +558,19 @@ export default function DisciplinaryPage() {
     })))
     setViolationTypes(vtRes.data || [])
     setLoading(false)
-  }
+  }, [tenantId])
 
-  async function handleSave(data: any) {
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void load(() => current) }, 0)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, load])
+
+  async function handleSave(data: DisciplinarySubmission) {
     if (!tenant) return
     const payload = { ...data, tenant_id: tenant.id, issued_by: currentUser?.id || null }
     const { error } = data.id
