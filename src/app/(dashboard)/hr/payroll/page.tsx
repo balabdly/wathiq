@@ -17,6 +17,7 @@ type HREmployee = {
   id: number; employee_id: number; name?: string; basic_salary: number; housing_allow: number
   transport_allow: number; other_allow: number; gosi_enrolled: boolean; gosi_pct: number
   nationality: string; hire_date?: string; department?: string; job_title?: string; is_active?: boolean
+  onboarding_confirmed_at?: string | null
 }
 type PendingDeduct = {
   id: number; employee_id: number; violation_name: string
@@ -561,7 +562,7 @@ export default function PayrollPage() {
     setLoading(true)
     const [p, e, d] = await Promise.all([
       supabase.from('hr_payroll').select('*').eq('tenant_id', tenantId).order('year', { ascending: false }).order('month', { ascending: false }),
-      supabase.from('hr_employees').select('id, employee_id, name, basic_salary, housing_allow, transport_allow, other_allow, gosi_enrolled, gosi_pct, nationality, hire_date, department, job_title, is_active').eq('tenant_id', tenantId).order('name'),
+      supabase.from('hr_employees').select('id, employee_id, name, basic_salary, housing_allow, transport_allow, other_allow, gosi_enrolled, gosi_pct, nationality, hire_date, department, job_title, is_active, onboarding_confirmed_at').eq('tenant_id', tenantId).order('name'),
       supabase.from('hr_disciplinary')
         .select('id, employee_id, violation_name, salary_deduct_days, incident_date, penalty_degree')
         .eq('tenant_id', tenantId)
@@ -582,7 +583,6 @@ export default function PayrollPage() {
     return () => clearTimeout(timer)
   }, [load])
 
-  const activeHREmployees = hrEmployees.filter(e => e.is_active !== false)
 
   function canCreatePayroll(month: number, year: number): { allowed: boolean; reason?: string } {
     const today = new Date()
@@ -640,6 +640,12 @@ export default function PayrollPage() {
     const workingDays = getWorkingDaysInMonth(filterMonth, filterYear)
     const dates = getPayrollMonthDates(filterMonth, filterYear)
     const existingEmployeeIds = new Set(existing.map(row => row.employee_id))
+    const activeHREmployees = hrEmployees.filter(employee =>
+      employee.is_active !== false && (
+        existingEmployeeIds.has(employee.id) || !employee.onboarding_confirmed_at ||
+        (!!employee.hire_date && employee.hire_date <= dates.end)
+      )
+    )
     const newEmployeeIds = activeHREmployees.map(employee => employee.id).filter(id => !existingEmployeeIds.has(id))
     const inputs = await Promise.all([
       fetchAttendanceByEmployee(supabase, tenant.id, filterMonth, filterYear),

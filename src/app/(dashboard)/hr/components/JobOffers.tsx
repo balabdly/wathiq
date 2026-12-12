@@ -1,28 +1,39 @@
 'use client'
+import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Plus, FileText, Trash2, Printer, X, Save } from 'lucide-react'
+import { Plus, FileText, Trash2, Printer, X, Save, Mail } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { escapeHtml } from '@/lib/escape-html'
+import { createOfferEmailLink, getPrintableCompanyLogo, isRecruitmentEmail, type AcceptedHireOffer } from '@/lib/hrRecruitment'
 import type { HREmployee } from '../hr_types'
 
-type JobOffer = {
-  id: number
-  candidate_name: string; job_title: string; department: string | null; division: string | null
-  contract_type: string; basic_salary: number; housing_allow: number; transport_allow: number
-  other_allow: number; total_salary: number; start_date: string; offer_date: string
+type JobOffer = AcceptedHireOffer & {
+  hr_employee_id: number | null
+  hired_employees?: { id: number }[] | { id: number } | null
+  division: string | null
+  total_salary: number; offer_date: string
   offer_expiry: string | null; notes: string | null; status: string
 }
 
-export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: string; name: string }; hrEmployees: HREmployee[] }) {
+export default function JobOffersTab({ tenant, hrEmployees, onHire }: {
+  tenant: { id: string; name: string; logo_url?: string | null }
+  hrEmployees: HREmployee[]
+  onHire: (offer: AcceptedHireOffer) => void
+}) {
   const [mode, setMode] = useState<'list' | 'create'>('list')
   const [offers, setOffers] = useState<JobOffer[]>([])
   const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [updatingOffer, setUpdatingOffer] = useState<number | null>(null)
   const [ceoName, setCeoName] = useState('')
 
   // نموذج عرض العمل
   const [form, setForm] = useState({
     // المرشح
     candidate_name: '',
+    candidate_email: '',
+    candidate_phone: '',
     candidate_from_system: false,
     hr_employee_id: '',
     // الوظيفة
@@ -51,10 +62,11 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
   const loadData = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoading(true)
     const [offersRes, tenantRes] = await Promise.all([
-      supabase.from('hr_job_offers').select('*').eq('tenant_id', tenantId).order('created_at', { ascending: false }).overrideTypes<JobOffer[], { merge: false }>(),
+      supabase.from('hr_job_offers').select('*, hired_employees:hr_employees!hr_employees_source_offer_fk(id)').eq('tenant_id', tenantId).order('created_at', { ascending: false }).overrideTypes<JobOffer[], { merge: false }>(),
       supabase.from('tenants').select('ceo_id').eq('id', tenantId).single(),
     ])
     if (!isCurrent()) return
+    if (offersRes.error) toast.error('تعذر جلب عروض العمل')
     setOffers(offersRes.data || [])
     // جلب اسم CEO
     if (tenantRes.data?.ceo_id) {
@@ -76,11 +88,13 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
   // عند اختيار موظف من النظام — تعبئة تلقائية
   function fillFromEmployee(hrEmpId: string) {
     const emp = hrEmployees.find(e => e.id === Number(hrEmpId))
-    if (!emp) return
+    if (!emp) { set('hr_employee_id', ''); return }
     setForm(f => ({
       ...f,
       hr_employee_id: hrEmpId,
       candidate_name: emp.name || '',
+      candidate_email: emp.email || '',
+      candidate_phone: emp.mobile || emp.phone || '',
       job_title: emp.job_title || '',
       department: emp.department || '',
       contract_type: emp.contract_type || 'دوام كامل',
@@ -94,35 +108,69 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
 
   // حفظ العرض
   async function saveOffer() {
+    if (saving) return
+    if (form.candidate_from_system && !form.hr_employee_id) { toast.error('اختر الموظف'); return }
     if (!form.candidate_name.trim()) { toast.error('اسم المرشح مطلوب'); return }
+    if (!isRecruitmentEmail(form.candidate_email)) { toast.error('أدخل بريدًا صحيحًا للتواصل مع المرشح'); return }
+    if (!form.candidate_phone.trim()) { toast.error('أدخل رقم جوال المرشح'); return }
     if (!form.job_title.trim()) { toast.error('المسمى الوظيفي مطلوب'); return }
     if (!form.basic_salary) { toast.error('الراتب الأساسي مطلوب'); return }
     if (!form.start_date) { toast.error('تاريخ المباشرة مطلوب'); return }
 
-    const { error } = await supabase.from('hr_job_offers').insert({
-      tenant_id: tenant.id,
-      candidate_name: form.candidate_name,
-      hr_employee_id: form.hr_employee_id ? Number(form.hr_employee_id) : null,
-      job_title: form.job_title,
-      department: form.department,
-      division: form.division,
-      contract_type: form.contract_type,
-      basic_salary: Number(form.basic_salary),
-      housing_allow: Number(form.housing_allow) || 0,
-      transport_allow: Number(form.transport_allow) || 0,
-      other_allow: Number(form.other_allow) || 0,
-      total_salary: totalSalary,
-      start_date: form.start_date,
-      offer_date: form.offer_date,
-      offer_expiry: form.offer_expiry || null,
-      notes: form.notes || null,
-      status: 'مسودة',
-    })
+    setSaving(true)
+    try {
+      const { error } = await supabase.from('hr_job_offers').insert({
+        tenant_id: tenant.id,
+        candidate_name: form.candidate_name.trim(),
+        candidate_email: form.candidate_email.trim(),
+        candidate_phone: form.candidate_phone.trim(),
+        hr_employee_id: form.candidate_from_system && form.hr_employee_id ? Number(form.hr_employee_id) : null,
+        job_title: form.job_title,
+        department: form.department,
+        division: form.division,
+        contract_type: form.contract_type,
+        basic_salary: Number(form.basic_salary),
+        housing_allow: Number(form.housing_allow) || 0,
+        transport_allow: Number(form.transport_allow) || 0,
+        other_allow: Number(form.other_allow) || 0,
+        total_salary: totalSalary,
+        start_date: form.start_date,
+        offer_date: form.offer_date,
+        offer_expiry: form.offer_expiry || null,
+        notes: form.notes || null,
+        status: 'مسودة',
+      })
 
-    if (error) { toast.error('خطأ: ' + error.message); return }
-    toast.success('✅ تم حفظ عرض العمل')
-    await loadData()
-    setMode('list')
+      if (error) { toast.error('خطأ: ' + error.message); return }
+      toast.success('✅ تم حفظ عرض العمل')
+      await loadData()
+      setMode('list')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function recordOfferStatus(offer: JobOffer, status: 'مرسل' | 'مقبول' | 'مرفوض') {
+    if (updatingOffer !== null) return
+    const message = status === 'مرسل' ? 'هل أُرسل العرض للمرشح؟ هذا الإجراء يسجّل الحالة فقط.'
+      : status === 'مقبول' ? 'هل استلمت قبول المرشح لهذا العرض؟'
+        : 'هل استلمت رفض المرشح لهذا العرض؟'
+    if (!confirm(message)) return
+
+    setUpdatingOffer(offer.id)
+    try {
+      const { error } = await supabase.from('hr_job_offers').update({ status })
+        .eq('id', offer.id).eq('tenant_id', tenant.id).eq('status', offer.status).select('id').single()
+      if (error) {
+        toast.error('تعذر تحديث العرض. حدّث القائمة وتحقق من حالته.')
+        await loadData()
+        return
+      }
+      setOffers(previous => previous.map(item => item.id === offer.id ? { ...item, status } : item))
+      toast.success('تم تسجيل حالة العرض')
+    } finally {
+      setUpdatingOffer(null)
+    }
   }
 
   // توليد PDF
@@ -137,14 +185,16 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
     }
 
     const printWindow = window.open('', '_blank', 'width=900,height=700')
-    if (!printWindow) return
+    if (!printWindow) { toast.error('اسمح بفتح نافذة معاينة العرض'); return }
+    printWindow.opener = null
+    const logo = getPrintableCompanyLogo(tenant.logo_url)
 
     printWindow.document.write(`
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
 <head>
 <meta charset="UTF-8">
-<title>عرض عمل - ${offerData.candidate_name}</title>
+<title>عرض عمل - ${escapeHtml(offerData.candidate_name)}</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; color: #1a1a2e; background: white; direction: rtl; }
@@ -204,8 +254,8 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
   <!-- هيدر -->
   <div class="header">
     <div>
-      <div class="company-name">${tenant?.name || 'الشركة'}</div>
-      <div class="company-sub">مقاول كهرباء معتمد</div>
+      ${logo ? `<img src="${escapeHtml(logo)}" alt="شعار الشركة" style="display:block;max-width:128px;max-height:64px;object-fit:contain;margin-bottom:10px;">` : ''}
+      <div class="company-name">${escapeHtml(tenant?.name || 'الشركة')}</div>
     </div>
     <div class="offer-badge">عرض عمل رسمي</div>
   </div>
@@ -213,19 +263,19 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
   <!-- العنوان -->
   <div class="title-section">
     <h1>خطاب عرض العمل</h1>
-    <p>تاريخ العرض: ${offerData.offer_date || new Date().toLocaleDateString('ar-SA')}
-    ${offerData.offer_expiry ? ` · صالح حتى: ${offerData.offer_expiry}` : ''}</p>
+    <p>تاريخ العرض: ${escapeHtml(offerData.offer_date || new Date().toLocaleDateString('ar-SA'))}
+    ${offerData.offer_expiry ? ` · صالح حتى: ${escapeHtml(offerData.offer_expiry)}` : ''}</p>
   </div>
 
   <!-- المرشح -->
   <div class="candidate-box">
-    <div class="candidate-name">السيد / السيدة: ${offerData.candidate_name}</div>
-    <div class="candidate-sub">${offerData.job_title}</div>
+    <div class="candidate-name">السيد / السيدة: ${escapeHtml(offerData.candidate_name)}</div>
+    <div class="candidate-sub">${escapeHtml(offerData.job_title)}</div>
   </div>
 
   <p style="font-size:14px; line-height:1.8; margin-bottom:20px; color:#374151;">
-    يسعدنا إبلاغكم بقبول انضمامكم لفريق عمل شركة <strong>${tenant?.name || 'الشركة'}</strong>،
-    ونتشرف بتقديم عرض العمل التالي:
+    يسرّ شركة <strong>${escapeHtml(tenant?.name || 'الشركة')}</strong>
+    أن تقدّم لكم عرض العمل التالي:
   </p>
 
   <!-- بيانات الوظيفة -->
@@ -233,17 +283,17 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
   <div class="info-grid">
     <div class="info-item">
       <div class="info-label">المسمى الوظيفي</div>
-      <div class="info-value">${offerData.job_title}</div>
+      <div class="info-value">${escapeHtml(offerData.job_title)}</div>
     </div>
-    ${offerData.department ? `<div class="info-item"><div class="info-label">القسم</div><div class="info-value">${offerData.department}</div></div>` : ''}
-    ${offerData.division ? `<div class="info-item"><div class="info-label">الإدارة</div><div class="info-value">${offerData.division}</div></div>` : ''}
+    ${offerData.department ? `<div class="info-item"><div class="info-label">القسم</div><div class="info-value">${escapeHtml(offerData.department)}</div></div>` : ''}
+    ${offerData.division ? `<div class="info-item"><div class="info-label">الإدارة</div><div class="info-value">${escapeHtml(offerData.division)}</div></div>` : ''}
     <div class="info-item">
       <div class="info-label">نوع العقد</div>
-      <div class="info-value">${offerData.contract_type}</div>
+      <div class="info-value">${escapeHtml(offerData.contract_type)}</div>
     </div>
     <div class="info-item">
       <div class="info-label">تاريخ المباشرة</div>
-      <div class="info-value">${offerData.start_date || '—'}</div>
+      <div class="info-value">${escapeHtml(offerData.start_date || '—')}</div>
     </div>
   </div>
 
@@ -263,7 +313,7 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
   ${offerData.notes ? `
   <!-- ملاحظات -->
   <div class="section-title">📝 ملاحظات وشروط إضافية</div>
-  <div class="notes-box">${offerData.notes}</div>
+  <div class="notes-box">${escapeHtml(offerData.notes)}</div>
   ` : ''}
 
   <!-- التوقيعات -->
@@ -271,20 +321,20 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
     <div class="sig-box">
       <div class="sig-line"></div>
       <div class="sig-label">توقيع صاحب العمل</div>
-      <div class="sig-name">${ceoName || tenant?.name || ''}</div>
+      <div class="sig-name">${escapeHtml(ceoName || tenant?.name || '')}</div>
       <div style="font-size:11px; color:#9ca3af; margin-top:2px;">المدير التنفيذي</div>
     </div>
     <div class="sig-box">
       <div class="sig-line"></div>
       <div class="sig-label">توقيع المرشح — قبول العرض</div>
-      <div class="sig-name">${offerData.candidate_name}</div>
+      <div class="sig-name">${escapeHtml(offerData.candidate_name)}</div>
       <div style="font-size:11px; color:#9ca3af; margin-top:2px;">التاريخ: _______________</div>
     </div>
   </div>
 
   <!-- الفوتر -->
   <div class="footer">
-    ${tenant?.name || 'الشركة'} · هذا العرض سري ومخصص للمرشح المذكور فقط
+    ${escapeHtml(tenant?.name || 'الشركة')} · هذا العرض سري ومخصص للمرشح المذكور فقط
   </div>
 
 </div>
@@ -323,7 +373,7 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
             <button onClick={() => setMode('list')} className="btn btn-ghost">
               <X style={{ width: '15px', height: '15px' }} /> إلغاء
             </button>
-            <button onClick={saveOffer} className="btn btn-primary">
+            <button onClick={saveOffer} disabled={saving} className="btn btn-primary">
               <Save style={{ width: '15px', height: '15px' }} /> حفظ العرض
             </button>
           </div>
@@ -372,6 +422,17 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
                   <input value={form.candidate_name} onChange={e => set('candidate_name', e.target.value)} className="input" placeholder="الاسم الكامل للمرشح" />
                 </div>
               )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '12px', marginTop: '12px' }}>
+                <label>
+                  <span>بريد المرشح *</span>
+                  <input type="email" dir="ltr" value={form.candidate_email} onChange={e => set('candidate_email', e.target.value)} className="input" autoComplete="email" />
+                </label>
+                <label>
+                  <span>جوال المرشح *</span>
+                  <input type="tel" dir="ltr" value={form.candidate_phone} onChange={e => set('candidate_phone', e.target.value)} className="input" autoComplete="tel" />
+                </label>
+              </div>
 
               {form.candidate_from_system && form.candidate_name && (
                 <div style={{ marginTop: '8px', padding: '8px 12px', background: '#ecfdf5', borderRadius: '8px', fontSize: '0.82rem', color: '#065f46' }}>
@@ -472,37 +533,63 @@ export default function JobOffersTab({ tenant, hrEmployees }: { tenant: { id: st
                 </tr>
               </thead>
               <tbody>
-                {offers.map(o => (
-                  <tr key={o.id} style={{ borderBottom: '1px solid var(--bg2)' }}
-                    onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg2)')}
-                    onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
-                    <td style={{ padding: '12px 14px', fontWeight: 700 }}>{o.candidate_name}</td>
-                    <td style={{ padding: '12px 14px' }}>{o.job_title}</td>
-                    <td style={{ padding: '12px 14px', color: 'var(--text3)' }}>{o.department || '—'}</td>
-                    <td style={{ padding: '12px 14px', fontWeight: 600, color: '#0ea77b' }}>{Number(o.total_salary).toLocaleString()} ر.س</td>
-                    <td style={{ padding: '12px 14px', fontSize: '0.82rem' }}>{o.start_date || '—'}</td>
-                    <td style={{ padding: '12px 14px' }}>
-                      <span className={`badge ${o.status === 'مقبول' ? 'badge-green' : o.status === 'مرفوض' ? 'badge-red' : 'badge-gray'}`}>
-                        {o.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                      <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                        <button onClick={() => generatePDF(o)}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #0ea77b', background: '#ecfdf5', color: '#0ea77b', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}>
-                          <Printer style={{ width: '13px', height: '13px' }} /> PDF
-                        </button>
-                        <button onClick={async () => {
-                          if (!confirm('حذف هذا العرض؟')) return
-                          await supabase.from('hr_job_offers').delete().eq('id', o.id)
-                          await loadData(); toast.success('تم الحذف')
-                        }} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
-                          <Trash2 style={{ width: '13px', height: '13px' }} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {offers.map(o => {
+                  const linkedEmployee = Array.isArray(o.hired_employees) ? o.hired_employees[0] : o.hired_employees
+                  const emailLink = createOfferEmailLink(o.candidate_email || '', o.candidate_name, o.job_title, tenant.name)
+                  return (
+                    <tr key={o.id} style={{ borderBottom: '1px solid var(--bg2)' }}
+                      onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg2)')}
+                      onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
+                      <td style={{ padding: '12px 14px', fontWeight: 700 }}>{o.candidate_name}</td>
+                      <td style={{ padding: '12px 14px' }}>{o.job_title}</td>
+                      <td style={{ padding: '12px 14px', color: 'var(--text3)' }}>{o.department || '—'}</td>
+                      <td style={{ padding: '12px 14px', fontWeight: 600, color: '#0ea77b' }}>{Number(o.total_salary).toLocaleString()} ر.س</td>
+                      <td style={{ padding: '12px 14px', fontSize: '0.82rem' }}>{o.start_date || '—'}</td>
+                      <td style={{ padding: '12px 14px' }}>
+                        <span className={`badge ${o.status === 'مقبول' ? 'badge-green' : o.status === 'مرفوض' ? 'badge-red' : 'badge-gray'}`}>
+                          {o.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px 14px', textAlign: 'center' }}>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <button onClick={() => generatePDF(o)}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: '1px solid #0ea77b', background: '#ecfdf5', color: '#0ea77b', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600 }}>
+                            <Printer style={{ width: '13px', height: '13px' }} /> PDF
+                          </button>
+                          {emailLink && <a href={emailLink} className="btn btn-ghost btn-xs" title="افتح مسودة البريد وأرفق ملف العرض بعد حفظه"><Mail size={14} /> تجهيز بريد</a>}
+                          {o.status === 'مسودة' && !o.hr_employee_id && (
+                            <button type="button" className="btn btn-ghost btn-xs" disabled={updatingOffer !== null}
+                              onClick={() => void recordOfferStatus(o, 'مرسل')}>تسجيل الإرسال</button>
+                          )}
+                          {o.status === 'مرسل' && !o.hr_employee_id && (
+                            <>
+                              <button type="button" className="btn btn-ghost btn-xs" disabled={updatingOffer !== null}
+                                onClick={() => void recordOfferStatus(o, 'مقبول')}>تسجيل القبول</button>
+                              <button type="button" className="btn btn-ghost btn-xs" disabled={updatingOffer !== null}
+                                onClick={() => void recordOfferStatus(o, 'مرفوض')}>تسجيل الرفض</button>
+                            </>
+                          )}
+                          {linkedEmployee ? (
+                            <Link href={`/hr/employees/${linkedEmployee.id}`} className="btn btn-ghost btn-xs">ملف الموظف</Link>
+                          ) : o.status === 'مقبول' && !o.hr_employee_id ? (
+                            <button type="button" className="btn btn-primary btn-xs" onClick={() => onHire(o)}>بدء التعيين</button>
+                          ) : null}
+                          {o.status === 'مسودة' && (
+                            <button type="button" aria-label="حذف مسودة العرض" disabled={updatingOffer !== null} onClick={async () => {
+                              if (!confirm('حذف هذا العرض؟')) return
+                              const { error } = await supabase.from('hr_job_offers').delete()
+                                .eq('id', o.id).eq('tenant_id', tenant.id).eq('status', 'مسودة').select('id').single()
+                              if (error) { toast.error('تعذر حذف العرض'); return }
+                              await loadData(); toast.success('تم الحذف')
+                            }} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
+                              <Trash2 style={{ width: '13px', height: '13px' }} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

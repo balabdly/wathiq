@@ -10,7 +10,7 @@ function loadTypeScript(file) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText
   const exports = {}
-  runInNewContext(js, { exports, module: { exports } })
+  runInNewContext(js, { exports, module: { exports }, URL })
   return exports
 }
 const { calcGratuity, calcGOSI } = loadTypeScript('../src/app/(dashboard)/hr/hr_utils.ts')
@@ -237,4 +237,50 @@ test('payroll fetches complete approved sick-leave history for the selected comp
     ['in', 'employee_id', [42]],
     ['lte', 'start_date', '2026-01-31'],
   ])
+})
+
+const { createOfferEmailLink, createWelcomeEmailLink, getPrintableCompanyLogo, isRecruitmentEmail, hireFieldsFromOffer } =
+  loadTypeScript('../src/lib/hrRecruitment.ts')
+
+test('offer email encodes candidate data and rejects recipient and header injection', () => {
+  assert.equal(isRecruitmentEmail(' staff+onboard@example.com '), true)
+  assert.equal(createOfferEmailLink('staff@example.com\r\nBcc: other@example.com', 'Name', 'Role', 'Company'), null)
+  assert.equal(createOfferEmailLink('staff@example.com,other@example.com', 'Name', 'Role', 'Company'), null)
+  const link = createOfferEmailLink('staff+onboard@example.com', 'خالد', 'مهندس & مشرف', 'وثيق')
+  assert.match(link, /^mailto:staff%2Bonboard@example\.com\?subject=/)
+  assert.equal(new URL(link).searchParams.get('subject'), 'عرض وظيفي — مهندس & مشرف')
+})
+
+test('offer print accepts web logos and rejects unsafe URL schemes', () => {
+  assert.equal(getPrintableCompanyLogo('https://example.com/company.png'), 'https://example.com/company.png')
+  assert.equal(getPrintableCompanyLogo('javascript:alert(1)'), null)
+  assert.equal(getPrintableCompanyLogo(null), null)
+})
+
+
+test('an accepted offer seeds hiring data without inventing legal name parts or login identity', () => {
+  const fields = hireFieldsFromOffer({
+    id: 1, tenant_id: 'tenant-test', candidate_name: 'مرشح تجريبي',
+    candidate_email: 'candidate@example.test', candidate_phone: '0500000000',
+    job_title: 'مهندس', department: 'التنفيذ', start_date: '2027-01-01',
+    contract_type: 'مياومة', basic_salary: 6000, housing_allow: 1250,
+    transport_allow: 300, other_allow: 0,
+  })
+  assert.equal(fields.email, 'candidate@example.test')
+  assert.equal(fields.mobile, '0500000000')
+  assert.equal(fields.hire_date, '2027-01-01')
+  assert.equal(fields.contract_type, 'مياومة')
+  assert.equal(fields.housing_allow, '1250')
+  assert(!('first_name' in fields))
+  assert(!('wathiq_login_email' in fields))
+})
+
+
+test('welcome draft requires planned start details and addresses the employee contact email', () => {
+  const details = { date: '2027-01-15', time: '08:00', location: 'فرع الرياض', contact: 'فريق الموارد البشرية' }
+  assert.equal(createWelcomeEmailLink('person@example.test', 'خالد', 'وثيق', { ...details, time: '' }), null)
+  const draft = new URL(createWelcomeEmailLink('person@example.test', 'خالد', 'وثيق', details))
+  assert.equal(draft.protocol, 'mailto:')
+  assert.equal(draft.pathname, 'person@example.test')
+  assert.match(draft.searchParams.get('body'), /2027-01-15.*08:00.*فرع الرياض.*فريق الموارد البشرية/s)
 })

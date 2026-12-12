@@ -41,7 +41,7 @@ export default function EmployeesList({
       .from('hr_employees')
       .select('*', { count: 'exact' })
       .eq('tenant_id', tenantId)
-      .eq('is_active', true)
+      .or('is_active.eq.true,and(expected_start_date.not.is.null,onboarding_confirmed_at.is.null)')
       .order('employee_number', { ascending: true })
       .range(from, to)
     setEmployees(data || [])
@@ -196,6 +196,7 @@ export default function EmployeesList({
                             </div>
                             <div>
                               <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{getEmpName(emp)}</div>
+                              {emp.expected_start_date && !emp.onboarding_confirmed_at && <span className="badge badge-amber">بانتظار المباشرة</span>}
                               {isExpiring && (
                                 <div style={{ fontSize: '0.65rem', color: iqamaDays! <= 30 ? '#c81e1e' : '#e6820a', fontWeight: 600 }}>
                                   ⚠️ إقامة تنتهي خلال {iqamaDays} يوم

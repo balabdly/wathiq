@@ -5,6 +5,8 @@
 export type HREmployee = {
   id: number; tenant_id: string; employee_id?: number
   employee_number?: string
+  expected_start_date?: string | null
+  onboarding_confirmed_at?: string | null
   name?: string
   first_name?: string; father_name?: string
   grandfather_name?: string; family_name?: string
