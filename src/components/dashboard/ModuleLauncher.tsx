@@ -1,6 +1,7 @@
 'use client'
 
-import Link from 'next/link'
+import { useEffect } from 'react'
+import IntentLink from '@/components/layout/IntentLink'
 import { useStore } from '@/hooks/useStore'
 import { getAllowedWathiqApps } from '@/lib/app-navigation'
 
@@ -14,7 +15,15 @@ export default function ModuleLauncher() {
   const tenant = useStore(state => state.tenant)
   const apps = getAllowedWathiqApps(currentUser, tenant)
 
-  if (apps.length === 0) return null
+  const hasApps = apps.length > 0
+  useEffect(() => {
+    const start = performance.getEntriesByName('wathiq:login-start', 'mark').at(-1)
+    if (!hasApps || !start) return
+    performance.measure('wathiq:login-to-launcher', { start: start.startTime })
+    performance.clearMarks('wathiq:login-start')
+  }, [hasApps])
+
+  if (!hasApps) return null
 
   return (
     <section className="wq-launcher" aria-labelledby="wq-launcher-title">
@@ -30,13 +39,13 @@ export default function ModuleLauncher() {
         {apps.map(app => {
           const Icon = app.icon
           return (
-            <Link href={app.href} prefetch={false} className="wq-app-tile" key={app.id}>
+            <IntentLink href={app.href} className="wq-app-tile" key={app.id}>
               <span className={`wq-app-icon wq-tone-${app.tone}`} aria-hidden="true">
                 <Icon size={28} strokeWidth={1.8} />
               </span>
               <span className="wq-app-name">{app.label}</span>
               <span className="wq-app-detail">{app.description}</span>
-            </Link>
+            </IntentLink>
           )
         })}
       </div>

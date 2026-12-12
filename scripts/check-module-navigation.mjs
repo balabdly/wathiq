@@ -37,6 +37,11 @@ for (const app of WATHIQ_APPS) {
   for (const tab of app.tabs) {
     assert.equal(getActiveWathiqApp(tab.href)?.id, app.id, tab.href)
     assert.equal(getActiveTab(app.tabs, tab.href, app.subGroups)?.href, tab.href, tab.href)
+    if (tab.destination) {
+      const group = app.subGroups?.find(group => group.prefix === tab.href)
+      assert(group?.tabs.some(child => child.href === tab.destination), tab.destination)
+      assert.equal(getActiveTab(app.tabs, tab.destination, app.subGroups)?.href, tab.href, tab.destination)
+    }
   }
   for (const group of app.subGroups ?? []) {
     assert(app.tabs.some(tab => tab.href === group.prefix), group.prefix)

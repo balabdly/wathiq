@@ -10,7 +10,7 @@ import {
  * Rendering a link is not authorization: proxy and API checks remain the
  * security boundary.
  */
-export type AppTab = { label: string; href: string }
+export type AppTab = { label: string; href: string; destination?: string }
 export type WathiqApp = {
   id: string
   label: string
@@ -79,11 +79,11 @@ export const WATHIQ_APPS: WathiqApp[] = [
     icon: Landmark, tone: 'navy', permission: 'finance',
     tabs: [
       { label: 'الملخص المالي', href: '/finance' },
-      { label: 'المبيعات', href: '/finance/invoices' },
-      { label: 'المشتريات', href: '/finance/purchases' },
-      { label: 'المصروفات', href: '/finance/expenses' },
-      { label: 'الخزينة', href: '/finance/treasury' },
-      { label: 'الحسابات العامة', href: '/finance/accounting' },
+      { label: 'المبيعات', href: '/finance/invoices', destination: '/finance/invoices/list' },
+      { label: 'المشتريات', href: '/finance/purchases', destination: '/finance/purchases/orders' },
+      { label: 'المصروفات', href: '/finance/expenses', destination: '/finance/expenses/list' },
+      { label: 'الخزينة', href: '/finance/treasury', destination: '/finance/treasury/accounts' },
+      { label: 'الحسابات العامة', href: '/finance/accounting', destination: '/finance/accounting/chart' },
       { label: 'القوائم المالية', href: '/finance/statements' },
     ],
     subGroups: [
@@ -125,7 +125,7 @@ export const WATHIQ_APPS: WathiqApp[] = [
     icon: Boxes, tone: 'amber', permission: 'inventory',
     tabs: [
       { label: 'لوحة المستودعات', href: '/inventory' },
-      { label: 'الأذون والأرصدة', href: '/inventory/materials' },
+      { label: 'الأذون والأرصدة', href: '/inventory/materials', destination: '/inventory/materials/items' },
       { label: 'المستودعات والأصناف', href: '/inventory/warehouses' },
       { label: 'عهدة المشاريع', href: '/inventory/projects' },
       { label: 'دفتر الحركات', href: '/inventory/movements' },

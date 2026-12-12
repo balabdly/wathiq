@@ -19,7 +19,7 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
   const { tenant } = useStore()
   const tenantId = tenant?.id
   const pathname = usePathname()
-  const lastKpiPath = useRef(pathname)
+  const lastKpiLoadedAt = useRef(0)
 
   const [clients, setClients]         = useState<Client[]>([])
   const [projects, setProjects]       = useState<Project[]>([])
@@ -28,7 +28,7 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
   const [loading, setLoading]         = useState(true)
 
   // ══ بطاقات KPI — استعلام مجمّع خفيف مستقل عن ترقيم الفواتير (إجمالي حقيقي دائماً) ══
-  const [kpis, setKpis] = useState({ totalInvoiced: 0, totalCollected: 0, totalPending: 0 })
+  const [kpis, setKpis] = useState<{ totalInvoiced: number, totalCollected: number, totalPending: number } | null>(null)
 
   const reloadShared = useCallback(async () => {
     if (!tenantId) return
@@ -46,11 +46,13 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
 
   const reloadKpis = useCallback(async () => {
     if (!tenantId) return
-    const { data } = await supabase.from('finance_invoices').select('total_amount, status').eq('tenant_id', tenantId)
+    const { data, error } = await supabase.from('finance_invoices').select('total_amount, status').eq('tenant_id', tenantId)
+    if (error) return
     const inv = data || []
     const totalInvoiced  = inv.reduce((s, i) => s + Number(i.total_amount), 0)
     const totalCollected = inv.filter((i) => i.status === 'مدفوعة').reduce((s, i) => s + Number(i.total_amount), 0)
     const totalPending   = inv.filter((i) => i.status === 'مرسلة' || i.status === 'مسودة').reduce((s, i) => s + Number(i.total_amount), 0)
+    lastKpiLoadedAt.current = Date.now()
     setKpis({ totalInvoiced, totalCollected, totalPending })
   }, [tenantId])
 
@@ -58,17 +60,16 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     if (!tenantId) return
     let current = true
     const timer = window.setTimeout(() => {
-      void Promise.all([reloadShared(), reloadKpis()]).finally(() => { if (current) setLoading(false) })
+      void reloadShared().finally(() => { if (current) setLoading(false) })
     }, 0)
     return () => {
       current = false
       window.clearTimeout(timer)
     }
-  }, [reloadShared, reloadKpis, tenantId])
+  }, [reloadShared, tenantId])
 
   useEffect(() => {
-    if (lastKpiPath.current === pathname) return
-    lastKpiPath.current = pathname
+    if (Date.now() - lastKpiLoadedAt.current < 15_000) return
     const timer = window.setTimeout(() => { void reloadKpis() }, 0)
     return () => { window.clearTimeout(timer) }
   }, [pathname, reloadKpis])
@@ -77,14 +78,14 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     <SalesContext.Provider value={{ tenantId: tenant?.id || null, clients, projects, company, catalogItems, loading, reloadShared, reloadKpis }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
-        <div className="wq-module-kpis">
+        <div className="wq-module-kpis" aria-busy={kpis === null}>
           {[
-            { label: 'إجمالي الفواتير',  value: kpis.totalInvoiced,  color: '#1a56db', bg: '#eff6ff' },
-            { label: 'إجمالي المحصّل',   value: kpis.totalCollected, color: '#0ea77b', bg: '#ecfdf5' },
-            { label: 'قيد التحصيل',      value: kpis.totalPending,   color: '#e6820a', bg: '#fffbeb' },
+            { label: 'إجمالي الفواتير',  value: kpis?.totalInvoiced,  color: '#1a56db', bg: '#eff6ff' },
+            { label: 'إجمالي المحصّل',   value: kpis?.totalCollected, color: '#0ea77b', bg: '#ecfdf5' },
+            { label: 'قيد التحصيل',      value: kpis?.totalPending,   color: '#e6820a', bg: '#fffbeb' },
           ].map(kpi => (
             <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value.toLocaleString()} <span style={{ fontSize: '0.72rem', fontWeight: 400 }}>ر.س</span></div>
+              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value?.toLocaleString() ?? '—'} <span style={{ fontSize: '0.72rem', fontWeight: 400 }}>ر.س</span></div>
               <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
             </div>
           ))}

@@ -19,6 +19,8 @@ export default function LoginPage() {
     e.preventDefault()
     if (!username || !password) return toast.error('يرجى إدخال بيانات الدخول')
     setLoading(true)
+    performance.mark('wathiq:login-start')
+    let navigating = false
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -61,13 +63,17 @@ export default function LoginPage() {
       if (userBranch) setActiveBranch(userBranch)
 
       toast.success(`أهلاً ${emp.name} 👋`)
+      navigating = true
       router.push('/dashboard')
 
     } catch (err) {
       console.error('login error:', err)
       toast.error('تعذّر الاتصال بالخادم — تأكد من إعدادات Vercel')
     }
-    finally { setLoading(false) }
+    finally {
+      if (!navigating) performance.clearMarks('wathiq:login-start')
+      setLoading(false)
+    }
   }
 
   return (
