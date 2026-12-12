@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import IntentLink from './IntentLink'
 import { usePathname } from 'next/navigation'
 import {
   LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag,
@@ -157,16 +158,15 @@ function TabRow({ tabs, pathname, label, selected, appId, appIcon }: {
           const TabIcon = iconForAppTab(tab.href, appId, appIcon)
           const active = selected?.href === tab.href
           return (
-            <Link
+            <IntentLink
               key={tab.href}
-              href={tab.href}
-              prefetch={false}
+              href={tab.destination ?? tab.href}
               className={`wq-module-tab ${active ? 'is-active' : ''}`}
               aria-current={active ? (pathname === tab.href ? 'page' : 'location') : undefined}
             >
               <TabIcon size={17} strokeWidth={2} aria-hidden="true" />
               {tab.label}
-            </Link>
+            </IntentLink>
           )
         })}
       </nav>
@@ -238,14 +238,13 @@ export function ModuleTabs() {
       {sectionGroup && (
         <nav className="wq-module-subtabs" aria-label={`صفحات ${sectionGroup.label}`}>
           {sectionTabs.map(tab => (
-            <Link
+            <IntentLink
               key={tab.href}
-              href={tab.href}
-              prefetch={false}
+              href={tab.destination ?? tab.href}
               aria-current={currentPage?.href === tab.href ? (pathname === tab.href ? 'page' : 'location') : undefined}
             >
               {tab.label}
-            </Link>
+            </IntentLink>
           ))}
         </nav>
       )}

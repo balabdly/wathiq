@@ -21,14 +21,14 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
   const tenantId = tenant?.id
   const branchId = activeBranch?.id
   const pathname = usePathname()
-  const lastKpiPath = useRef(pathname)
+  const lastKpiLoadedAt = useRef(0)
 
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [projects, setProjects]     = useState<ProjectLite[]>([])
   const [loading, setLoading]       = useState(true)
 
   // ══ بطاقات KPI — عدّادات خفيفة (head:true لا تجلب صفوفاً) ══
-  const [kpis, setKpis] = useState({ total: 0, out: 0, low: 0, sec: 0 })
+  const [kpis, setKpis] = useState<{ total: number, out: number, low: number, sec: number } | null>(null)
 
   const reloadShared = useCallback(async () => {
     if (!tenantId) return
@@ -51,6 +51,8 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
       base().gt('qty', 0).lte('qty', 10),
       base().eq('source', 'SEC'),
     ])
+    if (t.error || o.error || l.error || s.error) return
+    lastKpiLoadedAt.current = Date.now()
     setKpis({ total: t.count || 0, out: o.count || 0, low: l.count || 0, sec: s.count || 0 })
   }, [tenantId])
 
@@ -58,17 +60,16 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     if (!tenantId) return
     let current = true
     const timer = window.setTimeout(() => {
-      void Promise.all([reloadShared(), reloadKpis()]).finally(() => { if (current) setLoading(false) })
+      void reloadShared().finally(() => { if (current) setLoading(false) })
     }, 0)
     return () => {
       current = false
       window.clearTimeout(timer)
     }
-  }, [reloadShared, reloadKpis, tenantId])
+  }, [reloadShared, tenantId])
 
   useEffect(() => {
-    if (lastKpiPath.current === pathname) return
-    lastKpiPath.current = pathname
+    if (Date.now() - lastKpiLoadedAt.current < 15_000) return
     const timer = window.setTimeout(() => { void reloadKpis() }, 0)
     return () => { window.clearTimeout(timer) }
   }, [pathname, reloadKpis])
@@ -81,15 +82,15 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         {/* ══ بطاقات KPI ══ */}
-        <div className="wq-module-kpis">
+        <div className="wq-module-kpis" aria-busy={kpis === null}>
           {[
-            { label: 'إجمالي المواد',   value: kpis.total, color: '#1a56db', bg: '#eff6ff' },
-            { label: 'مواد نفدت',       value: kpis.out,   color: '#c81e1e', bg: '#fef2f2' },
-            { label: 'كمية منخفضة (≤10)', value: kpis.low, color: '#e6820a', bg: '#fffbeb' },
-            { label: 'مواد SEC',        value: kpis.sec,   color: '#0ea77b', bg: '#ecfdf5' },
+            { label: 'إجمالي المواد',   value: kpis?.total, color: '#1a56db', bg: '#eff6ff' },
+            { label: 'مواد نفدت',       value: kpis?.out,   color: '#c81e1e', bg: '#fef2f2' },
+            { label: 'كمية منخفضة (≤10)', value: kpis?.low, color: '#e6820a', bg: '#fffbeb' },
+            { label: 'مواد SEC',        value: kpis?.sec,   color: '#0ea77b', bg: '#ecfdf5' },
           ].map(kpi => (
             <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value.toLocaleString()}</div>
+              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value?.toLocaleString() ?? '—'}</div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
             </div>
           ))}

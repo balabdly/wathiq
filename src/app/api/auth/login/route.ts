@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { createHmac, createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -21,6 +21,16 @@ function createAnonClient() {
 }
 
 export async function POST(request: Request) {
+  const timings: string[] = []
+  const started = performance.now()
+  let lastStage = started
+
+  function recordTiming(name: string) {
+    const now = performance.now()
+    timings.push(`${name};dur=${(now - lastStage).toFixed(1)}`)
+    lastStage = now
+  }
+
   try {
     const body = await request.json()
     const username = typeof body?.username === 'string' ? body.username : ''
@@ -47,6 +57,7 @@ export async function POST(request: Request) {
       admin.rpc('wathiq_login_limit_hit', { p_key: key('account:' + ip + ':' + username.trim().toLowerCase()), p_max: 5 }),
       admin.rpc('wathiq_login_limit_hit', { p_key: key('ip:' + ip), p_max: 30 }),
     ])
+    recordTiming('rate_limit')
     if (accountLimit.error || ipLimit.error) {
       console.error('[auth/login] centralized rate limiter unavailable')
       return NextResponse.json({ error: 'تعذّر التحقق من حماية تسجيل الدخول، حاول لاحقًا' }, { status: 503 })
@@ -60,6 +71,7 @@ export async function POST(request: Request) {
       .select('*')
       .ilike('username', username.trim().replace(/[%_\\]/g, '\\$&'))
 
+    recordTiming('employee_lookup')
     if (lookupError) {
       console.error('[auth/login] lookup', lookupError)
       return NextResponse.json({ error: 'خطأ في الاتصال بقاعدة البيانات' }, { status: 500 })
@@ -86,41 +98,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'هذا الحساب معطّل' }, { status: 403 })
     }
 
-    const tenantSelectWithMaintenance =
-      'is_active, expires_at, maintenance_mode, maintenance_message'
-    let tenantResult = await admin
+    recordTiming('password_check')
+    const { data: tenant, error: tenantError } = await admin
       .from('tenants')
-      .select(tenantSelectWithMaintenance)
+      .select('*')
       .eq('id', emp.tenant_id)
       .single()
 
-    // fallback إذا لم تُطبَّق migration وضع الصيانة بعد
-    if (
-      tenantResult.error &&
-      /maintenance_mode|maintenance_message|column/.test(tenantResult.error.message || '')
-    ) {
-      tenantResult = await admin
-        .from('tenants')
-        .select('is_active, expires_at')
-        .eq('id', emp.tenant_id)
-        .single()
-      if (tenantResult.data) {
-        tenantResult.data = {
-          ...tenantResult.data,
-          maintenance_mode: false,
-          maintenance_message: null,
-        }
-      }
-    }
-
-    const { data: tenantRow, error: tenantError } = tenantResult
-
-    if (tenantError || !tenantRow) {
+    recordTiming('tenant_check')
+    if (tenantError || !tenant) {
       console.error('[auth/login] tenant', tenantError)
       return NextResponse.json({ error: 'تعذّر التحقق من بيانات الشركة' }, { status: 500 })
     }
 
-    const tenantCheck = assertTenantLoginAllowed(tenantRow)
+    const tenantCheck = assertTenantLoginAllowed(tenant)
     if (!tenantCheck.ok) {
       return NextResponse.json({ error: tenantCheck.error }, { status: tenantCheck.status })
     }
@@ -140,30 +131,52 @@ export async function POST(request: Request) {
     }
     const userMeta = { name: emp.name, username: emp.username }
 
+    const anon = createAnonClient()
+    const credentials = { email: authEmail, password: authPassword }
+    const branchesQuery = admin.from('branches').select('*').eq('tenant_id', emp.tenant_id).order('id')
+    const [initialSignIn, { data: branches }] = await Promise.all([
+      anon.auth.signInWithPassword(credentials),
+      branchesQuery,
+    ])
+
+    let signIn = initialSignIn
+    const hasExpectedMetadata = (user: typeof signIn.data.user) =>
+      user?.app_metadata.tenant_id === appMeta.tenant_id &&
+      String(user.app_metadata.employee_id) === String(appMeta.employee_id) &&
+      user.app_metadata.role === appMeta.role
+
     try {
-      await ensureAuthUser(admin, authEmail, authPassword, appMeta, userMeta)
+      if (signIn.error?.code === 'invalid_credentials') {
+        // First login or a changed employee password needs provisioning or repair.
+        await ensureAuthUser(admin, authEmail, authPassword, appMeta, userMeta)
+        signIn = await anon.auth.signInWithPassword(credentials)
+      } else if (signIn.data.user && (!hasExpectedMetadata(signIn.data.user) ||
+        signIn.data.user.user_metadata.name !== userMeta.name ||
+        signIn.data.user.user_metadata.username !== userMeta.username)) {
+        const { error } = await admin.auth.admin.updateUserById(signIn.data.user.id, {
+          app_metadata: appMeta,
+          user_metadata: userMeta,
+        })
+        if (error) throw error
+        signIn = await anon.auth.signInWithPassword(credentials)
+      }
     } catch (authErr: unknown) {
-      console.error('[auth/login] ensureAuthUser', authErr)
+      console.error('[auth/login] sync auth user', authErr)
       return NextResponse.json({ error: 'فشل إنشاء جلسة المصادقة' }, { status: 500 })
     }
 
-    const anon = createAnonClient()
-    const { data: sessionData, error: signInError } = await anon.auth.signInWithPassword({
-      email: authEmail,
-      password: authPassword,
-    })
-
-    if (signInError || !sessionData.session) {
-      console.error('[auth/login] signIn', signInError)
+    recordTiming('auth_and_branches')
+    const { data: sessionData, error: signInError } = signIn
+    if (signInError || !sessionData.session || !hasExpectedMetadata(sessionData.user)) {
+      console.error('[auth/login] signIn', signInError?.code ?? 'missing or inconsistent session')
       return NextResponse.json({ error: 'فشل تسجيل الدخول' }, { status: 500 })
     }
 
-    await admin.from('employees').update({ last_login_at: new Date().toISOString() }).eq('id', emp.id)
-
-    const [{ data: tenant }, { data: branches }] = await Promise.all([
-      admin.from('tenants').select('*').eq('id', emp.tenant_id).single(),
-      admin.from('branches').select('*').eq('tenant_id', emp.tenant_id).order('id'),
-    ])
+    const employeeId = emp.id
+    after(async () => {
+      const { error } = await admin.from('employees').update({ last_login_at: new Date().toISOString() }).eq('id', employeeId)
+      if (error) console.error('[auth/login] last login update', error.code)
+    })
 
     const safeEmp = Object.fromEntries(Object.entries(emp).filter(([key]) => key !== 'password'))
     const maxAge = 8 * 60 * 60
@@ -180,6 +193,8 @@ export async function POST(request: Request) {
       tenant,
       branches: branches || [],
       session: sessionData.session,
+    }, {
+      headers: { 'Server-Timing': [...timings, `login;dur=${(performance.now() - started).toFixed(1)}`].join(', ') },
     })
     response.cookies.set('wathiq_access', payload + '.' + signature, {
       httpOnly: true, secure: process.env.NODE_ENV === 'production',
