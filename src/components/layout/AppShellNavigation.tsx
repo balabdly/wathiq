@@ -185,16 +185,29 @@ export function ModuleTabs() {
   const visible = allowed.some(app => app.id === active?.id)
 
   useEffect(() => {
-    const currentLinks = navigation.current?.querySelectorAll<HTMLElement>('nav [aria-current]')
-    currentLinks?.forEach(link => {
-      const row = link.closest('nav')
-      if (!row) return
-      const bounds = row.getBoundingClientRect()
-      const item = link.getBoundingClientRect()
-      const left = item.left < bounds.left ? item.left - bounds.left - 6
-        : item.right > bounds.right ? item.right - bounds.right + 6 : 0
-      if (left !== 0) row.scrollBy({ left })
-    })
+    const container = navigation.current
+    if (!container) return
+
+    function revealActiveLinks() {
+      container?.querySelectorAll<HTMLElement>('nav [aria-current]').forEach(link => {
+        const row = link.closest('nav')
+        if (!row) return
+        const bounds = row.getBoundingClientRect()
+        const item = link.getBoundingClientRect()
+        const left = item.left < bounds.left + 6 ? item.left - bounds.left - 6
+          : item.right > bounds.right - 6 ? item.right - bounds.right + 6 : 0
+        if (left !== 0) row.scrollBy({ left })
+      })
+    }
+
+    revealActiveLinks()
+    // The Arabic web font can change tab widths after the initial render.
+    document.fonts.addEventListener('loadingdone', revealActiveLinks)
+    window.addEventListener('resize', revealActiveLinks)
+    return () => {
+      document.fonts.removeEventListener('loadingdone', revealActiveLinks)
+      window.removeEventListener('resize', revealActiveLinks)
+    }
   }, [pathname, visible])
 
   if (!active || !visible) return null
