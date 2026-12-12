@@ -1,7 +1,7 @@
 // src/app/(dashboard)/finance/invoices/quotations/page.tsx
 'use client'
 import { escapeHtml } from '@/lib/escape-html'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Save, Search, Eye, Printer, Pencil, Trash2, ClipboardList } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -12,8 +12,13 @@ import type { Quotation, InvoiceItem, Client, Project, Company } from '@/lib/sal
 import { QUOTE_STATUS_COLOR } from '@/lib/sales-types'
 
 // ══ مكوّنات مساعدة محلية ══
-function ItemsTable({ items, onChange }: { items: InvoiceItem[]; onChange: (items: InvoiceItem[]) => void }) {
-  function update(idx: number, k: keyof InvoiceItem, v: any) {
+type EditableInvoiceItem = Omit<InvoiceItem, 'quantity' | 'unit_price'> & {
+  quantity: number | string
+  unit_price: number | string
+}
+
+function ItemsTable({ items, onChange }: { items: EditableInvoiceItem[]; onChange: (items: EditableInvoiceItem[]) => void }) {
+  function update<K extends keyof EditableInvoiceItem>(idx: number, k: K, v: EditableInvoiceItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)
@@ -68,14 +73,14 @@ function TotalsBox({ subtotal, vatRate, vatAmount, total }: { subtotal: number; 
 }
 
 
-function printQuotation(doc: any, items: any[], company: Company, client?: Client | null) {
+function printQuotation(doc: Quotation, items: InvoiceItem[], company: Company, client?: Client | null) {
   const color = '#7c3aed'
   const clientAddr = client ? [client.street, client.district, client.city].filter(Boolean).join('، ') : ''
   const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>عرض سعر — ${escapeHtml(doc.quote_number)}</title>
 <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#f1f5f9;padding:20px;color:#1e293b}.page{background:white;max-width:800px;margin:0 auto;padding:32px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,0.08)}.header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;padding-bottom:20px;border-bottom:3px solid ${color}}.company-name{font-size:20px;font-weight:800;color:${color};margin-bottom:4px}.company-info{font-size:11px;color:#64748b;line-height:1.6}.inv-badge{background:${color};color:white;padding:10px 20px;border-radius:10px;text-align:center}.inv-badge .num{font-size:18px;font-weight:800}.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}.info-item{background:#f8fafc;border-radius:6px;padding:8px 12px}.info-label{font-size:10px;color:#94a3b8;margin-bottom:2px}.info-value{font-size:13px;font-weight:600}table{width:100%;border-collapse:collapse;margin-bottom:16px}thead tr{background:${color};color:white}th{padding:10px 12px;text-align:right;font-size:12px;font-weight:700}tbody tr{border-bottom:1px solid #f1f5f9}tbody tr:nth-child(even){background:#f8fafc}td{padding:10px 12px;font-size:13px}.totals{display:flex;justify-content:flex-end;margin-bottom:20px}.totals-box{width:280px;background:#f8fafc;border-radius:10px;padding:14px}.total-row{display:flex;justify-content:space-between;padding:6px 0;font-size:13px}.total-final{border-top:2px solid ${color};margin-top:8px;padding-top:10px;display:flex;justify-content:space-between;font-weight:800;font-size:16px;color:${color}}.note-box{background:#f5f3ff;border:1px solid #e9d5ff;border-radius:8px;padding:10px 14px;font-size:12px;color:#5b21b6;margin-top:14px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body>
 <div class="page"><div class="header"><div><div class="company-name">${escapeHtml(company.name || '')}</div>${company.name_en ? `<div style="font-size:13px;color:#64748b;margin-bottom:4px">${escapeHtml(company.name_en)}</div>` : ''}<div class="company-info">${company.vat_number ? `الرقم الضريبي: ${escapeHtml(company.vat_number)}<br>` : ''}${company.cr_number ? `السجل التجاري: ${escapeHtml(company.cr_number)}<br>` : ''}${escapeHtml([company.street, company.district, company.city].filter(Boolean).join('، '))}</div></div><div class="inv-badge"><div style="font-size:11px;opacity:0.85">عرض سعر</div><div class="num">${escapeHtml(doc.quote_number)}</div><div style="font-size:11px;margin-top:4px;opacity:0.85">${escapeHtml(doc.quote_date)}</div></div></div>
 <div class="info-grid"><div class="info-item"><div class="info-label">العميل</div><div class="info-value">${escapeHtml(doc.client_name)}</div>${doc.client_vat ? `<div style="font-size:11px;color:#64748b">الرقم الضريبي: ${escapeHtml(doc.client_vat)}</div>` : ''}${clientAddr ? `<div style="font-size:11px;color:#64748b">العنوان: ${escapeHtml(clientAddr)}</div>` : ''}${client?.phone ? `<div style="font-size:11px;color:#64748b">هاتف: ${client.phone}</div>` : ''}</div>${doc.valid_until ? `<div class="info-item"><div class="info-label">العرض صالح حتى</div><div class="info-value">${escapeHtml(doc.valid_until)}</div></div>` : ''}</div>
-<table><thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${items.map((i: any) => `<tr><td>${escapeHtml(i.description)}</td><td>${escapeHtml(i.quantity)}</td><td>${escapeHtml(i.unit)}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}</tbody></table>
+<table><thead><tr><th>الوصف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${items.map(i => `<tr><td>${escapeHtml(i.description)}</td><td>${escapeHtml(i.quantity)}</td><td>${escapeHtml(i.unit)}</td><td>${Number(i.unit_price).toLocaleString()}</td><td>${Number(i.total).toLocaleString()}</td></tr>`).join('')}</tbody></table>
 <div class="totals"><div class="totals-box"><div class="total-row"><span>المجموع قبل الضريبة</span><span>${Number(doc.subtotal).toLocaleString()} ر.س</span></div><div class="total-row"><span>ضريبة القيمة المضافة (${escapeHtml(doc.vat_rate)}%)</span><span>${Number(doc.vat_amount).toLocaleString()} ر.س</span></div><div class="total-final"><span>الإجمالي</span><span>${Number(doc.total_amount).toLocaleString()} ر.س</span></div></div></div>
 ${doc.terms ? `<div class="note-box">الشروط والأحكام: ${escapeHtml(doc.terms)}</div>` : ''}
 </div></body></html>`
@@ -91,7 +96,7 @@ function QuotationModal({ quote, clients, projects, tenantId, onClose, onSave }:
   quote?: Quotation | null; clients: Client[]; projects: Project[]; tenantId: string; onClose: () => void; onSave: () => void
 }) {
   const [saving, setSaving] = useState(false)
-  const [items, setItems]   = useState<InvoiceItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [items, setItems]   = useState<EditableInvoiceItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const today = new Date().toISOString().split('T')[0]
   const [form, setForm] = useState({
     quote_number: quote?.quote_number || '', quote_date: quote?.quote_date || today, valid_until: quote?.valid_until || '',
@@ -101,16 +106,22 @@ function QuotationModal({ quote, clients, projects, tenantId, onClose, onSave }:
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
 
+  const quoteId = quote?.id
   useEffect(() => {
-    if (quote) {
-      supabase.from('finance_quotation_items').select('*').eq('quotation_id', quote.id).order('id').then(({ data }) => { if (data && data.length > 0) setItems(data) })
-    } else generateNumber()
-  }, [])
-
-  async function generateNumber() {
-    const { count } = await supabase.from('finance_quotations').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
-    set('quote_number', `QT-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`)
-  }
+    let current = true
+    if (quoteId) {
+      void supabase.from('finance_quotation_items').select('*').eq('quotation_id', quoteId).order('id')
+        .then(({ data }) => { if (current && data?.length) setItems(data) })
+    } else {
+      void supabase.from('finance_quotations').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId)
+        .then(({ count }) => {
+          if (!current) return
+          const number = `QT-${new Date().getFullYear()}-${String((count || 0) + 1).padStart(4, '0')}`
+          setForm(previous => previous.quote_number ? previous : { ...previous, quote_number: number })
+        })
+    }
+    return () => { current = false }
+  }, [quoteId, tenantId])
 
   const selectedClient = clients.find(c => c.id === Number(form.client_id))
   const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
@@ -191,6 +202,10 @@ function QuotationModal({ quote, clients, projects, tenantId, onClose, onSave }:
 // ════════════════════════════════════════
 export default function QuotationsPage() {
   const { tenantId, clients, projects } = useSales()
+  return <TenantQuotations key={tenantId} tenantId={tenantId} clients={clients} projects={projects} />
+}
+
+function TenantQuotations({ tenantId, clients, projects }: { tenantId?: string | null; clients: Client[]; projects: Project[] }) {
   const [quotations, setQuotations] = useState<Quotation[]>([])
   const [company, setCompany]       = useState<Company>({} as Company)
   const [loading, setLoading] = useState(true)
@@ -198,28 +213,33 @@ export default function QuotationsPage() {
 
   const [showQuoteModal, setShowQuoteModal] = useState(false)
   const [editQuote, setEditQuote]           = useState<Quotation | null>(null)
-  const [viewDoc, setViewDoc] = useState<{ doc: any; items: any[]; loading: boolean } | null>(null)
+  const [viewDoc, setViewDoc] = useState<{ doc: Quotation; items: InvoiceItem[]; loading: boolean } | null>(null)
 
-  useEffect(() => { if (tenantId) { loadQuotations(); loadCompany() } }, [tenantId])
-
-  async function loadCompany() {
-    if (!tenantId) return
-    const { data } = await supabase.from('tenants').select('*').eq('id', tenantId).single()
-    if (data) setCompany(data)
-  }
-
-  async function loadQuotations() {
+  const loadQuotations = useCallback(async (isCurrent: () => boolean = () => true) => {
     if (!tenantId) return
     setLoading(true)
     const { data } = await supabase.from('finance_quotations').select('*').eq('tenant_id', tenantId).order('quote_date', { ascending: false }).limit(200)
+    if (!isCurrent()) return
     setQuotations(data || [])
     setLoading(false)
-  }
+  }, [tenantId])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    const timer = window.setTimeout(() => { void loadQuotations(() => current) }, 0)
+    void supabase.from('tenants').select('*').eq('id', tenantId).single()
+      .then(({ data }) => { if (current && data) setCompany(data) })
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [tenantId, loadQuotations])
 
   async function openViewDoc(q: Quotation) {
     setViewDoc({ doc: q, items: [], loading: true })
     const { data } = await supabase.from('finance_quotation_items').select('*').eq('quotation_id', q.id).order('id')
-    setViewDoc({ doc: q, items: data || [], loading: false })
+    setViewDoc(previous => previous?.doc.id === q.id ? { doc: q, items: data || [], loading: false } : previous)
   }
 
   const filtered = quotations.filter(q => !search || q.quote_number.includes(search) || q.client_name.includes(search))
@@ -315,7 +335,7 @@ export default function QuotationsPage() {
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                   <thead><tr style={{ background: 'var(--bg2)', borderBottom: '2px solid var(--border)' }}>{['البند', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'].map(h => <th key={h} style={{ padding: '8px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text3)', fontSize: '0.7rem', whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
                   <tbody>
-                    {viewDoc.items.map((it: any, i: number) => (
+                    {viewDoc.items.map((it, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid var(--bg2)' }}>
                         <td style={{ padding: '8px 14px' }}>{it.description}</td>
                         <td style={{ padding: '8px 14px' }}>{Number(it.quantity).toLocaleString()}</td>

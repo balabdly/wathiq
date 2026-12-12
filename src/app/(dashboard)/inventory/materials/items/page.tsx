@@ -1,7 +1,7 @@
 // src/app/(dashboard)/inventory/materials/items/page.tsx
 // تبويب: الأرصدة — متابعة تشغيلية (أرصدة + جرد + تصدير) — تعريف الأصناف من صفحة المستودعات والأصناف
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import {
@@ -14,15 +14,33 @@ import Link from 'next/link'
 import { useMaterials } from '../MaterialsContext'
 import { type Material } from '../opsShared'
 
+type MaterialBalance = Material & { qty_received?: number | null; qty_issued?: number | null }
+type ProjectMaterialBalance = {
+  id: number
+  material: Pick<Material, 'id' | 'name' | 'unit' | 'catalog_no' | 'sec_number' | 'mat_code'> | null
+  warehouse: { name: string } | null
+  warehouse_id: number
+  qty_balance: number
+  qty_received: number | null
+  qty_issued: number | null
+}
+type CountedItem = Pick<Material, 'id' | 'name' | 'unit'> & { actualQty: number; systemQty: number }
+
 const PAGE_SIZE = 50
 
 // ══════════════════════════════════════════
 // الصفحة الرئيسية: الأصناف والأرصدة
 // ══════════════════════════════════════════
 export default function MaterialsItemsPage() {
-  const { tenant, activeBranch } = useStore()
+  const tenantId = useStore(state => state.tenant?.id)
+  return <MaterialsItems key={tenantId} tenantId={tenantId} />
+}
+
+function MaterialsItems({ tenantId }: { tenantId?: string }) {
+  const activeBranch = useStore(state => state.activeBranch)
+  const materialsRequest = useRef(0)
   const { warehouses, projects, loading: ctxLoading } = useMaterials()
-  const [materials,  setMaterials]  = useState<Material[]>([])
+  const [materials,  setMaterials]  = useState<MaterialBalance[]>([])
   const [matTotal,   setMatTotal]   = useState(0)
   const [matPage,    setMatPage]    = useState(1)
   const [loading,    setLoading]    = useState(false)
@@ -37,34 +55,27 @@ export default function MaterialsItemsPage() {
 
   // modals
   const [modal,      setModal]      = useState<'check' | null>(null)
-  const [checkItems, setCheckItems] = useState<any[]>([])
+  const [checkItems, setCheckItems] = useState<CountedItem[]>([])
   const [checkWh,    setCheckWh]    = useState('')
   const [openLoans,  setOpenLoans]  = useState(0)
 
   const totalPages = Math.ceil(matTotal / PAGE_SIZE)
 
-  useEffect(() => { if (tenant && !ctxLoading) loadMaterials(1) }, [tenant?.id, ctxLoading])
-
-  useEffect(() => {
-    if (!tenant) return
-    supabase.from('project_material_loans')
-      .select('id', { count: 'exact', head: true })
-      .eq('tenant_id', tenant.id).neq('status', 'مُعاد كلياً')
-      .then(({ count }) => setOpenLoans(count || 0))
-  }, [tenant?.id])
-
   async function loadMaterials(page = 1) {
-    if (!tenant) return
+    if (!tenantId) return
+    const request = ++materialsRequest.current
     setLoading(true)
     const from = (page - 1) * PAGE_SIZE
 
     if (viewMode === 'project' && projectId) {
       const { data } = await supabase.from('project_materials')
         .select('*, material:materials(id, name, unit, catalog_no, sec_number, mat_code), warehouse:warehouses(name)')
-        .eq('tenant_id', tenant.id).eq('project_id', Number(projectId))
+        .eq('tenant_id', tenantId).eq('project_id', Number(projectId))
+        .overrideTypes<ProjectMaterialBalance[], { merge: false }>()
+      if (request !== materialsRequest.current) return
       const proj = projects.find((p) => p.id === Number(projectId))
-      const mapped = (data || []).map((pm: any) => ({
-        id: pm.material?.id, name: pm.material?.name || '—', unit: pm.material?.unit || '—',
+      const mapped = (data || []).map(pm => ({
+        id: pm.material?.id ?? pm.id, name: pm.material?.name || '—', unit: pm.material?.unit || '—',
         catalog_no: pm.material?.catalog_no, sec_number: pm.material?.sec_number,
         mat_code: pm.material?.mat_code, qty: pm.qty_balance,
         qty_received: pm.qty_received, qty_issued: pm.qty_issued,
@@ -78,7 +89,7 @@ export default function MaterialsItemsPage() {
 
     let q = supabase.from('materials')
       .select('*, warehouse:warehouses(name)', { count: 'exact' })
-      .eq('tenant_id', tenant.id).order('name').range(from, from + PAGE_SIZE - 1)
+      .eq('tenant_id', tenantId).order('name').range(from, from + PAGE_SIZE - 1)
 
     if (filterWh)                  q = q.eq('warehouse_id', Number(filterWh))
     if (filterSource !== 'all')    q = q.eq('source', filterSource)
@@ -87,20 +98,38 @@ export default function MaterialsItemsPage() {
     if (filterQty === 'low')       q = q.gt('qty', 0).lte('qty', 10)
     if (search) q = q.or(`name.ilike.%${search}%,catalog_no.ilike.%${search}%,sec_number.ilike.%${search}%,mat_code.ilike.%${search}%`)
 
-    const { data, count } = await q
+    const { data, count } = await q.overrideTypes<MaterialBalance[], { merge: false }>()
+    if (request !== materialsRequest.current) return
     setMaterials(data || []); setMatTotal(count || 0); setMatPage(page)
     setLoading(false)
   }
 
+  const loadInitialMaterials = useEffectEvent(() => { void loadMaterials(1) })
+  useEffect(() => {
+    if (!tenantId || ctxLoading) return
+    const timer = window.setTimeout(loadInitialMaterials, 0)
+    return () => { window.clearTimeout(timer) }
+  }, [tenantId, ctxLoading])
+
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
+    void supabase.from('project_material_loans')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId).neq('status', 'مُعاد كلياً')
+      .then(({ count }) => { if (current) setOpenLoans(count || 0) })
+    return () => { current = false }
+  }, [tenantId])
+
   async function loadInventoryCheck() {
-    if (!tenant || !checkWh) return
+    if (!tenantId || !checkWh) return
     const { data } = await supabase.from('materials').select('*')
-      .eq('tenant_id', tenant.id).eq('warehouse_id', Number(checkWh)).order('name')
+      .eq('tenant_id', tenantId).eq('warehouse_id', Number(checkWh)).order('name')
     setCheckItems((data || []).map(m => ({ ...m, actualQty: m.qty, systemQty: m.qty })))
   }
 
   async function saveInventoryCheck() {
-    if (!tenant || !activeBranch) return
+    if (!tenantId || !activeBranch) return
     const changed = checkItems.filter(i => i.actualQty !== i.systemQty)
     if (changed.length === 0) { toast.error('لا توجد فروقات للتسوية'); return }
 
@@ -111,7 +140,7 @@ export default function MaterialsItemsPage() {
       const diff = item.actualQty - item.systemQty
       await supabase.from('materials').update({ qty: item.actualQty }).eq('id', item.id)
       await supabase.from('stock_ledger').insert({
-        tenant_id: tenant.id, branch_id: activeBranch.id,
+        tenant_id: tenantId, branch_id: activeBranch.id,
         txn_number: voucherNo || null,
         type: diff > 0 ? 'استلام' : 'صرف', mat_name: item.name, unit: item.unit,
         qty: Math.abs(diff), qty_before: item.systemQty, qty_after: item.actualQty,
@@ -125,7 +154,7 @@ export default function MaterialsItemsPage() {
 
   function exportCSV() {
     const headers = ['الاسم', 'رقم الكتالوج', 'رقم SEC', 'المستودع', 'الوحدة', 'الكمية', 'حد الأمان', 'المصدر']
-    const rows = materials.map(m => [m.name, m.catalog_no || '', m.sec_number || '', (m.warehouse as any)?.name || '', m.unit, m.qty, m.reorder, m.source || ''])
+    const rows = materials.map(m => [m.name, m.catalog_no || '', m.sec_number || '', m.warehouse?.name || '', m.unit, m.qty, m.reorder, m.source || ''])
     const csv = [headers, ...rows].map(r => r.join('\t')).join('\n')
     const blob = new Blob(['\uFEFF' + csv], { type: 'application/vnd.ms-excel;charset=utf-8' })
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'المواد.xls'; a.click()
@@ -163,8 +192,8 @@ export default function MaterialsItemsPage() {
       <div style={{ background: 'var(--card-bg, white)', border: '1px solid var(--border)', borderRadius: '12px', padding: '14px 16px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         {/* طريقة العرض */}
         <div style={{ display: 'flex', gap: '6px' }}>
-          {[{ id: 'all', label: '📦 كل المواد' }, { id: 'project', label: '🏗️ مشروع' }].map(opt => (
-            <button key={opt.id} onClick={() => { setViewMode(opt.id as any); setMaterials([]); setMatTotal(0) }}
+          {([{ id: 'all', label: '📦 كل المواد' }, { id: 'project', label: '🏗️ مشروع' }] as const).map(opt => (
+            <button key={opt.id} onClick={() => { materialsRequest.current += 1; setLoading(false); setViewMode(opt.id); setMaterials([]); setMatTotal(0) }}
               style={{ padding: '6px 14px', borderRadius: '8px', border: '1px solid', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600,
                 borderColor: viewMode === opt.id ? '#1a56db' : 'var(--border)',
                 background: viewMode === opt.id ? '#eff6ff' : 'transparent',
@@ -189,13 +218,13 @@ export default function MaterialsItemsPage() {
             <option value="">كل المستودعات</option>
             {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
-          <select value={filterQty} onChange={e => setFilterQty(e.target.value as any)} className="select" style={{ fontSize: '0.82rem' }}>
+          <select value={filterQty} onChange={e => setFilterQty(e.target.value as typeof filterQty)} className="select" style={{ fontSize: '0.82rem' }}>
             <option value="all">كل الكميات</option>
             <option value="with">لها كمية</option>
             <option value="without">كمية صفر</option>
             <option value="low">منخفضة</option>
           </select>
-          <select value={filterSource} onChange={e => setFilterSource(e.target.value as any)} className="select" style={{ fontSize: '0.82rem' }}>
+          <select value={filterSource} onChange={e => setFilterSource(e.target.value as typeof filterSource)} className="select" style={{ fontSize: '0.82rem' }}>
             <option value="all">كل المصادر</option>
             <option value="خاص">خاص</option>
             <option value="SEC">SEC</option>
@@ -240,10 +269,10 @@ export default function MaterialsItemsPage() {
                       onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'transparent'}>
                       {viewMode === 'project' ? (<>
                         <td style={{ padding: '10px 12px', fontWeight: 600 }}>{m.name}</td>
-                        <td style={{ padding: '10px 12px', color: 'var(--text3)', fontSize: '0.78rem' }}>{(m as any).warehouse?.name || '—'}</td>
+                        <td style={{ padding: '10px 12px', color: 'var(--text3)', fontSize: '0.78rem' }}>{m.warehouse?.name || '—'}</td>
                         <td style={{ padding: '10px 12px', color: 'var(--text3)' }}>{m.unit}</td>
-                        <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#0ea77b', fontWeight: 700 }}>{(m as any).qty_received ?? '—'}</td>
-                        <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#c81e1e', fontWeight: 700 }}>{(m as any).qty_issued ?? '—'}</td>
+                        <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#0ea77b', fontWeight: 700 }}>{m.qty_received ?? '—'}</td>
+                        <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: '#c81e1e', fontWeight: 700 }}>{m.qty_issued ?? '—'}</td>
                         <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontWeight: 800, color: m.qty <= 0 ? '#c81e1e' : '#1a56db', fontSize: '0.9rem' }}>{m.qty}</td>
                       </>) : (<>
                         <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: '0.72rem', color: '#7c3aed', fontWeight: 700 }}>{m.mat_code || '—'}</td>
@@ -253,7 +282,7 @@ export default function MaterialsItemsPage() {
                           {m.source === 'SEC' && <span style={{ background: '#eff6ff', color: '#1a56db', borderRadius: '4px', padding: '1px 5px', fontSize: '0.65rem', fontWeight: 700, marginLeft: '5px' }}>SEC</span>}
                           {m.name}
                         </td>
-                        <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{(m.warehouse as any)?.name || '—'}</td>
+                        <td style={{ padding: '10px 12px', fontSize: '0.78rem', color: 'var(--text3)' }}>{m.warehouse?.name || '—'}</td>
                         <td style={{ padding: '10px 12px', color: 'var(--text3)' }}>{m.unit}</td>
                         <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontWeight: 700, fontSize: '0.9rem', color: m.qty <= 0 ? '#c81e1e' : m.qty <= m.reorder ? '#d97706' : '#0ea77b' }}>
                           {m.qty}

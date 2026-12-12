@@ -6,10 +6,32 @@ import { supabase } from '@/lib/supabase'
 import {
   Package, AlertTriangle, ArrowDownToLine, ArrowUpFromLine,
   RotateCcw, ArrowLeftRight, Warehouse, FolderOpen,
-  TrendingUp, TrendingDown, Clock, ChevronLeft
+  TrendingUp, TrendingDown, Clock, ChevronLeft, type LucideIcon
 } from 'lucide-react'
 
-const MOVEMENT_META: Record<string, { color: string; bg: string; icon: any; sign: string }> = {
+type StockMovement = {
+  id: number
+  type: string
+  mat_name: string | null
+  unit: string | null
+  qty: number
+  wh_name: string | null
+  project_name: string | null
+  created_at: string
+}
+type StockItem = {
+  id: number
+  name: string
+  unit: string | null
+  qty: number
+  reorder: number
+  source: string | null
+  warehouse_id: number | null
+  warehouse: { name: string } | null
+}
+type WarehouseStats = { id: number; name: string; location: string | null; total: number }
+
+const MOVEMENT_META: Record<string, { color: string; bg: string; icon: LucideIcon; sign: string }> = {
   'استلام':       { color: '#0ea77b', bg: '#ecfdf5', icon: ArrowDownToLine, sign: '+' },
   'صرف':          { color: '#c81e1e', bg: '#fef2f2', icon: ArrowUpFromLine, sign: '-' },
   'إرجاع':        { color: '#7c3aed', bg: '#f5f3ff', icon: RotateCcw,       sign: ''  },
@@ -29,7 +51,10 @@ function timeAgo(dateStr: string) {
   return `منذ ${days} يوم`
 }
 
-function KPICard({ label, value, sub, color, bg, icon: Icon, onClick, alert }: any) {
+function KPICard({ label, value, sub, color, bg, icon: Icon, onClick, alert }: {
+  label: string; value: string; sub?: string; color: string; bg: string
+  icon: LucideIcon; onClick?: () => void; alert?: boolean
+}) {
   return (
     <div onClick={onClick} style={{
       background: bg, border: `1px solid ${color}22`, borderRadius: '14px', padding: '20px',
@@ -55,70 +80,78 @@ function KPICard({ label, value, sub, color, bg, icon: Icon, onClick, alert }: a
 
 export default function InventoryOverviewPage() {
   const router = useRouter()
-  const { tenant } = useStore()
+  const tenantId = useStore(state => state.tenant?.id)
+  return <InventoryOverview key={tenantId} tenantId={tenantId} navigate={router.push} />
+}
+
+function InventoryOverview({ tenantId, navigate }: { tenantId?: string; navigate: (path: string) => void }) {
+  const [refresh, setRefresh] = useState(0)
   const [loading,         setLoading]         = useState(true)
   const [kpis,            setKpis]            = useState({ total: 0, low: 0, out: 0, warehouses: 0, movements: 0, projects: 0 })
-  const [recentMovements, setRecentMovements] = useState<any[]>([])
-  const [warehouseStats,  setWarehouseStats]  = useState<any[]>([])
-  const [alertItems,      setAlertItems]      = useState<any[]>([])
+  const [recentMovements, setRecentMovements] = useState<StockMovement[]>([])
+  const [warehouseStats,  setWarehouseStats]  = useState<WarehouseStats[]>([])
+  const [alertItems,      setAlertItems]      = useState<(StockItem & { isOut: boolean })[]>([])
   const [chartData,       setChartData]       = useState<{ label: string; in: number; out: number }[]>([])
 
-  useEffect(() => { if (tenant) loadAll() }, [tenant?.id])
+  useEffect(() => {
+    if (!tenantId) return
+    let current = true
 
-  async function loadAll() {
-    if (!tenant) return
-    setLoading(true)
+    async function loadAll() {
+      const [whRes, recentRes, chartRes, projRes, allPrivateRes] = await Promise.all([
+        supabase.from('warehouses').select('id, name, location').eq('tenant_id', tenantId).order('name'),
+        supabase.from('stock_ledger').select('id, type, mat_name, unit, qty, wh_name, project_name, created_at')
+          .eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(8).overrideTypes<StockMovement[], { merge: false }>(),
+        supabase.from('stock_ledger').select('type, qty, created_at')
+          .eq('tenant_id', tenantId).gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()),
+        supabase.from('project_materials').select('project_id').eq('tenant_id', tenantId),
+        supabase.from('materials').select('id, name, unit, qty, reorder, source, warehouse_id, warehouse:warehouses(name)')
+          .eq('tenant_id', tenantId).eq('is_active', true).overrideTypes<StockItem[], { merge: false }>(),
+      ])
 
-    const [whRes, recentRes, chartRes, projRes, allPrivateRes] = await Promise.all([
-      supabase.from('warehouses').select('id, name, location').eq('tenant_id', tenant.id).order('name'),
-      supabase.from('stock_ledger').select('id, type, mat_name, unit, qty, wh_name, project_name, created_at')
-        .eq('tenant_id', tenant.id).order('created_at', { ascending: false }).limit(8),
-      supabase.from('stock_ledger').select('type, qty, created_at')
-        .eq('tenant_id', tenant.id).gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()),
-      supabase.from('project_materials').select('project_id').eq('tenant_id', tenant.id),
-      supabase.from('materials').select('id, name, unit, qty, reorder, source, is_active, warehouse:warehouses(name)')
-        .eq('tenant_id', tenant.id).eq('is_active', true),
-    ])
+      const allMats   = allPrivateRes.data || []
+      const privateMats = allMats.filter(m => m.source !== 'SEC')
+      const lowItems  = privateMats.filter(m => Number(m.qty) > 0 && Number(m.reorder) > 0 && Number(m.qty) <= Number(m.reorder))
+      const outItems  = privateMats.filter(m => Number(m.qty) === 0)
+      const whList    = whRes.data || []
 
-    const allMats   = allPrivateRes.data || []
-    const privateMats = allMats.filter(m => m.source !== 'SEC')
-    const lowItems  = privateMats.filter(m => Number(m.qty) > 0 && Number(m.reorder) > 0 && Number(m.qty) <= Number(m.reorder))
-    const outItems  = privateMats.filter(m => Number(m.qty) === 0)
-    const whList    = whRes.data || []
+      // إحصائيات المستودعات
+      const whStats = whList.map(wh => ({
+        ...wh,
+        total: allMats.filter(m => m.warehouse_id === wh.id).length,
+      }))
 
-    // إحصائيات المستودعات
-    const whStats = whList.map(wh => ({
-      ...wh,
-      total: allMats.filter(m => (m as any).warehouse_id === wh.id).length,
-    }))
+      // الرسم البياني
+      const days: Record<string, { in: number; out: number }> = {}
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(); d.setDate(d.getDate() - i)
+        const key = d.toLocaleDateString('ar-SA', { weekday: 'short' })
+        days[key] = { in: 0, out: 0 }
+      }
+      ;(chartRes.data || []).forEach((m) => {
+        const key = new Date(m.created_at).toLocaleDateString('ar-SA', { weekday: 'short' })
+        if (!days[key]) return
+        if (m.type === 'استلام') days[key].in += Number(m.qty)
+        else if (m.type === 'صرف') days[key].out += Number(m.qty)
+      })
 
-    // الرسم البياني
-    const days: Record<string, { in: number; out: number }> = {}
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(); d.setDate(d.getDate() - i)
-      const key = d.toLocaleDateString('ar-SA', { weekday: 'short' })
-      days[key] = { in: 0, out: 0 }
+      // الحركات آخر 7 أيام
+      const mov7 = (chartRes.data || []).length
+
+      // المشاريع الفريدة
+      const uniqueProjects = new Set((projRes.data || []).map((p) => p.project_id)).size
+
+      if (!current) return
+      setKpis({ total: allMats.length, low: lowItems.length, out: outItems.length, warehouses: whList.length, movements: mov7, projects: uniqueProjects })
+      setAlertItems([...outItems.slice(0, 4).map(m => ({ ...m, isOut: true })), ...lowItems.slice(0, 4).map(m => ({ ...m, isOut: false }))])
+      setRecentMovements(recentRes.data || [])
+      setWarehouseStats(whStats)
+      setChartData(Object.entries(days).map(([label, v]) => ({ label, ...v })))
+      setLoading(false)
     }
-    ;(chartRes.data || []).forEach((m) => {
-      const key = new Date(m.created_at).toLocaleDateString('ar-SA', { weekday: 'short' })
-      if (!days[key]) return
-      if (m.type === 'استلام') days[key].in += Number(m.qty)
-      else if (m.type === 'صرف') days[key].out += Number(m.qty)
-    })
-
-    // الحركات آخر 7 أيام
-    const mov7 = (chartRes.data || []).length
-
-    // المشاريع الفريدة
-    const uniqueProjects = new Set((projRes.data || []).map((p) => p.project_id)).size
-
-    setKpis({ total: allMats.length, low: lowItems.length, out: outItems.length, warehouses: whList.length, movements: mov7, projects: uniqueProjects })
-    setAlertItems([...outItems.slice(0, 4).map(m => ({ ...m, isOut: true })), ...lowItems.slice(0, 4).map(m => ({ ...m, isOut: false }))])
-    setRecentMovements(recentRes.data || [])
-    setWarehouseStats(whStats)
-    setChartData(Object.entries(days).map(([label, v]) => ({ label, ...v })))
-    setLoading(false)
-  }
+    void loadAll()
+    return () => { current = false }
+  }, [tenantId, refresh])
 
   const maxVal = Math.max(...chartData.map(d => Math.max(d.in, d.out)), 1)
 
@@ -140,19 +173,19 @@ export default function InventoryOverviewPage() {
           </h1>
           <p style={{ color: 'var(--text3)', fontSize: '0.82rem', marginTop: '2px' }}>متابعة المواد والحركات والتنبيهات</p>
         </div>
-        <button onClick={loadAll} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: '8px', padding: '7px 14px', cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <button onClick={() => { setLoading(true); setRefresh(count => count + 1) }} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: '8px', padding: '7px 14px', cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: '6px' }}>
           <RotateCcw style={{ width: '14px', height: '14px' }} /> تحديث
         </button>
       </div>
 
       {/* KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '14px' }}>
-        <KPICard label="إجمالي المواد"       value={fmt(kpis.total)}     sub="مادة نشطة في المخزون"    color="#1a56db" bg="#eff6ff" icon={Package}      onClick={() => router.push('/inventory/materials')} />
-        <KPICard label="تحت حد الأمان"       value={fmt(kpis.low)}      sub="تحتاج إعادة طلب"          color="#d97706" bg="#fffbeb" icon={TrendingDown}  onClick={() => router.push('/inventory/materials')} alert={kpis.low > 0} />
-        <KPICard label="نفذت من المخزون"     value={fmt(kpis.out)}      sub="مواد رصيدها صفر"           color="#c81e1e" bg="#fef2f2" icon={AlertTriangle} onClick={() => router.push('/inventory/materials')} alert={kpis.out > 0} />
-        <KPICard label="حركات هذا الأسبوع"   value={fmt(kpis.movements)} sub="آخر 7 أيام"               color="#0891b2" bg="#ecfeff" icon={TrendingUp}   onClick={() => router.push('/inventory/movements')} />
-        <KPICard label="المستودعات"           value={fmt(kpis.warehouses)} sub="مستودع نشط"             color="#7c3aed" bg="#f5f3ff" icon={Warehouse}     onClick={() => router.push('/inventory/warehouses')} />
-        <KPICard label="مشاريع بمواد"         value={fmt(kpis.projects)}  sub="مشروع عليه مواد"          color="#0f766e" bg="#f0fdfa" icon={FolderOpen}   onClick={() => router.push('/inventory/projects')} />
+        <KPICard label="إجمالي المواد"       value={fmt(kpis.total)}     sub="مادة نشطة في المخزون"    color="#1a56db" bg="#eff6ff" icon={Package}      onClick={() => navigate('/inventory/materials')} />
+        <KPICard label="تحت حد الأمان"       value={fmt(kpis.low)}      sub="تحتاج إعادة طلب"          color="#d97706" bg="#fffbeb" icon={TrendingDown}  onClick={() => navigate('/inventory/materials')} alert={kpis.low > 0} />
+        <KPICard label="نفذت من المخزون"     value={fmt(kpis.out)}      sub="مواد رصيدها صفر"           color="#c81e1e" bg="#fef2f2" icon={AlertTriangle} onClick={() => navigate('/inventory/materials')} alert={kpis.out > 0} />
+        <KPICard label="حركات هذا الأسبوع"   value={fmt(kpis.movements)} sub="آخر 7 أيام"               color="#0891b2" bg="#ecfeff" icon={TrendingUp}   onClick={() => navigate('/inventory/movements')} />
+        <KPICard label="المستودعات"           value={fmt(kpis.warehouses)} sub="مستودع نشط"             color="#7c3aed" bg="#f5f3ff" icon={Warehouse}     onClick={() => navigate('/inventory/warehouses')} />
+        <KPICard label="مشاريع بمواد"         value={fmt(kpis.projects)}  sub="مشروع عليه مواد"          color="#0f766e" bg="#f0fdfa" icon={FolderOpen}   onClick={() => navigate('/inventory/projects')} />
       </div>
 
       {/* صف التنبيهات + الرسم البياني */}
@@ -164,18 +197,18 @@ export default function InventoryOverviewPage() {
             <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '7px' }}>
               <AlertTriangle style={{ width: '16px', height: '16px', color: '#c81e1e' }} /> تنبيهات المخزون
             </div>
-            <button onClick={() => router.push('/inventory/materials')} style={{ fontSize: '0.75rem', color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer' }}>عرض الكل ←</button>
+            <button onClick={() => navigate('/inventory/materials')} style={{ fontSize: '0.75rem', color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer' }}>عرض الكل ←</button>
           </div>
           {alertItems.length === 0 ? (
             <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text3)' }}>
               <div style={{ fontSize: '2rem', marginBottom: '8px' }}>✅</div>
               <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>كل المواد ضمن الحدود الآمنة</div>
             </div>
-          ) : alertItems.map((m: any, i) => (
+          ) : alertItems.map((m, i) => (
             <div key={i} style={{ padding: '12px 18px', borderBottom: '1px solid var(--bg2, #f8fafc)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600, fontSize: '0.875rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '2px' }}>{(m.warehouse as any)?.name || '—'}</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '2px' }}>{m.warehouse?.name || '—'}</div>
               </div>
               <div style={{ textAlign: 'center', margin: '0 12px' }}>
                 <div style={{ fontWeight: 800, fontSize: '1.1rem', color: m.isOut ? '#c81e1e' : '#d97706' }}>{m.isOut ? '٠' : fmt(Number(m.qty))}</div>
@@ -224,7 +257,7 @@ export default function InventoryOverviewPage() {
           <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '7px' }}>
             <Clock style={{ width: '16px', height: '16px', color: '#0891b2' }} /> آخر الحركات
           </div>
-          <button onClick={() => router.push('/inventory/movements')} style={{ fontSize: '0.75rem', color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer' }}>عرض الكل ←</button>
+          <button onClick={() => navigate('/inventory/movements')} style={{ fontSize: '0.75rem', color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer' }}>عرض الكل ←</button>
         </div>
         {recentMovements.length === 0 ? (
           <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text3)', fontSize: '0.875rem' }}>لا توجد حركات بعد</div>
@@ -239,7 +272,7 @@ export default function InventoryOverviewPage() {
                 </tr>
               </thead>
               <tbody>
-                {recentMovements.map((m: any, i) => {
+                {recentMovements.map((m, i) => {
                   const mv = MOVEMENT_META[m.type] || { color: '#6b7280', bg: '#f9fafb', icon: Package, sign: '' }
                   const MvIcon = mv.icon
                   return (
@@ -271,16 +304,16 @@ export default function InventoryOverviewPage() {
           <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '7px' }}>
             <Warehouse style={{ width: '16px', height: '16px', color: '#7c3aed' }} /> المستودعات
           </div>
-          <button onClick={() => router.push('/inventory/warehouses')} style={{ fontSize: '0.75rem', color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer' }}>إدارة ←</button>
+          <button onClick={() => navigate('/inventory/warehouses')} style={{ fontSize: '0.75rem', color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer' }}>إدارة ←</button>
         </div>
         {warehouseStats.length === 0 ? (
           <div style={{ padding: '30px', textAlign: 'center', color: 'var(--text3)', fontSize: '0.875rem' }}>
-            لا توجد مستودعات — <button onClick={() => router.push('/inventory/warehouses')} style={{ color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>أضف مستودعاً</button>
+            لا توجد مستودعات — <button onClick={() => navigate('/inventory/warehouses')} style={{ color: '#1a56db', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>أضف مستودعاً</button>
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '1px', background: 'var(--border)' }}>
-            {warehouseStats.map((wh: any) => (
-              <div key={wh.id} onClick={() => router.push('/inventory/warehouses')} style={{ background: 'var(--card-bg, white)', padding: '16px 20px', cursor: 'pointer', transition: 'background 0.15s' }}
+            {warehouseStats.map(wh => (
+              <div key={wh.id} onClick={() => navigate('/inventory/warehouses')} style={{ background: 'var(--card-bg, white)', padding: '16px 20px', cursor: 'pointer', transition: 'background 0.15s' }}
                 onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'var(--bg2, #f8fafc)'}
                 onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'var(--card-bg, white)'}>
                 <div style={{ fontWeight: 700, fontSize: '0.875rem', marginBottom: '4px' }}>{wh.name}</div>
