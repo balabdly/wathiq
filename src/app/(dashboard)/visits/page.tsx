@@ -101,7 +101,6 @@ export default function VisitsPage() {
 
   // KPIs
   const openVisits    = visits.filter(v => v.status === 'مفتوح').length
-  const ncr           = visits.filter(v => (v as any).ncr_no).length
   const safetyCount   = visits.filter(v => v.type === 'سلامة').length
   const qualityCount  = visits.filter(v => v.type === 'جودة').length
 

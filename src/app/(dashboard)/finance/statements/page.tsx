@@ -108,7 +108,7 @@ function AccountRow({ account, indent = 0, showDebitCredit = false }: {
 // ════════════════════════════════════
 // ميزان المراجعة
 // ════════════════════════════════════
-function TrialBalance({ accounts, period }: { accounts: Account[]; period: Period }) {
+function TrialBalance({ accounts }: { accounts: Account[]; period: Period }) {
   const leafAccounts = accounts.filter(a => !a.is_parent && Math.abs(a.balanceAsOf) > 0.009)
     .map(a => ({ ...a, debit: Math.max(a.balanceAsOf, 0), credit: Math.max(-a.balanceAsOf, 0), balance: a.balanceAsOf }))
   const totalDebit   = leafAccounts.reduce((s, a) => s + a.debit,  0)
@@ -227,7 +227,7 @@ function SectionRow({ label, amount, isTotal = false, isNeg = false, indent = fa
   )
 }
 
-function IncomeStatement({ accounts, period }: { accounts: Account[]; period: Period }) {
+function IncomeStatement({ accounts }: { accounts: Account[]; period: Period }) {
   const {
     revenues, costAccounts, opexAccounts, otherExpenses,
     totalRevenue, totalCost, totalOpex, totalOther, grossProfit, operatingProfit, netProfit,
@@ -355,11 +355,11 @@ function Section({ title, items, total, color, bg }: {
   )
 }
 
-function BalanceSheet({ accounts, period }: { accounts: Account[]; period: Period }) {
+function BalanceSheet({ accounts }: { accounts: Account[]; period: Period }) {
   const {
     currentAssets, nonCurrentAssets, currentLiab, nonCurrentLiab, equity,
     netProfit, totalCurrentAssets, totalNonCurrentAssets, totalAssets,
-    totalCurrentLiab, totalNonCurrentLiab, totalLiab, totalEquity, totalLiabEq, isBalanced,
+    totalCurrentLiab, totalNonCurrentLiab, totalEquity, totalLiabEq, isBalanced,
   } = buildBalanceSheet(accounts)
 
   const fmt = (n: number) => n.toLocaleString('ar-SA', { minimumFractionDigits: 2 })

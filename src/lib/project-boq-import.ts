@@ -159,7 +159,7 @@ export function parseBoqCsvText(
 
   const headerParts = splitCsvLine(lines[0]).map(h => h.trim())
   const hasHeader = CODE_KEYS.some(k => headerParts.some(h => h.toLowerCase() === k.toLowerCase()))
-    || DESC_KEYS.some(k => headerParts.some(h => h.includes('وصف') || h.toLowerCase() === 'description'))
+    || headerParts.some(h => h.includes('وصف') || h.toLowerCase() === 'description')
 
   if (hasHeader) {
     const rows = lines.slice(1).map(line => {

@@ -159,7 +159,6 @@ export default function FleetFuelPage() {
 
     const unitMap = new Map((uRes.data || []).map(u => [u.id, u as Unit]))
     const rows = fRes.data || []
-    const unitIds = Array.from(new Set(rows.map(r => r.unit_id)))
     const projectIds = Array.from(new Set(rows.map(r => r.project_id).filter(Boolean)))
 
     let projectMap = new Map<number, { name: string }>()

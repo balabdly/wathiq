@@ -4,10 +4,6 @@ import { supabase } from '@/lib/supabase'
 import { Plus, X, Pencil, Trash2, Tag } from 'lucide-react'
 import toast from 'react-hot-toast'
 
-const lbl: React.CSSProperties = {
-  display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '6px',
-}
-
 export type ProjectTypeRow = { id: number; code: string; name: string }
 
 export default function ManageProjectTypesModal({ tenantId, onClose, onChanged }: {

@@ -43,7 +43,7 @@ type WorkOrder = {
   vendor_invoice?: { id: number; invoice_number: string; status: string }
 }
 
-function WOModal({ units, vendors, tenantId, createdBy, onClose, onSave }: {
+function WOModal({ units, vendors, tenantId, onClose, onSave }: {
   units: Unit[]; vendors: Vendor[]; tenantId: string; createdBy?: string
   onClose: () => void; onSave: () => void
 }) {

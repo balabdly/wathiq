@@ -25,7 +25,7 @@ type CashAccount = { id: number; name: string; account_type: string; account_id?
 
 const fmt = (n: number) => Number(n).toLocaleString('ar-SA', { maximumFractionDigits: 2 })
 
-function DisposalModal({ assets, accounts, cashAccounts, tenantId, onClose, onSave }: {
+function DisposalModal({ assets, cashAccounts, tenantId, onClose, onSave }: {
   assets: Asset[]; accounts: Account[]; cashAccounts: CashAccount[]
   tenantId: string; onClose: () => void; onSave: () => void
 }) {
@@ -47,7 +47,6 @@ function DisposalModal({ assets, accounts, cashAccounts, tenantId, onClose, onSa
   const bookValue      = selectedAsset ? Number(selectedAsset.book_value) : 0
   const disposalVal    = Number(form.disposal_value) || 0
   const gainLoss       = disposalVal - bookValue
-  const isGain         = gainLoss > 0
   const isSale         = form.disposal_type === 'بيع'
 
   async function handleSave() {

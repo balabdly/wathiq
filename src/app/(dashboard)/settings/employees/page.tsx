@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Users, X, Save, Search, Shield, UserCheck, UserX, UserPlus, Trash2, UserMinus } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import toast from 'react-hot-toast'
 import { hashPassword } from '@/lib/auth'
 import { syncUserCookie } from '@/lib/authCookie'
@@ -15,7 +14,6 @@ import {
   canDeleteLoginAccount,
   canDisableLoginAccount,
 } from '@/lib/userAccountKind'
-import { DEFAULT_ROLES_PERMS, PERMISSION_GROUPS } from '@/lib/permissions-config'
 import { UserPermissionsEditor } from '@/components/settings/UserPermissionsEditor'
 import {
   suggestUsernameFromEmployeeNumber,
@@ -27,19 +25,6 @@ import {
   LOGIN_USERNAME_PLACEHOLDER,
 } from '@/lib/loginUsername'
 import { assertTenantUserLimit } from '@/lib/tenant-user-limit'
-
-const ALL_PERMISSIONS = [
-  { key: 'dashboard',      label: 'لوحة التحكم' },
-  { key: 'projects_view',  label: 'المشاريع' },
-  { key: 'visits',         label: 'الزيارات الفنية' },
-  { key: 'inventory',      label: 'المخزون' },
-  { key: 'purchases',      label: 'المشتريات' },
-  { key: 'qhse',           label: 'السلامة والجودة' },
-  { key: 'employees',      label: 'الموارد البشرية' },
-  { key: 'reports',        label: 'التقارير' },
-  { key: 'finance',        label: 'المالية والمحاسبة' },
-  { key: 'fleet',          label: 'الأسطول' },
-]
 
 type Emp = {
   id: number; name: string; role: string; username?: string
@@ -170,7 +155,6 @@ function ActivateModal({ hrEmp, onClose, onSave, onGoToPermissions }: {
 // ══ الصفحة الرئيسية ══
 export default function EmployeesSettingsPage() {
   const { tenant, currentUser, setCurrentUser } = useStore()
-  const router = useRouter()
   const [employees,   setEmployees]   = useState<Emp[]>([])
   const [hrEmployees, setHrEmployees] = useState<HREmp[]>([])
   const [allHrEmployees, setAllHrEmployees] = useState<HREmp[]>([])
@@ -178,8 +162,6 @@ export default function EmployeesSettingsPage() {
   const [search,      setSearch]      = useState('')
   const [activeTab,   setActiveTab]   = useState<'active' | 'inactive' | 'hr_pending' | 'external'>('active')
   const [showModal,    setShowModal]    = useState(false)
-  const [,    setShowEdit]    = useState(false)
-  const [,     setEditEmp]     = useState<Emp | null>(null)
   const [activateHr,  setActivateHr]  = useState<HREmp | null>(null)
   const isAdmin = currentUser?.role === 'مدير عام'
   // Split View state

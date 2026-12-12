@@ -130,7 +130,7 @@ export default function VisitModal({ visit, projects, allowedTypes, onClose, onS
               <label style={lbl}>نوع الزيارة</label>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {/* أنواع المتابعة */}
-                {FOLLOWUP_TYPES.map(t => (
+                {availableTypes.map(t => (
                   <button key={t} type="button" onClick={() => set('type', t)}
                     style={{ padding: '7px 14px', borderRadius: 8, border: '2px solid', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 600, fontFamily: 'inherit',
                       borderColor: form.type === t ? '#0ea77b' : 'var(--border)',

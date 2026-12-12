@@ -335,7 +335,7 @@ function CatalogModal({ tenantId, onClose }: { tenantId: string; onClose: () => 
 // ════════════════════════════════════════
 // مودال: إنشاء / تعديل فاتورة
 // ════════════════════════════════════════
-function InvoiceModal({ invoice, clients, projects, company, tenantId, catalogItems, onClose, onSave }: {
+function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onClose, onSave }: {
   invoice: Invoice | null; clients: Client[]; projects: Project[]
   company: Company; tenantId: string; catalogItems: CatalogItem[]
   onClose: () => void; onSave: () => void

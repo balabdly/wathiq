@@ -47,7 +47,6 @@ export default function HRDashboard() {
     const thisYear = now.getFullYear()
     const in60Days = new Date(now.getTime() + 60 * 86400000).toISOString().split('T')[0]
 
-    const yesterday = new Date(now.getTime() - 86400000).toISOString().split('T')[0]
 
     const [empRes, leavesRes, iqamaRes, payrollRes, absentRes] = await Promise.all([
       supabase.from('hr_employees')

@@ -99,7 +99,6 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
   }
 
   const DOC_TYPES = ['هوية وطنية','إقامة','جواز سفر','عقد عمل','شهادة خبرة','شهادة دراسية','رخصة قيادة','تأمين صحي','تصريح عمل','شهادة هيئة المهندسين','تأهيل فني','أخرى']
-  const selectedEmp = employees.find(e => String(e.employee_id) === String(form.employee_id))
 
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>

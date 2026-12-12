@@ -136,7 +136,6 @@ function DisciplinaryModal({ record, employees, violationTypes, onClose, onSave 
     setSaving(false)
   }
 
-  const selectedEmp = employees.find(e => String(e.employee_id) === form.employee_id)
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>

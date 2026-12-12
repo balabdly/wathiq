@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase'
 import type { ProjectBoqLine } from '@/lib/pmc-types'
 import type { BoqRevisionSnapshotLine, ProjectPlanning } from '@/lib/project-planning-service'
 import { fetchPlanningMaterialLines, parseMaterialsSpreadsheet } from '@/lib/planning-material-lines-service'
-import { findMaterialBySecCode, lookupSecCodeMap, normalizeSecItemCode, resolveSecDisplayCode } from '@/lib/sec-item-code'
+import { findMaterialBySecCode, lookupSecCodeMap, resolveSecDisplayCode } from '@/lib/sec-item-code'
 import ImportQuantitiesModal, { BoqLineStatusBadge, type BoqImportKind } from '@/components/projects/ImportQuantitiesModal'
 import { MaterialsReservationBlock, type MaterialsReservationHandle } from '@/components/projects/BoqReservationPanel'
 import {
@@ -177,7 +177,6 @@ function EstimateSectionTable({
   lines,
   lineIndices,
   frameworkItems,
-  frameworkMap,
   readOnly,
   isRevision,
   onUpdate,

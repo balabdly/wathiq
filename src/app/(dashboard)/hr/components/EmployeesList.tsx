@@ -12,7 +12,7 @@ const PAGE_SIZE = 10
 
 export default function EmployeesList({
   tenantId, stats, isAdmin,
-  onEdit, onView,
+  onEdit,
 }: {
   tenantId: string
   stats: { total: number; active: number; saudi: number; expats: number; totalSalaries: number }

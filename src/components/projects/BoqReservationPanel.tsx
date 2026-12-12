@@ -42,7 +42,6 @@ export const MaterialsReservationBlock = forwardRef<
 >(function MaterialsReservationBlock({
   tenantId,
   projectId,
-  projectName,
   clientName,
   planning,
   readOnly,

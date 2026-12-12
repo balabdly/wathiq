@@ -117,7 +117,7 @@ export type RegisterAssetFromInvoiceParams = {
 
 /** إنشاء سجل أصل من فاتورة مورد (القيد المحاسبي مُسجَّل مسبقاً عبر فاتورة المورد) */
 export async function registerAssetFromVendorInvoice(params: RegisterAssetFromInvoiceParams): Promise<number | null> {
-  const { tenantId, invoiceId, subtotal, assetType, projectId } = params
+  const { tenantId, invoiceId, subtotal, projectId } = params
   if (subtotal <= 0) return null
 
   const { data: existing } = await supabase

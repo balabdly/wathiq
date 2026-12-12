@@ -90,7 +90,7 @@ export function TotalsBox({ subtotal, vatRate, vatAmount, total }: { subtotal: n
   )
 }
 
-export function DeliveryField({ value, warehouseId, assetType, projects, warehouses, onChange, onAssetTypeChange }: {
+export function DeliveryField({ value, warehouseId, assetType, warehouses, onChange, onAssetTypeChange }: {
   value: string; warehouseId?: string; assetType?: string; projects: Project[]; warehouses: Warehouse[]
   onChange: (delivery: string, warehouseId?: string) => void
   onAssetTypeChange?: (t: string) => void

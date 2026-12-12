@@ -31,12 +31,7 @@ function AccountModal({ account, accounts, defaultParent, tenantId, onClose, onS
     ? accounts.find(a => a.id === account.parent_id)
     : defaultParent || null
 
-  // القواعد المورّثة من الأب
-  const inheritedType    = parentAcc?.account_type   || account?.account_type   || 'مصروفات'
-  const inheritedBalance = parentAcc?.normal_balance  || account?.normal_balance  ||
-    (['أصول','مصروفات'].includes(inheritedType) ? 'مدين' : 'دائن')
-  const inheritedClass   = parentAcc?.account_class   || account?.account_class   ||
-    (['أصول','خصوم','حقوق ملكية'].includes(inheritedType) ? 'ميزانية' : 'دخل')
+  const inheritedType = parentAcc?.account_type || account?.account_type || 'مصروفات'
 
   const [selectedType, setSelectedType] = useState(
     parentAcc?.account_type || account?.account_type || 'أصول'

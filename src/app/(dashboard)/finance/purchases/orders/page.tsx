@@ -100,7 +100,7 @@ function TotalsBox({ subtotal, vatRate, vatAmount, total }: { subtotal: number; 
   )
 }
 
-function DeliveryField({ value, warehouseId, assetType, projects, warehouses, onChange, onAssetTypeChange }: {
+function DeliveryField({ value, warehouseId, assetType, warehouses, onChange, onAssetTypeChange }: {
   value: string; warehouseId?: string; assetType?: string; projects: Project[]; warehouses: Warehouse[]
   onChange: (delivery: string, warehouseId?: string) => void
   onAssetTypeChange?: (t: string) => void

@@ -292,7 +292,6 @@ function ExpenseModal({ expense, defaultType, accounts, costCenters, projects, v
   const TYPE_COLOR: Record<string, string> = {
     'مشاريع': '#1a56db', 'تشغيلي': '#e6820a', 'إداري': '#6b7280'
   }
-  const typeColor = TYPE_COLOR[form.expense_type] || '#374151'
 
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>

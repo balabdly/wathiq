@@ -83,7 +83,7 @@ function Icon({ d, size = 16, color = "currentColor" }: {
 }
 
 
-function SubLink({ href, label, icon, active }: {
+function SubLink({ href, label, active }: {
   href: string; label: string; icon: string; active: boolean
 }) {
   return (
@@ -131,7 +131,7 @@ function NavDirectLink({ href, label, icon, active }: {
   )
 }
 
-function NavSection({ label, icon, isActive, isOpen, onToggle, children }: {
+function NavSection({ label, icon, isOpen, onToggle, children }: {
   label: string; icon: string
   isActive: boolean; isOpen: boolean
   onToggle: () => void; children: React.ReactNode
@@ -216,14 +216,12 @@ export default function Sidebar() {
   const hasInventory = perms.includes('inventory')                       && tenantModules.inventory !== false
   const hasFleet      = (perms.includes('assets') || perms.includes('hr_self') || perms.includes('fleet')) && tenantModules.fleet !== false
   const hasQHSE      = perms.includes('qhse')                           && tenantModules.qhse      !== false
-  const hasPurchases = perms.includes('purchases')                       && tenantModules.purchases !== false
   const hasFinance   = perms.includes('finance')                        && tenantModules.finance   !== false
   const hasReports   = perms.includes('reports')
   const hasHR        = perms.some(p => ['hr','employees'].includes(p))
   const hasSelfHR    = perms.includes('hr_self') || hasHR
   const hasDashboard = perms.includes('dashboard')
   const hasAssets    = perms.includes('assets')                         && tenantModules.assets    !== false
-  const hasPMO       = perms.includes('pmo')                            && tenantModules.pmo       !== false
 
   const inTeams = pathname.startsWith('/projects/teams') || pathname.startsWith('/projects/tasks')
   const inProjects = pathname.startsWith('/projects') && !inTeams

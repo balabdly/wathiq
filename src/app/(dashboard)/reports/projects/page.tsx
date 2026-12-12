@@ -82,7 +82,6 @@ export default function ReportsProjectsPage() {
   const [selected,    setSelected]    = useState<string | null>(null)
   const [loading,     setLoading]     = useState(false)
   const [results,     setResults]     = useState<any[]>([])
-  const [, setProjectTypes] = useState<string[]>(PROJECT_TYPES_DEFAULT)
 
   // فلاتر
   const [fType,      setFType]      = useState('')

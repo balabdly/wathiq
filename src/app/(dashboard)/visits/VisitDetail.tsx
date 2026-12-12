@@ -20,7 +20,6 @@ export default function VisitDetail({ visit, onClose, onEdit }: {
   const v        = visit as any
   const isNCR    = visit.specs === 'غير مطابق'
   const lifecycle = v.lifecycle || (visit.resolved_report ? 'اعتماد' : 'رصد')
-  const isOpen   = !visit.resolved_report
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>

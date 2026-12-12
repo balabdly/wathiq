@@ -7,6 +7,7 @@ import {
 import toast from 'react-hot-toast'
 import { TenantDetailPanel } from '@/components/super-admin/TenantDetailPanel'
 import { EmailSettingsPanel } from '@/components/super-admin/EmailSettingsPanel'
+import type { computePlatformStats } from '@/lib/super-admin-platform-stats'
 import type { PlanTemplate } from '@/lib/plan-templates'
 import {
   PLANS,
@@ -18,6 +19,40 @@ import {
   type TenantPlanKey,
 } from '@/lib/tenant-plans'
 
+type Company = {
+  id: string
+  name: string
+  name_en: string | null
+  plan: string | null
+  expires_at: string | null
+  is_active: boolean
+  phone: string | null
+  email: string | null
+  modules: Record<string, boolean> | null
+  maintenance_mode?: boolean | null
+  max_users?: number | null
+}
+type CompanySubmission = {
+  name: string
+  name_en: string
+  plan: TenantPlanKey
+  expires_at: string
+  is_active: boolean
+  phone: string
+  email: string
+  admin_username: string
+  admin_password: string
+  admin_name: string
+  modules: Record<string, boolean>
+}
+type AuditEntry = {
+  id: number | string
+  action: string
+  tenant_name: string | null
+  created_at: string
+}
+type PlatformStats = Awaited<ReturnType<typeof computePlatformStats>>
+
 const lbl: React.CSSProperties = {
   display: 'block', fontSize: '0.875rem', fontWeight: 600,
   color: 'var(--text2, #374151)', marginBottom: '6px',
@@ -26,9 +61,9 @@ const lbl: React.CSSProperties = {
 const fetchOpts = { credentials: 'include' as RequestCredentials }
 
 function CompanyModal({ company, onClose, onSave, templates, onSaveTemplate }: {
-  company: any | null
+  company: Company | null
   onClose: () => void
-  onSave: (data: any) => Promise<void>
+  onSave: (data: CompanySubmission) => Promise<void>
   templates: PlanTemplate[]
   onSaveTemplate: (name: string, plan: TenantPlanKey, modules: Record<string, boolean>) => Promise<void>
 }) {
@@ -251,12 +286,12 @@ export default function SuperAdminPage() {
   const [checkingSession, setCheckingSession] = useState(true)
   const [password, setPassword]  = useState('')
   const [loading, setLoading]    = useState(false)
-  const [companies, setCompanies] = useState<any[]>([])
+  const [companies, setCompanies] = useState<Company[]>([])
   const [showModal, setShowModal] = useState(false)
-  const [editCompany, setEdit]    = useState<any | null>(null)
+  const [editCompany, setEdit]    = useState<Company | null>(null)
   const [detailId, setDetailId]   = useState<string | null>(null)
-  const [globalAudit, setGlobalAudit] = useState<any[]>([])
-  const [platformStats, setPlatformStats] = useState<any>(null)
+  const [globalAudit, setGlobalAudit] = useState<AuditEntry[]>([])
+  const [platformStats, setPlatformStats] = useState<PlatformStats | null>(null)
   const [planTemplates, setPlanTemplates] = useState<PlanTemplate[]>([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended' | 'expired' | 'maintenance'>('all')
@@ -368,7 +403,7 @@ export default function SuperAdminPage() {
     }
   }
 
-  async function handleSave(data: any) {
+  async function handleSave(data: CompanySubmission) {
     try {
       const planKey = normalizePlan(data.plan)
       const payload = {
@@ -413,7 +448,7 @@ export default function SuperAdminPage() {
     }
   }
 
-  async function toggleActive(company: any) {
+  async function toggleActive(company: Company) {
     if (company.is_active && !confirm(`تعطيل شركة "${company.name}"؟\n\nلن يتمكن مستخدموها من الدخول.`)) return
     try {
       const res = await fetch('/api/super-admin/toggle-tenant', {
@@ -537,7 +572,7 @@ export default function SuperAdminPage() {
           ))}
         </div>
 
-        {platformStats?.topModules?.length > 0 && (
+        {platformStats && platformStats.topModules.length > 0 && (
           <div className="card" style={{ padding: '16px' }}>
             <h3 style={{ fontWeight: 600, marginBottom: '10px', fontSize: '0.875rem' }}>أكثر الوحدات تفعيلاً</h3>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
