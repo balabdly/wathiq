@@ -148,7 +148,8 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
         birth_date: form.birth_date || null, 
         gender: form.gender, 
         marital_status: form.marital_status,
-        hire_date: form.hire_date || null, 
+        expected_start_date: form.hire_date,
+        hire_date: null,
         contract_type: form.contract_type,
         job_title: form.job_title, 
         department: form.department, 
@@ -167,7 +168,7 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
         passport_number: form.passport_number.trim() || null, 
         passport_expiry: form.passport_expiry || null,
         notes: form.notes.trim() || null, 
-        is_active: true,
+        is_active: false,
       }
 
       const { data: employee, error } = await supabase.from('hr_employees').insert(hrPayload)
@@ -280,7 +281,7 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
             {JOINING_METHODS.map(method => <option key={method}>{method}</option>)}
           </select>
         </Field>
-        <p className="text-sm">يُصدر وثيق الرقم الوظيفي عند حفظ الملف. يُدار حساب الدخول من إعدادات المستخدمين.</p>
+        <p className="text-sm">يُصدر وثيق الرقم الوظيفي عند حفظ الملف. ينتقل الموظف إلى حالة على رأس العمل بعد تأكيد مباشرته.</p>
       </Section>
 
       <Section title="البيانات الوظيفية" icon={<Briefcase style={{ width: '18px', height: '18px' }} />} color="#7c3aed">
@@ -296,7 +297,7 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
             {jobTitles.map(jt => <option key={jt.id} value={jt.name} />)}
           </datalist>
         </Field>
-        <Field label="تاريخ التعيين" required>
+        <Field label="تاريخ المباشرة المتوقع" required>
           <input type="date" value={form.hire_date} onChange={e => set('hire_date', e.target.value)} className="input" />
         </Field>
         <Field label="نوع العقد">

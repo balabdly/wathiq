@@ -4,7 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { escapeHtml } from '@/lib/escape-html'
-import { isRecruitmentEmail, JOINING_METHODS } from '@/lib/hrRecruitment'
+import { createWelcomeEmailLink, isRecruitmentEmail, JOINING_METHODS, saudiCalendarToday } from '@/lib/hrRecruitment'
 import { formatDate } from '@/lib/utils'
 import { Users, ArrowRight, Pencil, FileText, Calendar, Clock, ShieldAlert, Banknote, BookOpen, AlertTriangle, Plus, Printer, X, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -16,6 +16,10 @@ import { calcAnnualLeaveBalance } from '@/lib/hrLeaveCalculations'
 type HREmployee = {
   id: number; tenant_id: string; employee_id: number
   employee_number?: string
+  expected_start_date?: string | null
+  onboarding_confirmed_at?: string | null
+  onboarding_confirmed_by?: number | null
+  work_location?: string | null
   first_name?: string; father_name?: string
   grandfather_name?: string; family_name?: string
   first_name_en?: string; family_name_en?: string
@@ -337,6 +341,7 @@ export default function EmployeeProfilePage() {
   const PRIORITY_COLOR: Record<number,string> = { 1:'#dc2626', 2:'#d97706', 3:'#2563eb' }
 
   const isAdmin = currentUser?.role === 'مدير عام'
+  const canConfirmStart = isAdmin || currentUser?.role === 'مدير الموارد البشرية' || !!currentUser?.permissions?.includes('hr')
   const now = new Date()
 
   const tenantId = tenant?.id
@@ -509,6 +514,17 @@ export default function EmployeeProfilePage() {
           )}
         </div>
       </div>
+
+      {emp.expected_start_date && !emp.onboarding_confirmed_at && (
+        <EmployeeOnboardingCard key={emp.id} employee={emp} employeeName={empName}
+          company={tenant?.name || ''} canConfirm={canConfirmStart} onConfirmed={() => void loadAll()} />
+      )}
+
+      {emp.onboarding_confirmed_at && emp.hire_date && (
+        <div className="card" style={{ padding: '12px 16px' }}>
+          <strong>تم تأكيد المباشرة</strong> <span className="text-sm">· {formatDate(emp.hire_date)}</span>
+        </div>
+      )}
 
       {/* بطاقات سريعة */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1117,6 +1133,61 @@ function EditField({ label, value, onChange, type = 'text', options }: {
 // ══════════════════════════════════════
 // مودال تعديل بيانات الموظف
 // ══════════════════════════════════════
+function EmployeeOnboardingCard({ employee, employeeName, company, canConfirm, onConfirmed }: {
+  employee: HREmployee; employeeName: string; company: string; canConfirm: boolean; onConfirmed: () => void
+}) {
+  const [actualDate, setActualDate] = useState('')
+  const [location, setLocation] = useState(employee.work_location ?? '')
+  const [time, setTime] = useState('')
+  const [contact, setContact] = useState('')
+  const [saving, setSaving] = useState(false)
+  const today = saudiCalendarToday()
+  const welcomeLink = createWelcomeEmailLink(employee.email || '', employeeName, company, {
+    date: employee.expected_start_date || '', location, time, contact,
+  })
+
+  async function confirmStart() {
+    if (saving || !canConfirm || !actualDate || actualDate > today) return
+    if (!confirm(`تأكيد مباشرة ${employeeName} بتاريخ ${actualDate}؟`)) return
+    setSaving(true)
+    try {
+      const { error } = await supabase.from('hr_employees').update({ hire_date: actualDate, is_active: true })
+        .eq('tenant_id', employee.tenant_id).eq('id', employee.id)
+        .is('onboarding_confirmed_at', null).select('id').single()
+      if (error) { toast.error('تعذّر اعتماد المباشرة: ' + error.message); return }
+      toast.success('تم تأكيد المباشرة')
+      onConfirmed()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: '16px', display: 'grid', gap: '12px' }}>
+      <div><strong>بانتظار المباشرة</strong> <span className="text-sm">· الموعد المتوقع {employee.expected_start_date}</span></div>
+      {canConfirm && (
+        <>
+          <div style={{ display: 'flex', alignItems: 'end', gap: '8px', flexWrap: 'wrap' }}>
+            <label>تاريخ المباشرة الفعلي
+              <input className="input" type="date" max={today} value={actualDate} onChange={event => setActualDate(event.target.value)} />
+            </label>
+            <button type="button" className="btn btn-primary" disabled={!actualDate || actualDate > today || saving}
+              onClick={() => void confirmStart()}>تأكيد المباشرة</button>
+          </div>
+          {isRecruitmentEmail(employee.email || '') && (
+            <div style={{ display: 'flex', alignItems: 'end', gap: '8px', flexWrap: 'wrap' }}>
+              <label>مقر المباشرة<input className="input" value={location} onChange={event => setLocation(event.target.value)} /></label>
+              <label>وقت المباشرة<input className="input" type="time" value={time} onChange={event => setTime(event.target.value)} /></label>
+              <label>مسؤول الاستقبال<input className="input" value={contact} onChange={event => setContact(event.target.value)} /></label>
+              {welcomeLink && <a className="btn btn-ghost" href={welcomeLink}>تجهيز رسالة الترحيب</a>}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
 function QuickEditModal({ emp, tenantId, onClose, onSave }: {
   emp: HREmployee; tenantId: string
   onClose: () => void; onSave: () => void
@@ -1173,7 +1244,7 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
       marital_status:   form.marital_status,
       job_title:        form.job_title        || null,
       department:       form.department       || null,
-      hire_date:        form.hire_date        || null,
+      ...(emp.expected_start_date && !emp.onboarding_confirmed_at ? {} : { hire_date: form.hire_date || null }),
       contract_type:    form.contract_type,
       basic_salary:     Number(form.basic_salary)    || 0,
       housing_allow:    Number(form.housing_allow)   || 0,
@@ -1226,7 +1297,7 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
             <EditSection title="💼 البيانات الوظيفية" />
             <EditField label="المسمى الوظيفي" value={form.job_title}     onChange={set('job_title')} />
             <EditField label="القسم"           value={form.department}    onChange={set('department')} />
-            <EditField label="تاريخ التعيين"  value={form.hire_date}     onChange={set('hire_date')} type="date" />
+            {(!emp.expected_start_date || emp.onboarding_confirmed_at) && <EditField label="تاريخ التعيين" value={form.hire_date} onChange={set('hire_date')} type="date" />}
             <EditField label="نوع العقد"       value={form.contract_type} onChange={set('contract_type')} options={['دوام كامل','دوام جزئي','مؤقت','موسمي']} />
 
             <EditSection title="💰 الراتب والبدلات" />

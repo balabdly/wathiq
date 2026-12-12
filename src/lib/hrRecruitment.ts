@@ -53,3 +53,27 @@ export function hireFieldsFromOffer(offer?: AcceptedHireOffer | null) {
     other_allow: offer ? String(offer.other_allow ?? 0) : '',
   }
 }
+
+export function createWelcomeEmailLink(
+  email: string,
+  employee: string,
+  company: string,
+  details: { date: string; location: string; time: string; contact: string },
+) {
+  if (!isRecruitmentEmail(email) || !details.date || !details.location.trim() || !details.time || !details.contact.trim()) return null
+  const subject = `مرحبًا بك في ${company} — موعد المباشرة`
+  const body = [
+    `السلام عليكم ${employee}،`, '', `نرحب بانضمامكم إلى ${company}.`, '',
+    `تاريخ المباشرة: ${details.date}`,
+    `وقت المباشرة: ${details.time}`,
+    `مقر المباشرة: ${details.location.trim()}`,
+    `المسؤول عن الاستقبال: ${details.contact.trim()}`,
+    '', 'نتطلع إلى لقائكم،', 'الموارد البشرية',
+  ].join('\n')
+  const address = encodeURIComponent(email.trim()).replace('%40', '@')
+  return `mailto:${address}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+}
+
+export function saudiCalendarToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+}

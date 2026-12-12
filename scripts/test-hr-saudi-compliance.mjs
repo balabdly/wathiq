@@ -239,7 +239,7 @@ test('payroll fetches complete approved sick-leave history for the selected comp
   ])
 })
 
-const { createOfferEmailLink, getPrintableCompanyLogo, isRecruitmentEmail, hireFieldsFromOffer } =
+const { createOfferEmailLink, createWelcomeEmailLink, getPrintableCompanyLogo, isRecruitmentEmail, hireFieldsFromOffer } =
   loadTypeScript('../src/lib/hrRecruitment.ts')
 
 test('offer email encodes candidate data and rejects recipient and header injection', () => {
@@ -273,4 +273,14 @@ test('an accepted offer seeds hiring data without inventing legal name parts or 
   assert.equal(fields.housing_allow, '1250')
   assert(!('first_name' in fields))
   assert(!('wathiq_login_email' in fields))
+})
+
+
+test('welcome draft requires planned start details and addresses the employee contact email', () => {
+  const details = { date: '2027-01-15', time: '08:00', location: 'فرع الرياض', contact: 'فريق الموارد البشرية' }
+  assert.equal(createWelcomeEmailLink('person@example.test', 'خالد', 'وثيق', { ...details, time: '' }), null)
+  const draft = new URL(createWelcomeEmailLink('person@example.test', 'خالد', 'وثيق', details))
+  assert.equal(draft.protocol, 'mailto:')
+  assert.equal(draft.pathname, 'person@example.test')
+  assert.match(draft.searchParams.get('body'), /2027-01-15.*08:00.*فرع الرياض.*فريق الموارد البشرية/s)
 })
