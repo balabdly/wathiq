@@ -128,16 +128,6 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
       const finalNationality = form.nationality === 'سعودي' ? 'سعودي' : (form.nationality_text.trim() || 'وافد')
       const fullName = [form.first_name, form.father_name, form.grandfather_name, form.family_name].filter(Boolean).join(' ')
 
-      // ✅ توليد رقم الموظف مع استخدام head: false لتجنب الغموض في اختيار الدالة
-      const { data: empNum, error: empNumError } = await supabase.rpc(
-        'generate_employee_number',
-        { p_tenant_id: tenant.id },
-        { head: false }
-      )
-      if (empNumError || !empNum) {
-        throw new Error('فشل توليد رقم الموظف: ' + (empNumError?.message || 'رقم غير صحيح'))
-      }
-
       // The HR file remains independent of account creation and activation.
       const hrPayload = {
         tenant_id: tenant.id, 
@@ -146,7 +136,6 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
         ...(offer ? { source_offer_id: offer.id } : {}),
         wathiq_login_email: form.wathiq_login_email.trim().toLowerCase(),
         joining_method: form.joining_method,
-        employee_number: empNum,
         name: fullName, // ✅ إضافة الاسم الكامل
         first_name: form.first_name.trim(), 
         father_name: form.father_name.trim(),
@@ -181,14 +170,16 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
         is_active: true,
       }
 
-      const { error } = await supabase.from('hr_employees').insert(hrPayload)
+      const { data: employee, error } = await supabase.from('hr_employees').insert(hrPayload)
+        .select('employee_number').single()
       if (error?.code === '23505' && error.message.includes('hr_employees_source_offer_unique')) {
         toast.error('سبق إنشاء ملف لهذا العرض'); return
       }
       if (error) throw error
+      if (!employee?.employee_number) throw new Error('لم تُرجع قاعدة البيانات الرقم الوظيفي')
 
       setSaved(true)
-      toast.success(`✅ تم تعيين الموظف ${fullName} برقم ${empNum}`)
+      toast.success(`✅ تم تعيين الموظف ${fullName} برقم ${employee.employee_number}`)
       setTimeout(() => { setSaved(false); onSuccess() }, 2000)
     } catch (err) {
       toast.error('خطأ: ' + (getErrorMessage(err, 'حدث خطأ')))
@@ -289,7 +280,7 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
             {JOINING_METHODS.map(method => <option key={method}>{method}</option>)}
           </select>
         </Field>
-        <p className="text-sm">يحفظ التعيين ملف الموظف. يُدار حساب الدخول من إعدادات المستخدمين.</p>
+        <p className="text-sm">يُصدر وثيق الرقم الوظيفي عند حفظ الملف. يُدار حساب الدخول من إعدادات المستخدمين.</p>
       </Section>
 
       <Section title="البيانات الوظيفية" icon={<Briefcase style={{ width: '18px', height: '18px' }} />} color="#7c3aed">
