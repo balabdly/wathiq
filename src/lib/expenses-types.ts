@@ -23,7 +23,7 @@ export type Transaction = {
   account?: { code: string; name: string }
   project?: { name: string }
 }
-export type Account     = { id: number; code: string; name: string; account_type: string }
+export type Account     = { id: number; code: string; name: string; account_type: string; is_parent?: boolean }
 export type CostCenter  = { id: number; code: string; name: string }
 export type Project     = { id: number; name: string }
 export type Vendor      = { id: number; name: string }
