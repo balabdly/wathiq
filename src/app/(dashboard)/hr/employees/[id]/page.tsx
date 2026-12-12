@@ -4,6 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { escapeHtml } from '@/lib/escape-html'
+import { isRecruitmentEmail, JOINING_METHODS } from '@/lib/hrRecruitment'
 import { formatDate } from '@/lib/utils'
 import { Users, ArrowRight, Pencil, FileText, Calendar, Clock, ShieldAlert, Banknote, BookOpen, AlertTriangle, Plus, Printer, X, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -26,6 +27,7 @@ type HREmployee = {
   iqama_number?: string; iqama_expiry?: string
   bank_name?: string; iban?: string; notes?: string
   phone?: string; email?: string; mobile?: string
+  wathiq_login_email?: string | null; joining_method?: string | null
   is_active: boolean; direct_manager?: number
   employee?: { name: string; role: string }
 }
@@ -557,7 +559,9 @@ export default function EmployeeProfilePage() {
               { label: 'الجنس',                value: emp.gender },
               { label: 'الحالة الاجتماعية',    value: emp.marital_status },
               { label: 'الجوال',               value: emp.phone || emp.mobile || '—' },
-              { label: 'البريد الإلكتروني',    value: emp.email || '—' },
+              { label: 'بريد التواصل', value: emp.email || '—' },
+              { label: 'بريد الدخول المقترح', value: emp.wathiq_login_email || '—' },
+              { label: 'طريقة الانضمام', value: emp.joining_method || '—' },
             ].map(row => (
               <div key={row.label} style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: '8px', marginBottom: '10px' }}>
                 <span style={{ fontSize: '0.78rem', color: 'var(--text3)' }}>{row.label}</span>
@@ -1144,10 +1148,15 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
     iqama_expiry:     emp.iqama_expiry     || '',
     phone:            emp.phone            || '',
     email:            emp.email            || '',
+    wathiq_login_email: emp.wathiq_login_email || '',
+    joining_method: emp.joining_method || '',
   })
   const set = (k: string) => (v: string) => setForm(f => ({ ...f, [k]: v }))
 
   async function handleSave() {
+    if ([form.email, form.wathiq_login_email].some(email => email.trim() && !isRecruitmentEmail(email))) {
+      toast.error('تحقق من صيغة البريد الإلكتروني'); return
+    }
     setSaving(true)
     // لا نُرسل direct_manager أو أي FK قد يكون undefined
     const { error } = await supabase.from('hr_employees').update({
@@ -1174,7 +1183,9 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
       iqama_number:     form.iqama_number     || null,
       iqama_expiry:     form.iqama_expiry     || null,
       phone:            form.phone            || null,
-      email:            form.email            || null,
+      email:            form.email.trim() || null,
+      wathiq_login_email: form.wathiq_login_email.trim().toLowerCase() || null,
+      joining_method: form.joining_method || null,
     }).eq('id', emp.id).eq('tenant_id', tenantId)
     setSaving(false)
     if (error) { toast.error('خطأ: ' + error.message); return }
@@ -1208,7 +1219,9 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
             <EditField label="الجنس"                  value={form.gender}        onChange={set('gender')}       options={['ذكر','أنثى']} />
             <EditField label="الحالة الاجتماعية"     value={form.marital_status} onChange={set('marital_status')} options={['أعزب','متزوج','مطلق','أرمل']} />
             <EditField label="الجوال"                 value={form.phone}         onChange={set('phone')} />
-            <EditField label="البريد الإلكتروني"     value={form.email}         onChange={set('email')} type="email" />
+            <EditField label="بريد التواصل" value={form.email} onChange={set('email')} type="email" />
+            <EditField label="بريد الدخول المقترح لوثيق" value={form.wathiq_login_email} onChange={set('wathiq_login_email')} type="email" />
+            <EditField label="طريقة الانضمام" value={form.joining_method} onChange={set('joining_method')} options={[...JOINING_METHODS]} />
 
             <EditSection title="💼 البيانات الوظيفية" />
             <EditField label="المسمى الوظيفي" value={form.job_title}     onChange={set('job_title')} />

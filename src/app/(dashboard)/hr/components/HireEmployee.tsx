@@ -7,9 +7,7 @@ import { Save, User, Briefcase, DollarSign, Building2, CheckCircle2 } from 'luci
 import toast from 'react-hot-toast'
 import type { Department, JobTitle } from '../hr_types'
 import { calcGOSI } from '../hr_utils'
-import { hashPassword } from '@/lib/auth'
-import { normalizeLoginUsername } from '@/lib/loginUsername'
-import { assertTenantUserLimit } from '@/lib/tenant-user-limit'
+import { isRecruitmentEmail, JOINING_METHODS } from '@/lib/hrRecruitment'
 
 import type { EmployeeManager } from './HRModal'
 
@@ -56,6 +54,7 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
   const [form, setForm] = useState({
     first_name: '', father_name: '', grandfather_name: '', family_name: '',
     first_name_en: '', family_name_en: '',
+    email: '', wathiq_login_email: '', joining_method: '' as '' | typeof JOINING_METHODS[number],
     national_id: '', nationality: 'سعودي', nationality_text: '',
     birth_date: '', gender: 'ذكر', marital_status: 'أعزب',
     hire_date: '', contract_type: 'دوام كامل',
@@ -115,6 +114,9 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
     if (!form.department)         { toast.error('اختر القسم'); return }
     if (!form.job_title)          { toast.error('اختر المسمى الوظيفي'); return }
     if (!form.hire_date)          { toast.error('أدخل تاريخ التعيين'); return }
+    if (!isRecruitmentEmail(form.email)) { toast.error('أدخل بريد التواصل'); return }
+    if (!isRecruitmentEmail(form.wathiq_login_email)) { toast.error('أدخل بريد الدخول المقترح لوثيق'); return }
+    if (!form.joining_method) { toast.error('اختر طريقة الانضمام'); return }
     if (!form.national_id.trim()) { toast.error('أدخل رقم الهوية / الإقامة'); return }
     if (!form.birth_date)         { toast.error('أدخل تاريخ الميلاد'); return }
     if (!Number(form.basic_salary)) { toast.error('أدخل الراتب الأساسي'); return }
@@ -136,28 +138,12 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
         throw new Error('فشل توليد رقم الموظف: ' + (empNumError?.message || 'رقم غير صحيح'))
       }
 
-      // إنشاء حساب دخول
-      const { data: existingEmp } = await supabase.from('employees').select('id').eq('tenant_id', tenant.id).eq('name', fullName).eq('is_active', true).maybeSingle()
-      let newEmp = existingEmp
-      if (!existingEmp) {
-        const limitCheck = await assertTenantUserLimit(supabase, tenant.id, (tenant as { max_users?: number }).max_users)
-        if (!limitCheck.ok) { toast.error(limitCheck.error); setSaving(false); return }
-
-        const loginUsername = normalizeLoginUsername(String(empNum))
-        const tempPassword = await hashPassword(crypto.randomUUID())
-        const { data: createdEmp } = await supabase.from('employees').insert({
-          tenant_id: tenant.id, name: fullName,
-          role: form.job_title || 'موظف',
-          username: loginUsername, password: tempPassword,
-          permissions: [], is_active: true,
-        }).select('id').single()
-        newEmp = createdEmp
-      }
-
-      // إدراج في hr_employees مع حفظ الاسم الكامل
+      // The HR file remains independent of account creation and activation.
       const hrPayload = {
         tenant_id: tenant.id, 
-        employee_id: newEmp?.id || null,
+        email: form.email.trim(),
+        wathiq_login_email: form.wathiq_login_email.trim().toLowerCase(),
+        joining_method: form.joining_method,
         employee_number: empNum,
         name: fullName, // ✅ إضافة الاسم الكامل
         first_name: form.first_name.trim(), 
@@ -193,12 +179,8 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
         is_active: true,
       }
 
-      const { data: newHR, error } = await supabase.from('hr_employees').insert(hrPayload).select('id').single()
+      const { error } = await supabase.from('hr_employees').insert(hrPayload)
       if (error) throw error
-
-      if (newEmp?.id && newHR?.id) {
-        await supabase.from('employees').update({ hr_employee_id: newHR.id }).eq('id', newEmp.id)
-      }
 
       setSaved(true)
       toast.success(`✅ تم تعيين الموظف ${fullName} برقم ${empNum}`)
@@ -280,6 +262,23 @@ export default function HireEmployee({ onSuccess }: { onSuccess: () => void }) {
       </Section>
 
       {/* ٢ — البيانات الوظيفية */}
+      <Section title="التواصل والانضمام" icon={<User size={18} />} color="#1a56db">
+        <Field label="بريد التواصل" required>
+          <input type="email" dir="ltr" required value={form.email} onChange={event => set('email', event.target.value)} className="input" />
+        </Field>
+        <Field label="بريد الدخول المقترح لوثيق" required>
+          <input type="email" dir="ltr" required value={form.wathiq_login_email} onChange={event => set('wathiq_login_email', event.target.value)} className="input" />
+          <button type="button" className="btn btn-ghost btn-xs" onClick={() => set('wathiq_login_email', form.email)}>استخدام بريد التواصل</button>
+        </Field>
+        <Field label="طريقة الانضمام" required>
+          <select required value={form.joining_method} onChange={event => set('joining_method', JOINING_METHODS.find(method => method === event.target.value) ?? '')} className="select">
+            <option value="">اختر طريقة الانضمام</option>
+            {JOINING_METHODS.map(method => <option key={method}>{method}</option>)}
+          </select>
+        </Field>
+        <p className="text-sm">يحفظ التعيين ملف الموظف. يُدار حساب الدخول من إعدادات المستخدمين.</p>
+      </Section>
+
       <Section title="البيانات الوظيفية" icon={<Briefcase style={{ width: '18px', height: '18px' }} />} color="#7c3aed">
         <Field label="القسم" required>
           <select value={form.department} onChange={e => handleDeptChange(e.target.value)} className="select">

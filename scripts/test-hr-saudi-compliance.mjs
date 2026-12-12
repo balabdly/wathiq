@@ -10,7 +10,7 @@ function loadTypeScript(file) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText
   const exports = {}
-  runInNewContext(js, { exports, module: { exports } })
+  runInNewContext(js, { exports, module: { exports }, URL })
   return exports
 }
 const { calcGratuity, calcGOSI } = loadTypeScript('../src/app/(dashboard)/hr/hr_utils.ts')
@@ -237,4 +237,22 @@ test('payroll fetches complete approved sick-leave history for the selected comp
     ['in', 'employee_id', [42]],
     ['lte', 'start_date', '2026-01-31'],
   ])
+})
+
+const { createOfferEmailLink, getPrintableCompanyLogo, isRecruitmentEmail } =
+  loadTypeScript('../src/lib/hrRecruitment.ts')
+
+test('offer email encodes candidate data and rejects recipient and header injection', () => {
+  assert.equal(isRecruitmentEmail(' staff+onboard@example.com '), true)
+  assert.equal(createOfferEmailLink('staff@example.com\r\nBcc: other@example.com', 'Name', 'Role', 'Company'), null)
+  assert.equal(createOfferEmailLink('staff@example.com,other@example.com', 'Name', 'Role', 'Company'), null)
+  const link = createOfferEmailLink('staff+onboard@example.com', 'خالد', 'مهندس & مشرف', 'وثيق')
+  assert.match(link, /^mailto:staff%2Bonboard@example\.com\?subject=/)
+  assert.equal(new URL(link).searchParams.get('subject'), 'عرض وظيفي — مهندس & مشرف')
+})
+
+test('offer print accepts web logos and rejects unsafe URL schemes', () => {
+  assert.equal(getPrintableCompanyLogo('https://example.com/company.png'), 'https://example.com/company.png')
+  assert.equal(getPrintableCompanyLogo('javascript:alert(1)'), null)
+  assert.equal(getPrintableCompanyLogo(null), null)
 })
