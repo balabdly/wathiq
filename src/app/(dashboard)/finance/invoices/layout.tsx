@@ -77,7 +77,7 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     <SalesContext.Provider value={{ tenantId: tenant?.id || null, clients, projects, company, catalogItems, loading, reloadShared, reloadKpis }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
-        <div className="wq-finance-kpis">
+        <div className="wq-module-kpis">
           {[
             { label: 'إجمالي الفواتير',  value: kpis.totalInvoiced,  color: '#1a56db', bg: '#eff6ff' },
             { label: 'إجمالي المحصّل',   value: kpis.totalCollected, color: '#0ea77b', bg: '#ecfdf5' },

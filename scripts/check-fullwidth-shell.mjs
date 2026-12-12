@@ -34,5 +34,5 @@ assert.ok(moduleSection, 'Contextual module tabs must still exist')
 assert.doesNotMatch(moduleSection, /wq-back-to-apps|href="\/dashboard"/,
   'Section headers must not duplicate the home launcher link')
 assert.match(moduleSection, /<TabRow tabs=\{active\.tabs\}/,
-  'Preserve all app tabs and drop-down navigation')
+  'Preserve all app tabs and contextual navigation')
 console.log('Only one visible home affordance remains (upper-right home icon).')

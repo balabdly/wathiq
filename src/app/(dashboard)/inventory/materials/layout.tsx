@@ -2,23 +2,14 @@
 'use client'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
-import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Package } from 'lucide-react'
 import type { Warehouse } from './opsShared'
 import { MaterialsContext, type ProjectLite } from './MaterialsContext'
 
 // ملاحظة: useMaterials وتعريف Context في ملف MaterialsContext.tsx منفصل
 // لأن ملفات layout.tsx في Next.js App Router تسمح فقط بصادرة المكوّن الافتراضي
 // (تصدير named export من نفس layout.tsx يكسر البناء)
-
-const TABS = [
-  { href: '/inventory/materials/items',    label: 'الأرصدة',          emoji: '📦', color: '#1a56db' },
-  { href: '/inventory/materials/receive',  label: 'أذون الاستلام',    emoji: '📥', color: '#0ea77b' },
-  { href: '/inventory/materials/issue',    label: 'أذون الصرف',       emoji: '📤', color: '#c81e1e' },
-  { href: '/inventory/materials/transfer', label: 'التحويل والاستعارة', emoji: '🔄', color: '#0891b2' },
-]
 
 export default function MaterialsLayout({ children }: { children: React.ReactNode }) {
   const scope = useStore(state => `${state.tenant?.id ?? ''}:${state.activeBranch?.id ?? ''}`)
@@ -82,9 +73,6 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     return () => { window.clearTimeout(timer) }
   }, [pathname, reloadKpis])
 
-
-  const activeTab = TABS.find(t => pathname?.startsWith(t.href))
-
   return (
     <MaterialsContext.Provider value={{
       tenantId: tenant?.id || null, branchId: branchId ?? null,
@@ -92,19 +80,8 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
-        {/* ══ الهيدر ══ */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h1 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Package style={{ width: '20px', height: '20px', color: '#1a56db' }} />
-              الأذون والأرصدة
-            </h1>
-            <p style={{ color: 'var(--text3)', fontSize: '0.82rem', marginTop: '2px' }}>متابعة الأرصدة · أذون الاستلام · أذون الصرف · التحويل والاستعارة — تعريف الأصناف من المستودعات والأصناف</p>
-          </div>
-        </div>
-
         {/* ══ بطاقات KPI ══ */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
+        <div className="wq-module-kpis">
           {[
             { label: 'إجمالي المواد',   value: kpis.total, color: '#1a56db', bg: '#eff6ff' },
             { label: 'مواد نفدت',       value: kpis.out,   color: '#c81e1e', bg: '#fef2f2' },
@@ -118,26 +95,10 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
           ))}
         </div>
 
-        {/* ══ شريط التبويبات — روابط حقيقية (زر الرجوع بالمتصفح يشتغل، وكل تبويب رابط مستقل) ══ */}
-        <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '6px', borderRadius: '14px', width: 'fit-content', flexWrap: 'wrap' }}>
-          {TABS.map(t => {
-            const active = pathname?.startsWith(t.href)
-            return (
-              <Link key={t.href} href={t.href}
-                style={{ padding: '8px 16px', borderRadius: '10px', fontSize: '0.875rem', fontWeight: 600, textDecoration: 'none', transition: 'all 0.2s',
-                  background: active ? t.color : 'transparent',
-                  color: active ? 'white' : 'var(--text3)',
-                  boxShadow: active ? '0 2px 8px ' + t.color + '44' : 'none' }}>
-                {t.emoji} {t.label}
-              </Link>
-            )
-          })}
-        </div>
-
         {/* ══ محتوى التبويب الحالي ══ */}
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>
-            <div style={{ width: '32px', height: '32px', border: '3px solid var(--border)', borderTopColor: (activeTab?.color || '#1a56db'), borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
+            <div style={{ width: '32px', height: '32px', border: '3px solid var(--border)', borderTopColor: 'var(--primary)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
           </div>
         ) : children}
 

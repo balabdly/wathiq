@@ -63,7 +63,7 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         {/* KPIs */}
-        <div className="wq-finance-kpis">
+        <div className="wq-module-kpis">
           {[
             { label: 'الرصيد الإجمالي',     value: netBalance.toLocaleString(),   color: 'white',   bg: 'linear-gradient(135deg, #1a56db, #3b82f6)' },
             { label: 'عدد الحسابات',        value: String(cashAccounts.length),   color: '#1a56db', bg: '#eff6ff' },

@@ -88,14 +88,12 @@ export const WATHIQ_APPS: WathiqApp[] = [
     ],
     subGroups: [
       { prefix: '/finance/invoices', label: 'المبيعات', tabs: [
-        { label: 'نظرة عامة', href: '/finance/invoices' },
         { label: 'الفواتير', href: '/finance/invoices/list' },
         { label: 'العملاء', href: '/finance/invoices/clients' },
         { label: 'عروض الأسعار', href: '/finance/invoices/quotations' },
         { label: 'الإشعارات الدائنة', href: '/finance/invoices/credit-notes' },
       ] },
       { prefix: '/finance/purchases', label: 'المشتريات', tabs: [
-        { label: 'نظرة عامة', href: '/finance/purchases' },
         { label: 'أوامر الشراء', href: '/finance/purchases/orders' },
         { label: 'الموردون', href: '/finance/purchases/vendors' },
         { label: 'فواتير الموردين', href: '/finance/purchases/invoices' },
@@ -103,20 +101,17 @@ export const WATHIQ_APPS: WathiqApp[] = [
         { label: 'الإشعارات المدينة', href: '/finance/purchases/debitnotes' },
       ] },
       { prefix: '/finance/expenses', label: 'المصروفات', tabs: [
-        { label: 'نظرة عامة', href: '/finance/expenses' },
         { label: 'سجل المصروفات', href: '/finance/expenses/list' },
         { label: 'المدفوعات', href: '/finance/expenses/payments' },
         { label: 'المقبوضات', href: '/finance/expenses/receipts' },
         { label: 'التحليل', href: '/finance/expenses/analysis' },
       ] },
       { prefix: '/finance/treasury', label: 'الخزينة', tabs: [
-        { label: 'نظرة عامة', href: '/finance/treasury' },
         { label: 'الحسابات', href: '/finance/treasury/accounts' },
         { label: 'التحويلات', href: '/finance/treasury/transfers' },
         { label: 'العهد', href: '/finance/treasury/custody' },
       ] },
       { prefix: '/finance/accounting', label: 'الحسابات العامة', tabs: [
-        { label: 'نظرة عامة', href: '/finance/accounting' },
         { label: 'دليل الحسابات', href: '/finance/accounting/chart' },
         { label: 'القيود اليومية', href: '/finance/accounting/journal' },
         { label: 'مراكز التكلفة', href: '/finance/accounting/cost-centers' },
@@ -138,11 +133,10 @@ export const WATHIQ_APPS: WathiqApp[] = [
     ],
     subGroups: [
       { prefix: '/inventory/materials', label: 'الأذون والأرصدة', tabs: [
-        { label: 'الرئيسية', href: '/inventory/materials' },
-        { label: 'الأصناف', href: '/inventory/materials/items' },
-        { label: 'استلام', href: '/inventory/materials/receive' },
-        { label: 'صرف', href: '/inventory/materials/issue' },
-        { label: 'تحويل', href: '/inventory/materials/transfer' },
+        { label: 'الأرصدة', href: '/inventory/materials/items' },
+        { label: 'أذون الاستلام', href: '/inventory/materials/receive' },
+        { label: 'أذون الصرف', href: '/inventory/materials/issue' },
+        { label: 'التحويل والاستعارة', href: '/inventory/materials/transfer' },
       ] },
     ],
   },

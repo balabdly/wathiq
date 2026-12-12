@@ -3,16 +3,16 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  ChevronDown, LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag,
+  LayoutGrid, Menu, LayoutDashboard, Rocket, ClipboardList, Hammer, Flag,
   UsersRound, UserRound, CalendarDays, Wallet, FileText, BarChart3, Settings2,
   ShoppingCart, Package, Warehouse, Truck, ShieldCheck, CheckCircle2, ClipboardCheck,
   Landmark, Receipt, ChevronLeft, BriefcaseBusiness, TrendingUp, BookOpen, type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import {
   getActiveTab, getActiveWathiqApp, getAllowedWathiqApps,
-  type AppTab, type WathiqApp,
+  type AppTab,
 } from '@/lib/app-navigation'
 
 /** Lightweight, always available application switcher (no database requests). */
@@ -72,6 +72,11 @@ const PROJECT_STAGE_ICONS: Record<string, LucideIcon> = {
  */
 const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
   '/projects/teams': UsersRound,
+  '/operations': ClipboardList,
+  '/operations/planning': CalendarDays,
+  '/operations/execution': Hammer,
+  '/operations/close': ClipboardCheck,
+  '/operations/claims': Receipt,
   '/finance': LayoutDashboard,
   '/finance/invoices': Receipt,
   '/finance/expenses': Wallet,
@@ -137,145 +142,34 @@ export function iconForAppTab(href: string, appId: string, fallback: LucideIcon)
   return COMMON_TAB_ICONS[href] || fallback
 }
 
-type OpenTabMenu = {
-  href: string
-  pathname: string
-  right: number
-}
-
-/**
- * Parent tabs remain regular navigation links. The neighboring chevron opens
- * their existing child routes without an extra row of tabs.
- *
- * The dropdown is a sibling of the horizontal scroller so it cannot be
- * clipped by overflow-x: auto, even on narrow mobile screens.
- */
-function TabRow({
-  tabs, pathname, label, subGroups, appId, appIcon,
-}: {
+function TabRow({ tabs, pathname, label, selected, appId, appIcon }: {
   tabs: AppTab[]
   pathname: string
   label: string
-  subGroups?: WathiqApp['subGroups']
+  selected?: AppTab
   appId: string
   appIcon: LucideIcon
 }) {
-  const selected = getActiveTab(tabs, pathname, subGroups)
-  const [opened, setOpened] = useState<OpenTabMenu | null>(null)
-  const zoneRef = useRef<HTMLDivElement>(null)
-  const toggleRef = useRef<HTMLButtonElement | null>(null)
-  const currentMenu = opened?.pathname === pathname ? opened : null
-  const expandedGroup = subGroups?.find(group => group.prefix === currentMenu?.href)
-
-  useEffect(() => {
-    if (!currentMenu) return
-
-    const onOutsideClick = (event: PointerEvent) => {
-      if (!zoneRef.current?.contains(event.target as Node)) setOpened(null)
-    }
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setOpened(null)
-      toggleRef.current?.focus()
-    }
-    document.addEventListener('pointerdown', onOutsideClick)
-    document.addEventListener('keydown', onEscape)
-    return () => {
-      document.removeEventListener('pointerdown', onOutsideClick)
-      document.removeEventListener('keydown', onEscape)
-    }
-  }, [currentMenu])
-
-  function toggleDropdown(href: string, button: HTMLButtonElement) {
-    if (currentMenu?.href === href) {
-      setOpened(null)
-      return
-    }
-    const zoneRect = zoneRef.current?.getBoundingClientRect()
-    const buttonRect = button.getBoundingClientRect()
-    const availableWidth = zoneRect?.width ?? 320
-    const menuWidth = Math.min(286, availableWidth - 16, window.innerWidth - 24)
-    const idealRight = zoneRect ? zoneRect.right - buttonRect.right : 8
-    const right = Math.max(8, Math.min(idealRight, availableWidth - menuWidth - 8))
-    toggleRef.current = button
-    setOpened({ href, pathname, right })
-  }
-
   return (
-    <div className="wq-tab-zone wq-unified-tab-zone" ref={zoneRef}>
+    <div className="wq-unified-tab-zone">
       <nav aria-label={label} className="wq-tab-scroll">
         {tabs.map(tab => {
           const TabIcon = iconForAppTab(tab.href, appId, appIcon)
           const active = selected?.href === tab.href
-          const group = subGroups?.find(item => item.prefix === tab.href)
-          const expanded = currentMenu?.href === tab.href
-          if (!group || group.tabs.length === 0) {
-            return (
-              <Link
-                key={tab.href}
-                href={tab.href}
-                prefetch={false}
-                className={`wq-module-tab ${active ? 'is-active' : ''}`}
-                aria-current={active ? (appId === 'finance' && pathname !== tab.href ? 'location' : 'page') : undefined}
-                title={tab.label}
-              >
-                <TabIcon size={17} strokeWidth={2} aria-hidden="true" />
-                {tab.label}
-              </Link>
-            )
-          }
-          const menuId = `wq-tab-children-${tab.href.replace(/[^a-z0-9]+/gi, '-')}`
           return (
-            <div key={tab.href} className={`wq-tab-entry ${active ? 'is-active' : ''}`}>
-              <Link
-                href={tab.href}
-                prefetch={false}
-                className="wq-module-tab"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setOpened(null)}
-              >
-                {TabIcon && <TabIcon size={17} strokeWidth={2} aria-hidden="true" />}
-                {tab.label}
-              </Link>
-              <button
-                type="button"
-                className={`wq-tab-chevron ${expanded ? 'is-open' : ''}`}
-                onClick={event => toggleDropdown(tab.href, event.currentTarget)}
-                aria-label={`عرض فروع ${tab.label}`}
-                aria-expanded={expanded}
-                aria-controls={expanded ? menuId : undefined}
-              >
-                <ChevronDown size={15} aria-hidden="true" />
-              </button>
-            </div>
+            <Link
+              key={tab.href}
+              href={tab.href}
+              prefetch={false}
+              className={`wq-module-tab ${active ? 'is-active' : ''}`}
+              aria-current={active ? (pathname === tab.href ? 'page' : 'location') : undefined}
+            >
+              <TabIcon size={17} strokeWidth={2} aria-hidden="true" />
+              {tab.label}
+            </Link>
           )
         })}
       </nav>
-      {currentMenu && expandedGroup && (
-        <nav
-          id={`wq-tab-children-${expandedGroup.prefix.replace(/[^a-z0-9]+/gi, '-')}`}
-          className="wq-tab-dropdown"
-          aria-label={`فروع ${expandedGroup.label}`}
-          style={{ right: currentMenu.right }}
-        >
-          <div className="wq-tab-dropdown-title">{expandedGroup.label}</div>
-          {expandedGroup.tabs.map(child => {
-            const isActive = getActiveTab(expandedGroup.tabs, pathname)?.href === child.href
-            return (
-              <Link
-                key={child.href}
-                href={child.href}
-                prefetch={false}
-                className={`wq-tab-dropdown-link ${isActive ? 'is-active' : ''}`}
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => setOpened(null)}
-              >
-                {child.label}
-              </Link>
-            )
-          })}
-        </nav>
-      )}
     </div>
   )
 }
@@ -287,12 +181,11 @@ export function ModuleTabs() {
   const tenant = useStore(state => state.tenant)
   const active = getActiveWathiqApp(pathname)
   const allowed = getAllowedWathiqApps(currentUser, tenant)
-  const financeNavigation = useRef<HTMLDivElement>(null)
+  const navigation = useRef<HTMLDivElement>(null)
   const visible = allowed.some(app => app.id === active?.id)
-  const isFinance = active?.id === 'finance'
 
   useEffect(() => {
-    const currentLinks = financeNavigation.current?.querySelectorAll<HTMLElement>('nav [aria-current]')
+    const currentLinks = navigation.current?.querySelectorAll<HTMLElement>('nav [aria-current]')
     currentLinks?.forEach(link => {
       const row = link.closest('nav')
       if (!row) return
@@ -302,65 +195,47 @@ export function ModuleTabs() {
         : item.right > bounds.right ? item.right - bounds.right + 6 : 0
       if (left !== 0) row.scrollBy({ left })
     })
-  }, [pathname, isFinance, visible])
+  }, [pathname, visible])
 
   if (!active || !visible) return null
 
   const Icon = active.icon
-  const currentSection = isFinance ? getActiveTab(active.tabs, pathname) : undefined
+  const currentSection = getActiveTab(active.tabs, pathname, active.subGroups)
   const sectionGroup = active.subGroups?.find(group => group.prefix === currentSection?.href)
-  // Finance section roots redirect to their default child pages.
-  const sectionTabs = sectionGroup?.tabs.filter(tab => tab.href !== sectionGroup.prefix) ?? []
+  const sectionTabs = sectionGroup?.tabs ?? []
   const currentPage = getActiveTab(sectionTabs, pathname)
 
-  if (isFinance) {
-    return (
-      <div className="wq-module-navigation wq-unified-navigation wq-finance-navigation" ref={financeNavigation}>
-        <div className="wq-module-heading">
-          <div className={`wq-module-heading-icon wq-tone-${active.tone}`} aria-hidden="true">
-            <Icon size={21} strokeWidth={1.9} />
-          </div>
-          <div className="wq-finance-location">
-            <strong>{active.label}</strong>
-            {sectionGroup && (
-              <>
-                <ChevronLeft size={15} aria-hidden="true" />
-                <span>{sectionGroup.label}</span>
-              </>
-            )}
-          </div>
-        </div>
-        <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} appId={active.id} appIcon={active.icon} />
-        {sectionGroup && (
-          <nav className="wq-finance-subtabs" aria-label={`صفحات ${sectionGroup.label}`}>
-            {sectionTabs.map(tab => (
-              <Link
-                key={tab.href}
-                href={tab.href}
-                prefetch={false}
-                aria-current={currentPage?.href === tab.href ? (pathname === tab.href ? 'page' : 'location') : undefined}
-              >
-                {tab.label}
-              </Link>
-            ))}
-          </nav>
-        )}
-      </div>
-    )
-  }
-
   return (
-    <div className="wq-module-navigation wq-unified-navigation">
+    <div className="wq-module-navigation wq-unified-navigation" ref={navigation}>
       <div className="wq-module-heading">
         <div className={`wq-module-heading-icon wq-tone-${active.tone}`} aria-hidden="true">
           <Icon size={21} strokeWidth={1.9} />
         </div>
-        <div className="wq-module-heading-text">
+        <div className="wq-module-location">
           <strong>{active.label}</strong>
-          <span>{active.description}</span>
+          {sectionGroup && (
+            <>
+              <ChevronLeft size={15} aria-hidden="true" />
+              <span>{sectionGroup.label}</span>
+            </>
+          )}
         </div>
       </div>
-      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} subGroups={active.subGroups} appId={active.id} appIcon={active.icon} />
+      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} selected={currentSection} appId={active.id} appIcon={active.icon} />
+      {sectionGroup && (
+        <nav className="wq-module-subtabs" aria-label={`صفحات ${sectionGroup.label}`}>
+          {sectionTabs.map(tab => (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              prefetch={false}
+              aria-current={currentPage?.href === tab.href ? (pathname === tab.href ? 'page' : 'location') : undefined}
+            >
+              {tab.label}
+            </Link>
+          ))}
+        </nav>
+      )}
     </div>
   )
 }

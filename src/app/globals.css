@@ -1231,14 +1231,6 @@ body { background: var(--bg); }
   color: #fff;
   background: linear-gradient(145deg, var(--tile-a,#6092e0), var(--tile-b,#2e66b5));
 }
-.wq-module-heading-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-.wq-module-heading-text strong { font-size: .88rem; color: #19304a; line-height: 1.5; }
-.wq-module-heading-text span { font-size: .68rem; color: #8492a3; }
 .wq-back-to-apps {
   display: inline-flex;
   flex: 0 0 auto;
@@ -1382,8 +1374,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   .wq-module-navigation { top: 69px; }
   .wq-module-heading { padding: 7px 12px 3px; }
   .wq-module-heading-icon { width: 34px; height: 34px; border-radius: 10px; }
-  .wq-module-heading-text strong { font-size: .8rem; }
-  .wq-module-heading-text span { display: none; }
   .wq-tab-scroll { padding: 0 12px; }
   .wq-module-tab { min-height: 39px; padding: 8px 11px; font-size: .75rem; }
   .wq-module-subnav { padding-inline-start: 12px; }
@@ -1411,115 +1401,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   .wq-sidebar-desktop, .wq-module-navigation, .wq-legacy-overlay,
   .wq-legacy-drawer { display: none !important; }
   .wq-main { margin: 0 !important; width: 100% !important; }
-}
-
-
-/* Nested operations appear directly beneath their parent tabs.
-   The popup is placed outside the horizontal scroll viewport to avoid
-   clipping and never loads any page until the user selects a link. */
-.wq-tab-zone {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-}
-.wq-tab-entry {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: stretch;
-  border-bottom: 3px solid transparent;
-  border-radius: 7px 7px 0 0;
-  white-space: nowrap;
-}
-.wq-tab-entry > .wq-module-tab {
-  min-height: 39px;
-  border-bottom: none;
-  padding-inline-end: 7px;
-}
-.wq-tab-entry:hover,
-.wq-tab-entry.is-active {
-  background: #f4f8ff;
-}
-.wq-tab-entry.is-active {
-  border-bottom-color: #2d70db;
-}
-.wq-tab-entry.is-active > .wq-module-tab {
-  color: #215bbb;
-}
-.wq-tab-chevron {
-  min-width: 29px;
-  padding: 8px 7px;
-  border: 0;
-  background: transparent;
-  color: #64758a;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  transition: color .13s, transform .13s;
-}
-.wq-tab-chevron:hover,
-.wq-tab-chevron.is-open {
-  color: #205bb6;
-}
-.wq-tab-chevron.is-open svg {
-  transform: rotate(180deg);
-}
-.wq-tab-dropdown {
-  position: absolute;
-  top: calc(100% - 1px);
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(286px, calc(100vw - 24px));
-  padding: 8px;
-  max-height: min(400px, 67vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: #fff;
-  border: 1px solid #dce5f2;
-  border-radius: 0 0 14px 14px;
-  box-shadow: 0 18px 36px rgba(20,44,80,.16);
-  text-align: right;
-}
-.wq-tab-dropdown-title {
-  padding: 6px 11px 8px;
-  color: #7c8ca2;
-  font-size: .71rem;
-  font-weight: 700;
-  border-bottom: 1px solid #edf2f8;
-  margin-bottom: 3px;
-}
-.wq-tab-dropdown-link {
-  color: #324c69;
-  text-decoration: none !important;
-  font-size: .81rem;
-  line-height: 1.5;
-  font-weight: 600;
-  padding: 10px 12px;
-  border-radius: 9px;
-  display: block;
-  white-space: normal;
-}
-.wq-tab-dropdown-link:hover,
-.wq-tab-dropdown-link:focus-visible {
-  color: #215bbb;
-  background: #eef5ff;
-}
-.wq-tab-dropdown-link.is-active {
-  color: #205cb5;
-  background: #edf4ff;
-  border-right: 3px solid #3375d6;
-}
-@media (max-width: 768px) {
-  .wq-tab-entry > .wq-module-tab { min-height: 36px; }
-  .wq-tab-chevron { min-width: 28px; padding-inline: 6px; }
-  .wq-tab-dropdown {
-    width: min(280px, calc(100vw - 24px));
-    max-height: min(360px, 60vh);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .wq-tab-chevron { transition: none; }
 }
 
 
@@ -1570,51 +1451,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   color: #fff;
   box-shadow: 0 3px 10px rgba(34,94,197,.23);
 }
-.wq-unified-tab-zone .wq-tab-entry {
-  gap: 0;
-  border: 0;
-  border-radius: 10px;
-}
-.wq-unified-tab-zone .wq-tab-entry > .wq-module-tab {
-  padding-inline-end: 4px;
-  border-radius: 10px;
-}
-.wq-unified-tab-zone .wq-tab-entry .wq-tab-chevron {
-  display: grid;
-  min-width: 32px;
-  margin-inline-start: 0;
-  padding-inline: 8px;
-  border-radius: 9px;
-  color: #65788d;
-}
-.wq-unified-tab-zone .wq-tab-entry:hover {
-  background: rgba(255,255,255,.75);
-}
-.wq-unified-tab-zone .wq-tab-entry.is-active {
-  background: linear-gradient(140deg,#2a70d8,#195bc4);
-  box-shadow: 0 3px 10px rgba(34,94,197,.23);
-}
-.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-module-tab,
-.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-tab-chevron {
-  color: #fff;
-}
-.wq-unified-tab-zone .wq-tab-entry.is-active:hover {
-  background: linear-gradient(140deg,#2a70d8,#195bc4);
-}
-.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-module-tab:hover {
-  background: transparent;
-  color: #fff;
-}
-.wq-unified-tab-zone .wq-tab-entry:not(.is-active) > .wq-module-tab:hover {
-  background: transparent;
-}
-.wq-unified-tab-zone .wq-tab-entry.is-active > .wq-tab-chevron:hover {
-  color: #fff;
-}
-.wq-unified-tab-zone .wq-tab-dropdown {
-  top: calc(100% - 9px);
-  border-radius: 13px;
-}
 @media (max-width: 768px) {
   .wq-unified-navigation .wq-module-heading { padding-bottom: 7px; }
   .wq-unified-tab-zone .wq-tab-scroll {
@@ -1630,9 +1466,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
     padding: 8px 10px;
     gap: 5px;
     font-size: .76rem;
-  }
-  .wq-unified-tab-zone .wq-tab-entry > .wq-module-tab {
-    padding-inline-end: 2px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1839,16 +1672,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   .wq-no-sidebar-shell .wq-content { max-width: none; }
 }
 
-/* Finance navigation uses the launcher icon language at both levels. */
-.wq-finance-navigation {
-  --finance-gutter: clamp(18px, 3vw, 46px);
-  --finance-ink: #173452;
-  --finance-accent: #1e56a8;
+/* Application navigation follows the launcher at both levels. */
+.wq-unified-navigation {
+  --module-gutter: clamp(18px, 3vw, 46px);
+  --module-ink: #173452;
+  --module-accent: #1e56a8;
 }
-.wq-finance-navigation .wq-module-heading {
-  padding: 12px var(--finance-gutter) 10px;
+.wq-unified-navigation .wq-module-heading {
+  padding: 12px var(--module-gutter) 10px;
 }
-.wq-finance-location {
+.wq-module-location {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1856,33 +1689,33 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   color: #526780;
   font-size: .81rem;
 }
-.wq-finance-location strong {
-  color: var(--finance-ink);
+.wq-module-location strong {
+  color: var(--module-ink);
   font-size: .96rem;
 }
-.wq-finance-location svg { color: #7890ac; }
-.wq-finance-navigation .wq-tab-scroll {
-  max-width: calc(100% - 2 * var(--finance-gutter));
-  margin-inline-start: var(--finance-gutter);
+.wq-module-location svg { color: #7890ac; }
+.wq-unified-navigation .wq-tab-scroll {
+  max-width: calc(100% - 2 * var(--module-gutter));
+  margin-inline-start: var(--module-gutter);
   border-color: #e1e9f4;
   background: #f1f5fb;
 }
-.wq-finance-navigation .wq-module-tab.is-active {
+.wq-unified-navigation .wq-module-tab.is-active {
   background: #204c84;
   box-shadow: 0 2px 5px #1734522e;
 }
-.wq-finance-subtabs {
+.wq-module-subtabs {
   display: flex;
   align-items: stretch;
   gap: 8px;
-  padding-inline: var(--finance-gutter);
+  padding-inline: var(--module-gutter);
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scrollbar-width: thin;
   scrollbar-color: #b7c8df transparent;
   border-top: 1px solid #eaf0f7;
 }
-.wq-finance-subtabs a {
+.wq-module-subtabs a {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -1895,35 +1728,35 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   font-size: .81rem;
   font-weight: 650;
 }
-.wq-finance-subtabs a:hover {
+.wq-module-subtabs a:hover {
   background: #f3f7fd;
-  color: var(--finance-accent);
+  color: var(--module-accent);
 }
-.wq-finance-subtabs a[aria-current] {
-  color: var(--finance-accent);
+.wq-module-subtabs a[aria-current] {
+  color: var(--module-accent);
   background: #eef5ff;
   border-block-end-color: currentColor;
   font-weight: 750;
 }
-.wq-finance-navigation a:focus-visible {
-  outline: 2px solid var(--finance-accent);
+.wq-unified-navigation a:focus-visible {
+  outline: 2px solid var(--module-accent);
   outline-offset: -3px;
 }
-.wq-finance-navigation .wq-module-tab.is-active:focus-visible { outline-color: #fff; }
-.wq-finance-kpis {
+.wq-unified-navigation .wq-module-tab.is-active:focus-visible { outline-color: #fff; }
+.wq-module-kpis {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
   gap: 12px;
 }
 @media (max-width: 768px) {
-  .wq-finance-navigation { --finance-gutter: 10px; }
-  .wq-finance-navigation .wq-module-heading { padding-block: 8px; }
-  .wq-finance-navigation .wq-module-heading-icon { width: 32px; height: 32px; border-radius: 9px; }
-  .wq-finance-navigation .wq-module-heading-icon svg { width: 17px; height: 17px; }
-  .wq-finance-location { font-size: .75rem; }
-  .wq-finance-location strong { font-size: .85rem; }
-  .wq-finance-navigation .wq-module-tab { min-height: 44px; }
-  .wq-finance-subtabs { gap: 4px; }
-  .wq-finance-subtabs a { padding-inline: 10px; }
-  .wq-finance-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wq-unified-navigation { --module-gutter: 10px; }
+  .wq-unified-navigation .wq-module-heading { padding-block: 8px; }
+  .wq-unified-navigation .wq-module-heading-icon { width: 32px; height: 32px; border-radius: 9px; }
+  .wq-unified-navigation .wq-module-heading-icon svg { width: 17px; height: 17px; }
+  .wq-module-location { font-size: .75rem; }
+  .wq-module-location strong { font-size: .85rem; }
+  .wq-unified-navigation .wq-module-tab { min-height: 44px; }
+  .wq-module-subtabs { gap: 4px; }
+  .wq-module-subtabs a { padding-inline: 10px; }
+  .wq-module-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
