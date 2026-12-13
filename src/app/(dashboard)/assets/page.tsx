@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { getErrorMessage } from '@/lib/utils'
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
@@ -480,22 +481,12 @@ function TenantAssets({ tenantId }: { tenantId?: string }) {
         </button>
       </div>
 
-      {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'إجمالي التكلفة',     value: fmt(totalCost),   color: '#7c3aed', bg: '#f5f3ff', icon: '📦' },
-          { label: 'مجمع الإهلاك',       value: fmt(totalAccum),  color: '#e6820a', bg: '#fffbeb', icon: '📉' },
-          { label: 'القيمة الدفترية',    value: fmt(totalBook),   color: '#1a56db', bg: '#eff6ff', icon: '💰' },
-          { label: 'أصول نشطة',          value: String(activeCount), color: '#0ea77b', bg: '#ecfdf5', icon: '✅', isCount: true },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginBottom: '6px' }}>{kpi.icon} {kpi.label}</div>
-            <div style={{ fontSize: kpi.isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>
-              {kpi.isCount ? kpi.value : kpi.value + ' ر.س'}
-            </div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي تكلفة الأصول', value: totalCost, unit: 'ر.س' },
+        { label: 'مجمع الإهلاك', value: totalAccum, unit: 'ر.س' },
+        { label: 'القيمة الدفترية', value: totalBook, unit: 'ر.س' },
+        { label: 'الأصول النشطة', value: activeCount },
+      ]} />
 
       {/* فلاتر */}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>

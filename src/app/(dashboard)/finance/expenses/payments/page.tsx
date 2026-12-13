@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/expenses/payments/page.tsx
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Plus, X, Trash2, ArrowUpRight, ArrowDownRight } from 'lucide-react'
@@ -287,20 +288,11 @@ function ScopedVouchers() {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'إجمالي المدفوعات', value: totalVouchers, color: '#c81e1e', bg: '#c81e1e11' },
-          { label: 'عدد السندات', value: vouchers.length, color: '#374151', bg: '#f3f4f6', isCount: true },
-          { label: 'معتمدة', value: vouchers.filter(v => v.status === 'معتمد').length, color: '#0ea77b', bg: '#ecfdf5', isCount: true },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '14px 16px', background: kpi.bg }}>
-            <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>
-              {kpi.isCount ? kpi.value : fmt(Number(kpi.value)) + ' ر.س'}
-            </div>
-            <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي المدفوعات', value: totalVouchers, unit: 'ر.س' },
+        { label: 'عدد السندات', value: vouchers.length },
+        { label: 'معتمدة', value: vouchers.filter(v => v.status === 'معتمد').length },
+      ]} />
 
       {loading ? (
         <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>

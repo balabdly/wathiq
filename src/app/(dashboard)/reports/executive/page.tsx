@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
@@ -84,23 +85,9 @@ export default function ExecutiveReportsPage() {
         <div style={{ padding: '80px', textAlign: 'center', color: '#9ca3af' }}>جاري التحميل...</div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '14px' }}>
-            {kpis.map(k => {
-              const Icon = k.icon
-              return (
-                <Link key={k.label} href={k.href} style={{ textDecoration: 'none' }}>
-                  <div style={{
-                    padding: '18px', borderRadius: '14px', background: k.bg, border: `1px solid ${k.color}22`,
-                    transition: 'transform 0.15s', cursor: 'pointer',
-                  }}>
-                    <Icon style={{ width: '20px', height: '20px', color: k.color, marginBottom: '8px' }} />
-                    <div style={{ fontSize: '0.72rem', color: '#6b7280', marginBottom: '4px' }}>{k.label}</div>
-                    <div style={{ fontWeight: 800, fontSize: '1.15rem', color: k.color }}>{k.value}</div>
-                  </div>
-                </Link>
-              )
-            })}
-          </div>
+          <SummaryCards metrics={kpis.map(({ label, value, href, icon: Icon }) => ({
+            label, value, href, icon: <Icon />,
+          }))} />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '12px' }}>
             {quickLinks.map(l => (

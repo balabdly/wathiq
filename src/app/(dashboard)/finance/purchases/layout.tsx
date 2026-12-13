@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/purchases/layout.tsx
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -28,7 +29,7 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
   const [loading, setLoading]       = useState(true)
 
   // ══ بطاقات KPI — استعلام مجمّع خفيف مستقل عن ترقيم الجداول (يعطي الإجمالي الحقيقي دائماً) ══
-  const [kpis, setKpis] = useState<{ totalPO: number, totalInv: number, totalPaid: number, totalDue: number } | null>(null)
+  const [kpis, setKpis] = useState<{ totalPO: number, totalInv: number, totalDue: number } | null>(null)
 
   const reloadShared = useCallback(async () => {
     if (!tenantId) return
@@ -52,10 +53,9 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     const totalPO  = (poRes.data || []).reduce((s, p) => s + Number(p.total_amount), 0)
     const invData  = invRes.data || []
     const totalInv = invData.reduce((s, i) => s + Number(i.total_amount), 0)
-    const totalPaid= invData.filter((i) => i.status === 'مدفوعة').reduce((s, i) => s + Number(i.total_amount), 0)
     const totalDue = invData.filter((i) => i.status !== 'مدفوعة' && i.status !== 'ملغاة' && i.status !== 'مرتجعة').reduce((s, i) => s + Number(i.total_amount), 0)
     lastKpiLoadedAt.current = Date.now()
-    setKpis({ totalPO, totalInv, totalPaid, totalDue })
+    setKpis({ totalPO, totalInv, totalDue })
   }, [tenantId])
 
   useEffect(() => {
@@ -81,19 +81,11 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         {/* ══ بطاقات KPI — إجمالي حقيقي بغض النظر عن الترقيم ══ */}
-        <div className="wq-module-kpis" aria-busy={kpis === null}>
-          {[
-            { label: 'إجمالي أوامر الشراء', value: kpis?.totalPO,   color: '#e6820a', bg: '#fffbeb' },
-            { label: 'إجمالي الفواتير',     value: kpis?.totalInv,  color: '#c81e1e', bg: '#fef2f2' },
-            { label: 'إجمالي المدفوع',      value: kpis?.totalPaid, color: '#0ea77b', bg: '#ecfdf5' },
-            { label: 'المستحق للموردين',    value: kpis?.totalDue,  color: '#374151', bg: '#f3f4f6' },
-          ].map(kpi => (
-            <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value?.toLocaleString() ?? '—'} <span style={{ fontSize: '0.72rem', fontWeight: 400 }}>ر.س</span></div>
-              <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
-            </div>
-          ))}
-        </div>
+        {(pathname === '/finance/purchases/orders' || pathname === '/finance/purchases/invoices') && <SummaryCards busy={kpis === null} metrics={[
+          { label: 'إجمالي أوامر الشراء', value: kpis?.totalPO, unit: 'ر.س' },
+          { label: 'إجمالي فواتير الموردين', value: kpis?.totalInv, unit: 'ر.س' },
+          { label: 'المستحق للموردين', value: kpis?.totalDue, unit: 'ر.س', tone: kpis && kpis.totalDue > 0 ? 'warning' : undefined },
+        ]} />}
 
         {/* ══ محتوى التبويب الحالي ══ */}
         {loading ? (

@@ -1,8 +1,9 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { Truck, Wrench, AlertTriangle, Fuel, FileWarning, CheckCircle } from 'lucide-react'
+import { Truck, Wrench, AlertTriangle, Fuel, FileWarning } from 'lucide-react'
 import Link from 'next/link'
 import { fmt, STATUS_STYLE, complianceStatusFromExpiry } from '@/lib/fleet-types'
 import { FleetPageHeader } from './FleetPageHeader'
@@ -76,20 +77,11 @@ export default function FleetDashboardPage() {
         title="لوحة قيادة الأسطول"
         description="متابعة المعدات والشاحنات والسيارات — تشغيل، صيانة، وقود، امتثال"
       />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'إجمالي الأسطول', value: String(units.length), icon: Truck, color: '#0d9488', bg: '#f0fdfa' },
-          { label: 'متاح للتشغيل', value: String(byStatus('متاح')), icon: CheckCircle, color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'أوامر عمل مفتوحة', value: String(openWO), icon: Wrench, color: '#e6820a', bg: '#fffbeb' },
-          { label: 'موقوف اليوم (DVIR)', value: String(stoppedToday), icon: AlertTriangle, color: '#c81e1e', bg: '#fef2f2' },
-        ].map(k => (
-          <div key={k.label} className="card" style={{ padding: '16px', background: k.bg }}>
-            <k.icon style={{ width: '18px', height: '18px', color: k.color, marginBottom: '6px' }} />
-            <div style={{ fontSize: '1.8rem', fontWeight: 800, color: k.color }}>{k.value}</div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>{k.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'متاح للتشغيل', value: byStatus('متاح'), detail: `من أصل ${units.length} وحدة`, icon: <Truck /> },
+        { label: 'أوامر صيانة مفتوحة', value: openWO, tone: openWO > 0 ? 'warning' : undefined, icon: <Wrench /> },
+        { label: 'وحدات موقوفة اليوم', value: stoppedToday, tone: stoppedToday > 0 ? 'danger' : undefined, icon: <AlertTriangle /> },
+      ]} />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
         {[

@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
@@ -110,8 +111,6 @@ export default function VisitsPage() {
 
   // KPIs
   const openVisits    = visits.filter(v => v.status === 'مفتوح').length
-  const safetyCount   = visits.filter(v => v.type === 'سلامة').length
-  const qualityCount  = visits.filter(v => v.type === 'جودة').length
 
   // أنواع موجودة في البيانات
   const existingTypes = Array.from(new Set(visits.map(v => v.type))).filter(Boolean)
@@ -158,21 +157,10 @@ export default function VisitsPage() {
         </div>
       </div>
 
-      {/* ══ KPIs ══ */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-        {[
-          { icon: '📋', value: visits.length, label: 'إجمالي الزيارات',   bg: '#f8f9fa', color: '#374151', border: '#e9ecef' },
-          { icon: '🔴', value: openVisits,    label: 'زيارات مفتوحة',     bg: openVisits > 0 ? '#fef2f2' : '#f0fdf4', color: openVisits > 0 ? '#b91c1c' : '#065f46', border: openVisits > 0 ? '#fecaca' : '#bbf7d0' },
-          { icon: '🛡️', value: safetyCount,   label: 'زيارات سلامة',     bg: '#fffbeb', color: '#92400e', border: '#fde68a' },
-          { icon: '🔍', value: qualityCount,  label: 'زيارات جودة',       bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
-        ].map((k, i) => (
-          <div key={i} className="card" style={{ padding: 14, background: k.bg, border: `1px solid ${k.border}`, textAlign: 'center' }}>
-            <div style={{ fontSize: 22, marginBottom: 4 }}>{k.icon}</div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: k.color }}>{k.value}</div>
-            <div style={{ fontSize: '0.7rem', color: '#374151', fontWeight: 600, marginTop: 2 }}>{k.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي الزيارات', value: visits.length },
+        { label: 'زيارات مفتوحة', value: openVisits, tone: openVisits > 0 ? 'warning' : undefined },
+      ]} />
 
       {/* ══ فلاتر ══ */}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>

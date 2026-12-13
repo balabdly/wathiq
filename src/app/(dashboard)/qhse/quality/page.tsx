@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import NextImage from 'next/image'
 import { useCallback, useEffect, useState } from 'react'
 import type { PostgrestError } from '@supabase/supabase-js'
@@ -1106,23 +1107,16 @@ export default function QualityPage() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: '8px' }}>
-        {[
-          { label: 'زيارات الجودة',       value: qualityVisits.length, color: '#1a56db', bg: '#eff6ff' },
-          { label: 'قيود مفتوحة',         value: openIssues,           color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'عدم مطابقات NCR',     value: ncrCount,             color: '#e6820a', bg: '#fffbeb' },
-          { label: 'تدقيق غير مطابق',     value: openAudits,           color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'CAPA مفتوحة',         value: openCapas,            color: '#7c3aed', bg: '#f5f3ff' },
-          { label: 'شكاوى مفتوحة',        value: openFeedbacks,        color: openFeedbacks > 0 ? '#c81e1e' : '#0ea77b', bg: openFeedbacks > 0 ? '#fef2f2' : '#ecfdf5' },
-          { label: 'موردون غير مؤهلين',   value: unqualifiedSuppliers, color: unqualifiedSuppliers > 0 ? '#c81e1e' : '#0ea77b', bg: unqualifiedSuppliers > 0 ? '#fef2f2' : '#ecfdf5' },
-          { label: 'KPI متأخر',           value: missedKpis,           color: missedKpis > 0 ? '#c81e1e' : '#0ea77b', bg: missedKpis > 0 ? '#fef2f2' : '#ecfdf5' },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '12px 8px', background: kpi.bg, textAlign: 'center' }}>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
-            <div style={{ fontSize: '0.65rem', color: 'var(--text3)', marginTop: '3px', lineHeight: 1.3 }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'زيارات الجودة', value: qualityVisits.length },
+        { label: 'قيود مفتوحة', value: openIssues, tone: openIssues > 0 ? 'warning' : undefined },
+        { label: 'عدم مطابقات NCR', value: ncrCount },
+        { label: 'تدقيق غير مطابق', value: openAudits },
+        { label: 'CAPA مفتوحة', value: openCapas, tone: openCapas > 0 ? 'warning' : undefined },
+        { label: 'شكاوى مفتوحة', value: openFeedbacks, tone: openFeedbacks > 0 ? 'warning' : undefined },
+        { label: 'موردون غير مؤهلين', value: unqualifiedSuppliers, tone: unqualifiedSuppliers > 0 ? 'danger' : undefined },
+        { label: 'KPI متأخر', value: missedKpis, tone: missedKpis > 0 ? 'danger' : undefined },
+      ]} />
 
       <div style={{ display: 'flex', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: '10px', overflowX: 'auto' }}>
         {TABS.map(t => (
@@ -1701,18 +1695,11 @@ export default function QualityPage() {
       {tab === 'kpis' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {kpis.length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-              {[
-                { label: 'مؤشرات محققة',    value: kpis.filter(k => k.status === 'محقق').length,        color: '#0ea77b', bg: '#ecfdf5', border: '#bbf7d0' },
-                { label: 'قيد التحقيق',     value: kpis.filter(k => k.status === 'قيد التحقيق').length, color: '#e6820a', bg: '#fffbeb', border: '#fde68a' },
-                { label: 'لم تتحقق / CAPA', value: kpis.filter(k => k.status === 'متأخر').length,       color: '#c81e1e', bg: '#fef2f2', border: '#fecaca' },
-              ].map((k, i) => (
-                <div key={i} className="card" style={{ padding: 14, background: k.bg, border: `1px solid ${k.border}`, textAlign: 'center' }}>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 800, color: k.color }}>{k.value}</div>
-                  <div style={{ fontSize: '0.72rem', color: '#374151', marginTop: 3 }}>{k.label}</div>
-                </div>
-              ))}
-            </div>
+            <SummaryCards metrics={[
+              { label: 'مؤشرات محققة', value: kpis.filter(k => k.status === 'محقق').length },
+              { label: 'قيد التحقيق', value: kpis.filter(k => k.status === 'قيد التحقيق').length },
+              { label: 'لم تتحقق / CAPA', value: kpis.filter(k => k.status === 'متأخر').length, tone: kpis.filter(k => k.status === 'متأخر').length > 0 ? 'danger' : undefined },
+            ]} />
           )}
           <div className="card" style={{ overflow: 'hidden' }}>
             {kpis.length === 0 ? (

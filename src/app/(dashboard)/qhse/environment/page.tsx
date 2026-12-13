@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useState, useEffect, useCallback } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -465,18 +466,11 @@ export default function EnvironmentPage() {
       {/* ══ تاب: النفايات ══ */}
       {tab === 'waste' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-            {[
-              { label: 'إجمالي النفايات', value: `${totalWaste.toFixed(1)} طن`, color: '#065f46', bg: '#f0fdf4', border: '#bbf7d0' },
-              { label: 'نفايات خطرة',     value: `${hazardousWaste.toFixed(1)} طن`, color: '#b91c1c', bg: '#fef2f2', border: '#fecaca' },
-              { label: 'معدل إعادة التدوير', value: wastes.filter(w => w.disposal_method === 'إعادة تدوير').reduce((s, w) => s + Number(w.quantity_ton), 0).toFixed(1) + ' طن', color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
-            ].map((k, i) => (
-              <div key={i} className="card" style={{ padding: 14, background: k.bg, border: `1px solid ${k.border}` }}>
-                <div style={{ fontSize: '1.4rem', fontWeight: 700, color: k.color }}>{k.value}</div>
-                <div style={{ fontSize: '0.72rem', color: '#374151', marginTop: 3 }}>{k.label}</div>
-              </div>
-            ))}
-          </div>
+          <SummaryCards metrics={[
+            { label: 'إجمالي النفايات', value: `${totalWaste.toFixed(1)} طن` },
+            { label: 'نفايات خطرة', value: `${hazardousWaste.toFixed(1)} طن`, tone: hazardousWaste > 0 ? 'danger' : undefined },
+            { label: 'كمية النفايات المعاد تدويرها', value: wastes.filter(w => w.disposal_method === 'إعادة تدوير').reduce((s, w) => s + Number(w.quantity_ton), 0).toFixed(1) + ' طن' },
+          ]} />
           <div className="card" style={{ overflow: 'hidden' }}>
             {wastes.length === 0 ? (
               <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}><div style={{ fontSize: 36, marginBottom: 10 }}>♻️</div><p>لا توجد سجلات نفايات</p></div>
@@ -556,18 +550,11 @@ export default function EnvironmentPage() {
       {/* ══ تاب: الانبعاثات ══ */}
       {tab === 'emissions' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-            {[
-              { label: 'Scope 1 — مباشر',       value: `${emissions.filter(e => e.scope === 'S1').reduce((s, e) => s + Number(e.quantity), 0).toFixed(1)} طن CO₂`, color: '#b91c1c', bg: '#fef2f2', border: '#fecaca' },
-              { label: 'Scope 2 — كهرباء',       value: `${emissions.filter(e => e.scope === 'S2').reduce((s, e) => s + Number(e.quantity), 0).toFixed(1)} طن CO₂`, color: '#92400e', bg: '#fffbeb', border: '#fde68a' },
-              { label: 'Scope 3 — غير مباشر',   value: `${emissions.filter(e => e.scope === 'S3').reduce((s, e) => s + Number(e.quantity), 0).toFixed(1)} طن CO₂`, color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
-            ].map((k, i) => (
-              <div key={i} className="card" style={{ padding: 14, background: k.bg, border: `1px solid ${k.border}` }}>
-                <div style={{ fontSize: '1.2rem', fontWeight: 700, color: k.color }}>{k.value}</div>
-                <div style={{ fontSize: '0.72rem', color: '#374151', marginTop: 3 }}>{k.label}</div>
-              </div>
-            ))}
-          </div>
+          <SummaryCards metrics={[
+            { label: 'Scope 1 — مباشر', value: `${emissions.filter(e => e.scope === 'S1').reduce((s, e) => s + Number(e.quantity), 0).toFixed(1)} طن CO₂` },
+            { label: 'Scope 2 — كهرباء', value: `${emissions.filter(e => e.scope === 'S2').reduce((s, e) => s + Number(e.quantity), 0).toFixed(1)} طن CO₂` },
+            { label: 'Scope 3 — غير مباشر', value: `${emissions.filter(e => e.scope === 'S3').reduce((s, e) => s + Number(e.quantity), 0).toFixed(1)} طن CO₂` },
+          ]} />
           <div className="card" style={{ overflow: 'hidden' }}>
             {emissions.length === 0 ? (
               <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}><div style={{ fontSize: 36, marginBottom: 10 }}>☁️</div><p>لا توجد سجلات انبعاثات</p></div>
@@ -608,18 +595,11 @@ export default function EnvironmentPage() {
       {/* ══ تاب: المياه ══ */}
       {tab === 'water' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-            {[
-              { label: 'إجمالي الاستهلاك',   value: `${totalWater.toFixed(0)} م³`,  color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' },
-              { label: 'المُعاد تدويرها',    value: `${waters.reduce((s, w) => s + Number(w.recycled_m3), 0).toFixed(0)} م³`, color: '#065f46', bg: '#f0fdf4', border: '#bbf7d0' },
-              { label: 'المُعالَجة قبل الصرف', value: `${waters.reduce((s, w) => s + Number(w.treated_m3), 0).toFixed(0)} م³`, color: '#92400e', bg: '#fffbeb', border: '#fde68a' },
-            ].map((k, i) => (
-              <div key={i} className="card" style={{ padding: 14, background: k.bg, border: `1px solid ${k.border}` }}>
-                <div style={{ fontSize: '1.4rem', fontWeight: 700, color: k.color }}>{k.value}</div>
-                <div style={{ fontSize: '0.72rem', color: '#374151', marginTop: 3 }}>{k.label}</div>
-              </div>
-            ))}
-          </div>
+          <SummaryCards metrics={[
+            { label: 'إجمالي الاستهلاك', value: `${totalWater.toFixed(0)} م³` },
+            { label: 'المُعاد تدويرها', value: `${waters.reduce((s, w) => s + Number(w.recycled_m3), 0).toFixed(0)} م³` },
+            { label: 'المُعالَجة قبل الصرف', value: `${waters.reduce((s, w) => s + Number(w.treated_m3), 0).toFixed(0)} م³` },
+          ]} />
           <div className="card" style={{ overflow: 'hidden' }}>
             {waters.length === 0 ? (
               <div style={{ textAlign: 'center', padding: 60, color: '#9ca3af' }}><div style={{ fontSize: 36, marginBottom: 10 }}>💧</div><p>لا توجد سجلات مياه</p></div>

@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -64,18 +65,10 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
   return (
     <CloseContext.Provider value={ctx}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-          {[
-            { label: 'في سلة الإغلاق', value: kpis.total, color: '#0ea77b', bg: '#ecfdf5' },
-            { label: 'جاهزة للاعتماد', value: kpis.ready, color: '#1a56db', bg: '#eff6ff' },
-            { label: 'بها موانع', value: kpis.blocked, color: '#c81e1e', bg: '#fef2f2' },
-          ].map(k => (
-            <div key={k.label} className="card" style={{ padding: '16px', background: k.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: k.color }}>{k.value}</div>
-              <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{k.label}</div>
-            </div>
-          ))}
-        </div>
+        <SummaryCards metrics={[
+          { label: 'جاهزة للاعتماد', value: kpis.ready, tone: kpis.ready > 0 ? 'warning' : undefined },
+          { label: 'بها موانع إغلاق', value: kpis.blocked, tone: kpis.blocked > 0 ? 'danger' : undefined },
+        ]} />
 
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>

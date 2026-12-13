@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useStore } from '@/hooks/useStore'
@@ -80,22 +81,14 @@ export default function ProjectProfitabilityPage() {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '12px' }}>
-        {[
-          { label: 'المشاريع', value: summary.projectCount, sub: `${summary.activeCount} نشط`, color: '#1a56db', bg: '#eff6ff' },
-          { label: 'إجمالي الإيراد', value: fmtMoney(summary.totalRevenue) + ' ر.س', color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'إجمالي التكاليف', value: fmtMoney(summary.totalCosts) + ' ر.س', color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'صافي الربح', value: fmtMoney(summary.totalProfit) + ' ر.س', color: summary.totalProfit >= 0 ? '#0ea77b' : '#c81e1e', bg: summary.totalProfit >= 0 ? '#ecfdf5' : '#fef2f2' },
-          { label: 'مشاريع رابحة', value: summary.profitProjects, sub: `${summary.lossProjects} خاسرة`, color: '#7c3aed', bg: '#f5f3ff' },
-          { label: 'متوسط الهامش', value: summary.avgMargin.toFixed(1) + '%', color: '#0891b2', bg: '#ecfeff' },
-        ].map(k => (
-          <div key={k.label} style={{ padding: '14px 16px', borderRadius: '12px', background: k.bg, border: '1px solid rgba(0,0,0,0.04)' }}>
-            <div style={{ fontSize: '0.72rem', color: '#6b7280', marginBottom: '4px' }}>{k.label}</div>
-            <div style={{ fontWeight: 800, fontSize: '1.05rem', color: k.color }}>{k.value}</div>
-            {k.sub && <div style={{ fontSize: '0.68rem', color: '#9ca3af', marginTop: '2px' }}>{k.sub}</div>}
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'المشاريع', value: summary.projectCount, detail: `${summary.activeCount} نشط` },
+        { label: 'إجمالي الإيراد', value: fmtMoney(summary.totalRevenue) + ' ر.س' },
+        { label: 'إجمالي التكاليف', value: fmtMoney(summary.totalCosts) + ' ر.س' },
+        { label: 'صافي الربح', value: fmtMoney(summary.totalProfit) + ' ر.س' },
+        { label: 'مشاريع رابحة', value: summary.profitProjects, detail: `${summary.lossProjects} خاسرة` },
+        { label: 'متوسط الهامش', value: summary.avgMargin.toFixed(1) + '%' },
+      ]} />
 
       {/* فلاتر */}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>

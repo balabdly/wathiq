@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -106,18 +107,10 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {!isDetail && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-            {[
-              { label: 'في سلة البدء', value: kpis.total, color: '#1a56db', bg: '#eff6ff' },
-              { label: 'جاهز للتخطيط', value: kpis.readyForPlanning, color: '#0ea77b', bg: '#ecfdf5' },
-              { label: 'بدون عميل', value: kpis.noClient, color: '#e6820a', bg: '#fffbeb' },
-            ].map(kpi => (
-              <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-                <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value}</div>
-                <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
-              </div>
-            ))}
-          </div>
+          <SummaryCards metrics={[
+            { label: 'جاهزة للتخطيط', value: kpis.readyForPlanning },
+            { label: 'تحتاج تحديد العميل', value: kpis.noClient, tone: kpis.noClient > 0 ? 'warning' : undefined },
+          ]} />
         )}
 
         {loading ? (

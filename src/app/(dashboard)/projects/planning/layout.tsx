@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -78,18 +79,10 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     <PlanningContext.Provider value={ctx}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         {!isProjectDetail && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-            {[
-              { label: 'في سلة التخطيط', value: kpis.total, color: '#0ea77b', bg: '#ecfdf5' },
-              { label: 'قيد الإعداد', value: kpis.inProgress, color: '#1a56db', bg: '#eff6ff' },
-              { label: 'جاهز للاعتماد', value: kpis.complete, color: '#7c3aed', bg: '#f5f3ff' },
-            ].map(k => (
-              <div key={k.label} className="card" style={{ padding: '16px', background: k.bg }}>
-                <div style={{ fontSize: '1.3rem', fontWeight: 700, color: k.color }}>{k.value}</div>
-                <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{k.label}</div>
-              </div>
-            ))}
-          </div>
+          <SummaryCards metrics={[
+            { label: 'قيد الإعداد', value: kpis.inProgress },
+            { label: 'جاهزة للاعتماد', value: kpis.complete, tone: kpis.complete > 0 ? 'warning' : undefined },
+          ]} />
         )}
 
         {loading ? (

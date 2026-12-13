@@ -1,20 +1,20 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { parseSecBoqCsv } from '@/lib/sec-boq-csv'
 import {
   ensureDefaultSecContract, countFrameworkBoqItems, fetchFrameworkBoqItems,
-  fetchFrameworkContracts, importFrameworkBoqItems,
+  importFrameworkBoqItems,
 } from '@/lib/sec-workflow-service'
-import type { FrameworkBoqItem, FrameworkContract } from '@/lib/sec-workflow-service'
+import type { FrameworkBoqItem } from '@/lib/sec-workflow-service'
 import { DEFAULT_SEC_CONTRACT } from '@/lib/sec-workflow'
 import { Search, Upload, BookOpen } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 export default function FrameworkCatalogPage() {
   const { tenant } = useStore()
-  const [contracts, setContracts] = useState<FrameworkContract[]>([])
   const [items, setItems] = useState<FrameworkBoqItem[]>([])
   const [count, setCount] = useState(0)
   const [search, setSearch] = useState('')
@@ -32,11 +32,7 @@ export default function FrameworkCatalogPage() {
     if (!tenant) return
     setLoading(true)
     const contractId = await ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT)
-    const [cRes, cntRes] = await Promise.all([
-      fetchFrameworkContracts(tenant.id),
-      countFrameworkBoqItems(tenant.id, contractId),
-    ])
-    setContracts(cRes.data || [])
+    const cntRes = await countFrameworkBoqItems(tenant.id, contractId)
     setCount(cntRes.count || 0)
     if ((cntRes.count || 0) > 0) {
       const { data } = await fetchFrameworkBoqItems(tenant.id, contractId, search)
@@ -66,8 +62,6 @@ export default function FrameworkCatalogPage() {
     setImporting(false)
   }
 
-  const contract = contracts.find(c => c.contract_no === DEFAULT_SEC_CONTRACT)
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }} className="fade-in">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
@@ -86,18 +80,9 @@ export default function FrameworkCatalogPage() {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '8px' }}>
-        {[
-          { label: 'رقم العقد', value: contract?.contract_no || DEFAULT_SEC_CONTRACT, color: '#1a56db', bg: '#eff6ff' },
-          { label: 'عدد البنود', value: count, color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'العميل', value: contract?.client_name?.slice(0, 12) || 'SEC', color: '#6b7280', bg: '#f9fafb' },
-        ].map(s => (
-          <div key={s.label} className="card" style={{ padding: '12px', background: s.bg }}>
-            <div style={{ fontSize: '1rem', fontWeight: 800, color: s.color }}>{s.value}</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text3)' }}>{s.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'عدد البنود', value: count },
+      ]} />
 
       {count > 0 && (
         <div style={{ position: 'relative', width: 'fit-content' }}>

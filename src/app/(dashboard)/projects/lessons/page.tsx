@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -258,20 +259,13 @@ export default function ProjectLessonsPage() {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px' }}>
-        {[
-          { label: 'إجمالي الدروس', value: stats.total,    color: '#1a56db', bg: '#eff6ff' },
-          { label: 'إيجابية',       value: stats.positive, color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'سلبية',         value: stats.negative, color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'فرص تحسين',     value: stats.improve,  color: '#7c3aed', bg: '#f5f3ff' },
-          { label: 'معتمدة',        value: stats.approved, color: '#0ea77b', bg: '#ecfdf5' },
-        ].map(s => (
-          <div key={s.label} className="card" style={{ padding: '14px', background: s.bg, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>{s.label}</div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: s.color }}>{s.value}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي الدروس', value: stats.total },
+        { label: 'إيجابية', value: stats.positive },
+        { label: 'سلبية', value: stats.negative },
+        { label: 'فرص تحسين', value: stats.improve },
+        { label: 'معتمدة', value: stats.approved },
+      ]} />
 
       {/* فلاتر */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

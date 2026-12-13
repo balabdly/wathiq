@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -562,19 +563,12 @@ export default function RecruitmentJobs({ view, onView, onPrepareOffer }: {
       )}
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[
-          { label: 'وظائف نشطة',   value: activeJobs,   color: '#0ea77b', bg: '#ecfdf5', icon: '💼' },
-          { label: 'إجمالي الطلبات', value: totalApps,   color: '#1a56db', bg: '#eff6ff', icon: '📋' },
-          { label: 'طلبات جديدة',   value: newApps,      color: '#e6820a', bg: '#fffbeb', icon: '🆕' },
-          { label: 'مقبولون',       value: acceptedApps, color: '#7c3aed', bg: '#f5f3ff', icon: '✅' },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '14px 16px', background: kpi.bg }}>
-            <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.icon} {kpi.value}</div>
-            <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'وظائف نشطة', value: activeJobs },
+        { label: 'إجمالي الطلبات', value: totalApps },
+        { label: 'طلبات جديدة', value: newApps, tone: newApps > 0 ? 'warning' : undefined },
+        { label: 'مقبولون', value: acceptedApps },
+      ]} />
 
       {/* فلاتر وبحث */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>

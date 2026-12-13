@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -170,19 +171,12 @@ export default function DepreciationPage() {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'إجمالي الإهلاك الشهري', value: fmt(totalMonthlyDep) + ' ر.س', color: '#e6820a', bg: '#fffbeb' },
-          { label: 'أصول نشطة',              value: String(assets.length),           color: '#7c3aed', bg: '#f5f3ff', isCount: true },
-          { label: 'تم تنفيذ إهلاكها',       value: String(doneCount),               color: '#0ea77b', bg: '#ecfdf5', isCount: true },
-          { label: 'تنتظر التنفيذ',           value: String(pendingCount),            color: '#c81e1e', bg: '#fef2f2', isCount: true },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-            <div style={{ fontSize: kpi.isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي الإهلاك الشهري', value: fmt(totalMonthlyDep) + ' ر.س' },
+        { label: 'أصول نشطة', value: String(assets.length) },
+        { label: 'تم تنفيذ إهلاكها', value: String(doneCount) },
+        { label: 'تنتظر التنفيذ', value: String(pendingCount), tone: Number(String(pendingCount)) > 0 ? 'warning' : undefined },
+      ]} />
 
       {/* جدول المعاينة */}
       <div className="card" style={{ overflow: 'hidden' }}>

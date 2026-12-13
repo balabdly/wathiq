@@ -1,5 +1,6 @@
 // src/app/(dashboard)/inventory/materials/layout.tsx
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -82,19 +83,11 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         {/* ══ بطاقات KPI ══ */}
-        <div className="wq-module-kpis" aria-busy={kpis === null}>
-          {[
-            { label: 'إجمالي المواد',   value: kpis?.total, color: '#1a56db', bg: '#eff6ff' },
-            { label: 'مواد نفدت',       value: kpis?.out,   color: '#c81e1e', bg: '#fef2f2' },
-            { label: 'كمية منخفضة (≤10)', value: kpis?.low, color: '#e6820a', bg: '#fffbeb' },
-            { label: 'مواد SEC',        value: kpis?.sec,   color: '#0ea77b', bg: '#ecfdf5' },
-          ].map(kpi => (
-            <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value?.toLocaleString() ?? '—'}</div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
-            </div>
-          ))}
-        </div>
+        <SummaryCards busy={kpis === null} metrics={[
+          { label: 'إجمالي أصناف المواد', value: kpis?.total },
+          { label: 'مواد نفدت', value: kpis?.out, tone: kpis && kpis.out > 0 ? 'danger' : undefined },
+          { label: 'مواد بكميات منخفضة', value: kpis?.low, tone: kpis && kpis.low > 0 ? 'warning' : undefined },
+        ]} />
 
         {/* ══ محتوى التبويب الحالي ══ */}
         {loading ? (

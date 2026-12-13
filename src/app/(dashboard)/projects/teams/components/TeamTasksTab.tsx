@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatTeamTypeLabel, TEAM_TYPE_STYLE } from '@/lib/project-teams'
@@ -183,20 +184,12 @@ export default function TeamTasksTab({ data }: { data: TeamsPageData }) {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '8px' }}>
-        {[
-          { label: 'إجمالي', value: stats.total, color: '#1a56db', bg: '#eff6ff' },
-          { label: 'مسندة', value: stats.assigned, color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'غير مسندة', value: stats.unassigned, color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'قيد التنفيذ', value: stats.inprog, color: '#e6820a', bg: '#fffbeb' },
-          { label: 'متأخرة', value: stats.overdue, color: '#7c3aed', bg: '#f5f3ff' },
-        ].map(s => (
-          <div key={s.label} className="card" style={{ padding: '12px', background: s.bg }}>
-            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: s.color }}>{s.value}</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text3)' }}>{s.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'مسندة', value: stats.assigned },
+        { label: 'غير مسندة', value: stats.unassigned, tone: stats.unassigned > 0 ? 'warning' : undefined },
+        { label: 'قيد التنفيذ', value: stats.inprog },
+        { label: 'متأخرة', value: stats.overdue, tone: stats.overdue > 0 ? 'danger' : undefined },
+      ]} />
 
       {/* فلاتر */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>

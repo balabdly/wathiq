@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -184,19 +185,12 @@ function VendorProfile({ tenantId, vendorId, onBack }: { tenantId?: string; vend
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'إجمالي الفواتير',       value: totalInvoiced, color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'إجمالي المدفوع',        value: totalPaid,     color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'المرتجعات المعتمدة',    value: totalReturned, color: '#6b7280', bg: '#f3f4f6' },
-          { label: 'الرصيد المستحق له',     value: balance,       color: balance > 0 ? '#c81e1e' : '#0ea77b', bg: balance > 0 ? '#fef2f2' : '#ecfdf5' },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '14px 16px', background: kpi.bg }}>
-            <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value.toLocaleString()} <span style={{ fontSize: '0.72rem', fontWeight: 400 }}>ر.س</span></div>
-            <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي الفواتير', value: totalInvoiced, unit: 'ر.س' },
+        { label: 'إجمالي المدفوع', value: totalPaid, unit: 'ر.س' },
+        { label: 'المرتجعات المعتمدة', value: totalReturned, unit: 'ر.س' },
+        { label: 'الرصيد المستحق له', value: balance, unit: 'ر.س' },
+      ]} />
 
       {/* التابات */}
       <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '6px', borderRadius: '14px', width: 'fit-content', flexWrap: 'wrap' }}>

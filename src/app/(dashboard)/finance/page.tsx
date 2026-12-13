@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useState } from 'react'
 import IntentLink from '@/components/layout/IntentLink'
 import { useStore } from '@/hooks/useStore'
@@ -9,7 +10,7 @@ import { journalPayroll, journalPayrollPayment, journalEOSProvision, getCashAcco
 import { calcMonthlyEOSProvision } from '@/app/(dashboard)/hr/hr_utils'
 import {
   TrendingUp, TrendingDown, DollarSign, FileText,
-  ShoppingCart, AlertCircle, CheckCircle2, Clock,
+  ShoppingCart,
   BarChart2, Inbox, Send
 } from 'lucide-react'
 
@@ -387,64 +388,13 @@ export default function FinanceDashboard() {
         </div>
       )}
 
-      {/* KPIs الرئيسية */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          {
-            label: 'إجمالي الإيرادات', value: kpis.totalRevenue,
-            icon: <TrendingUp style={{ width: '20px', height: '20px' }} />,
-            color: '#0ea77b', bg: '#ecfdf5', sub: `${kpis.invoiceCount} فاتورة`
-          },
-          {
-            label: 'إجمالي المصروفات', value: kpis.totalExpenses,
-            icon: <TrendingDown style={{ width: '20px', height: '20px' }} />,
-            color: '#c81e1e', bg: '#fef2f2', sub: `${kpis.expenseCount + kpis.purchaseCount} عملية`
-          },
-          {
-            label: 'صافي الربح', value: kpis.netProfit,
-            icon: <DollarSign style={{ width: '20px', height: '20px' }} />,
-            color: kpis.netProfit >= 0 ? '#0ea77b' : '#c81e1e',
-            bg:    kpis.netProfit >= 0 ? '#ecfdf5' : '#fef2f2',
-            sub:   kpis.netProfit >= 0 ? '▲ ربح' : '▼ خسارة'
-          },
-          {
-            label: 'ضريبة القيمة المضافة', value: kpis.vatCollected - kpis.vatPaid,
-            icon: <FileText style={{ width: '20px', height: '20px' }} />,
-            color: '#7c3aed', bg: '#f5f3ff',
-            sub: `محصّلة ${formatCurrency(kpis.vatCollected)} | مدفوعة ${formatCurrency(kpis.vatPaid)}`
-          },
-        ].map(kpi => (
-          <div key={kpi.label} style={{ background: kpi.bg, borderRadius: '14px', padding: '16px 18px', border: '1px solid var(--border)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
-              <div style={{ color: kpi.color }}>{kpi.icon}</div>
-              <span style={{ fontSize: '0.68rem', color: 'var(--text3)', fontWeight: 600 }}>{kpi.sub}</span>
-            </div>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: kpi.color, direction: 'ltr', textAlign: 'right' }}>
-              {formatCurrency(Math.abs(kpi.value))}
-            </div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginTop: '4px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* KPIs الفواتير */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'فواتير مدفوعة',  value: kpis.paidInvoices,    color: '#0ea77b', icon: <CheckCircle2 style={{ width: '16px', height: '16px' }} />, bg: '#ecfdf5' },
-          { label: 'فواتير معلقة',   value: kpis.unpaidInvoices,  color: '#e6820a', icon: <Clock style={{ width: '16px', height: '16px' }} />,         bg: '#fffbeb' },
-          { label: 'فواتير متأخرة',  value: kpis.overdueInvoices, color: '#c81e1e', icon: <AlertCircle style={{ width: '16px', height: '16px' }} />,   bg: '#fef2f2', isCount: true },
-        ].map(k => (
-          <div key={k.label} style={{ background: k.bg, borderRadius: '12px', padding: '14px 16px', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{ color: k.color, background: 'white', borderRadius: '8px', padding: '8px', display: 'flex' }}>{k.icon}</div>
-            <div>
-              <div style={{ fontSize: k.isCount ? '1.6rem' : '1.1rem', fontWeight: 800, color: k.color }}>
-                {k.isCount ? k.value : formatCurrency(k.value)}
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text3)' }}>{k.label}</div>
-            </div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'الإيرادات', value: kpis.totalRevenue, unit: 'ر.س', icon: <TrendingUp /> },
+        { label: 'المصروفات', value: kpis.totalExpenses, unit: 'ر.س', icon: <TrendingDown /> },
+        { label: 'صافي الربح أو الخسارة', value: kpis.netProfit, unit: 'ر.س', tone: kpis.netProfit < 0 ? 'danger' : undefined },
+        { label: 'صافي ضريبة القيمة المضافة', value: kpis.vatCollected - kpis.vatPaid, unit: 'ر.س' },
+        { label: 'الفواتير المتأخرة', value: kpis.overdueInvoices, tone: kpis.overdueInvoices > 0 ? 'danger' : undefined, href: '/finance/invoices/list' },
+      ]} />
 
       {/* الرسم البياني الشهري */}
       {monthly.length > 0 && (

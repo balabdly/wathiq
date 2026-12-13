@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -75,20 +76,13 @@ export default function WorkloadTab() {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '10px' }}>
-        {[
-          { label: 'الفرق', value: totals.teams, color: '#7c3aed', bg: '#f5f3ff' },
-          { label: 'مشاريع نشطة', value: totals.projects, color: '#1a56db', bg: '#eff6ff' },
-          { label: 'مهام مفتوحة', value: totals.tasks, color: '#e6820a', bg: '#fffbeb' },
-          { label: 'NCR مفتوحة', value: totals.ncr, color: totals.ncr > 0 ? '#c81e1e' : '#0ea77b', bg: totals.ncr > 0 ? '#fef2f2' : '#ecfdf5' },
-          { label: 'بدون فريق', value: unassigned, color: unassigned > 0 ? '#c81e1e' : '#6b7280', bg: unassigned > 0 ? '#fef2f2' : '#f3f4f6' },
-        ].map(k => (
-          <div key={k.label} className="card" style={{ padding: '12px 14px', background: k.bg }}>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: k.color }}>{k.value}</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text3)', marginTop: '2px' }}>{k.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'الفرق', value: totals.teams },
+        { label: 'مشاريع نشطة', value: totals.projects },
+        { label: 'مهام مفتوحة', value: totals.tasks, tone: totals.tasks > 0 ? 'warning' : undefined },
+        { label: 'NCR مفتوحة', value: totals.ncr, tone: totals.ncr > 0 ? 'warning' : undefined },
+        { label: 'بدون فريق', value: unassigned },
+      ]} />
 
       {unassigned > 0 && (
         <div style={{ padding: '12px 16px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', fontSize: '0.82rem', color: '#92400e', display: 'flex', alignItems: 'center', gap: '8px' }}>
