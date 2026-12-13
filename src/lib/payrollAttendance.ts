@@ -180,3 +180,32 @@ export function calcDisciplinaryDeduct(
     deducts.reduce((s, d) => s + Number(d.salary_deduct_days || 0), 0) * daily
   )
 }
+
+export type ApprovedAnnualLeave = { employee_id: number; start_date: string; end_date: string; days: number | null }
+
+export async function fetchApprovedAnnualLeaveByEmployee(
+  supabase: Pick<SupabaseClient, 'from'>,
+  tenantId: string,
+  employeeIds: number[],
+  start: string,
+  end: string,
+): Promise<Record<number, ApprovedAnnualLeave[]>> {
+  const byEmployee: Record<number, ApprovedAnnualLeave[]> = {}
+  const pageSize = 500
+  const batchSize = 100
+  for (let batch = 0; batch < employeeIds.length; batch += batchSize) {
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from('hr_leaves')
+        .select('employee_id, start_date, end_date, days')
+        .eq('tenant_id', tenantId).eq('leave_type', 'سنوية').in('status', ['موافق', 'معتمد'])
+        .in('employee_id', employeeIds.slice(batch, batch + batchSize))
+        .gte('end_date', start).lte('start_date', end)
+        .order('id').range(offset, offset + pageSize - 1)
+        .overrideTypes<ApprovedAnnualLeave[], { merge: false }>()
+      if (error) throw error
+      for (const leave of data ?? []) (byEmployee[leave.employee_id] ??= []).push(leave)
+      if (!data || data.length < pageSize) break
+    }
+  }
+  return byEmployee
+}
