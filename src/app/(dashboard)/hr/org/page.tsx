@@ -1007,10 +1007,13 @@ function DepartmentsTab({ tenantId, managers, divisions, onUpdate }: {
       manager_id: Number(form.manager_id),
       division_id: Number(form.division_id),
     }
-    if (editId) {
-      await supabase.from('hr_departments').update(payload).eq('id', editId)
-    } else {
-      await supabase.from('hr_departments').insert(payload)
+    const operation = editId
+      ? supabase.from('hr_departments').update(payload).eq('id', editId).eq('tenant_id', tenantId)
+      : supabase.from('hr_departments').insert(payload)
+    const { error } = await operation.select('id').single()
+    if (error) {
+      toast.error('تعذر حفظ القسم أو تغيير مديره')
+      return
     }
     setForm({ name: '', manager_id: '', division_id: '' })
     setEditId(null)
