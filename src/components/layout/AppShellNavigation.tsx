@@ -74,6 +74,9 @@ const PROJECT_STAGE_ICONS: Record<string, LucideIcon> = {
 const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
   '/projects/teams': UsersRound,
   '/operations': ClipboardList,
+  '/operations/services': UsersRound,
+  '/operations/review': ClipboardCheck,
+  '/operations/profitability': BarChart3,
   '/operations/planning': CalendarDays,
   '/operations/execution': Hammer,
   '/operations/close': ClipboardCheck,

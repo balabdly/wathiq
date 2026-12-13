@@ -56,10 +56,13 @@ export const WATHIQ_APPS: WathiqApp[] = [
     icon: Wrench, tone: 'blue', permission: 'operations',
     tabs: [
       { label: 'أوامر العمل', href: '/operations' },
+      { label: 'الخدمات الثابتة والتغطية', href: '/operations/services' },
       { label: 'التخطيط', href: '/operations/planning' },
       { label: 'التنفيذ', href: '/operations/execution' },
       { label: 'الاستلام والإغلاق', href: '/operations/close' },
-      { label: 'المستخلصات والمتابعة', href: '/operations/claims' },
+      { label: 'الكشوف والاعتمادات', href: '/operations/review' },
+      { label: 'المستخلصات والتحصيل', href: '/operations/claims' },
+      { label: 'الربحية', href: '/operations/profitability', permission: 'finance' },
     ],
   },
   {

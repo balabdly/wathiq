@@ -365,7 +365,7 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
     setForm(previous => ({ ...previous, [key]: value }))
 
   const invoiceId = invoice?.id
-  const linkedExtract = Boolean(invoice?.project_extract_id)
+  const linkedExtract = Boolean(invoice?.project_extract_id || invoice?.operations_claim_order_id)
   useEffect(() => {
     let current = true
     if (invoiceId) {

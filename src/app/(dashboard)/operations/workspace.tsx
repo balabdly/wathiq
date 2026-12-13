@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import OperationsAttachments from './attachments'
 import OperationsScope from './scope'
-import OperationsTeams, { TeamPeriod } from './teams'
+import { TeamPeriod } from './teams'
+import SummaryCards from '@/components/ui/SummaryCards'
+import ContractMargins from './profitability/contracts'
 
-type Stage = 'orders' | 'planning' | 'execution' | 'close' | 'claims'
+type Stage = 'orders' | 'planning' | 'execution' | 'close' | 'review' | 'claims' | 'profitability'
 type Workflow = { planning_label: string; execution_label: string; acceptance_label: string; allow_direct_execution: boolean }
 type Order = {
   id: number; internal_ref: string; title: string; client_asset: string; assignment_source: string
@@ -21,16 +24,19 @@ type Order = {
   acceptance_reference: string | null; closure_notes: string | null; claim_amount: number | null
   claim_status: string; claim_submitted_by: number | null; created_by: number; financial_note: string | null
   billing_status: string; invoice_reference: string | null; collection_status: string; collected_amount: number
+  operations_scope_items?: { unit_price: number | null; client_approved_quantity: number | null; boq_item_id: number | null }[]
   operations_costs: { expense_reference: string; amount: number }[]
 }
 type Option = { id: number; label: string }
 type Classification = Option & { kind: 'department' | 'work_type'; region: string; work_type: string | null }
-type Data = { tenant: string; orders: Order[]; workflow: Workflow | null; access: string | null; finance: boolean; projects: Option[]; contracts: Option[]; classifications: Classification[]; admin: boolean; batchReady: boolean }
+type WorkAlerts = { late: number; to_review: number; pending: number }
+type Data = { alerts: WorkAlerts | null; tenant: string; orders: Order[]; workflow: Workflow | null; access: string | null; finance: boolean; projects: Option[]; contracts: Option[]; classifications: Classification[]; admin: boolean; batchReady: boolean }
 type Action = { key: string; label: string; text?: string; amount?: string; date?: boolean }
 
 const titles: Record<Stage, string> = {
   orders: 'أوامر العمل', planning: 'التخطيط', execution: 'التنفيذ',
-  close: 'الاستلام والإغلاق', claims: 'المستخلصات والمتابعة',
+  close: 'الاستلام والإغلاق', review: 'الكشوف والاعتمادات', claims: 'المستخلصات والتحصيل',
+  profitability: 'ربحية الخدمات الثابتة',
 }
 const labels: Record<string, string> = {
   assigned: 'تكليف مسجل', planned: 'مخطط', executing: 'قيد التنفيذ', completed: 'منجز ميدانياً',
@@ -45,10 +51,17 @@ const workTypes = {
 } as const
 const stageStatuses: Partial<Record<Stage, string[]>> = {
   planning: ['assigned', 'planned'], execution: ['assigned', 'planned', 'executing'],
-  close: ['completed', 'accepted', 'closed'],
+  close: ['completed', 'accepted', 'closed'], review: ['completed', 'accepted', 'closed'],
 }
 const money = new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR' })
 const input = 'wq-om-input'
+
+function claimTotal(order: Order): number | undefined {
+  if (order.fixed_period_amount != null) return Number(order.fixed_period_amount)
+  const scope = order.operations_scope_items ?? []
+  if (!scope.some(item => item.boq_item_id != null) || scope.some(item => item.client_approved_quantity == null)) return undefined
+  return scope.reduce((sum, item) => sum + Math.round(Number(item.unit_price) * Number(item.client_approved_quantity) * 100), 0) / 100
+}
 
 function actions(order: Order, stage: Stage, edit: boolean, finance: boolean, actor: number, direct: boolean, batchReady: boolean): Action[] {
   const result: Action[] = []
@@ -117,10 +130,12 @@ function errorMessage(error: { code?: string; message?: string }): string {
 }
 
 export default function OperationsWorkspace({ stage }: { stage: Stage }) {
+  const pathname = usePathname()
   const tenant = useStore(state => state.tenant?.id)
   const actor = Number(useStore(state => state.currentUser?.id))
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
+  const [draftNumbers, setDraftNumbers] = useState<Record<number, string>>({})
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -136,6 +151,7 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
   const [statusFilter, setStatusFilter] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
+  const [pendingOnly, setPendingOnly] = useState(false)
   const [ascending, setAscending] = useState(false)
   const [page, setPage] = useState(0)
   const [verbal, setVerbal] = useState(true)
@@ -146,13 +162,16 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
   const load = useCallback(async (signal?: AbortSignal) => {
     if (!tenant) return
     setLoading(true)
-    const query = supabase.from('operations_orders').select('*,operations_costs(expense_reference,amount)').eq('tenant_id', tenant)
+    const rows = '*,operations_costs(expense_reference,amount),operations_scope_items(unit_price,client_approved_quantity,boq_item_id)'
+    const query = supabase.from('operations_orders').select(pendingOnly ? rows + ',pending:operations_scope_items!inner(id)' : rows).eq('tenant_id', tenant)
       .order('id', { ascending }).range(page * pageSize, page * pageSize + pageSize)
     if (contractFilter) query.eq('contract_id', contractFilter)
     if (departmentFilter) query.eq('department_id', departmentFilter)
     if (statusFilter) query.eq('execution_status', statusFilter)
     if (fromDate) query.gte('created_at', fromDate + 'T00:00:00+03:00')
     if (toDate) query.lte('created_at', toDate + 'T23:59:59.999999+03:00')
+    if (pendingOnly) query.gt('pending.client_pending_quantity', 0)
+    if (stage === 'profitability') query.not('team_id', 'is', null).eq('claim_status', 'approved')
     const statuses = stageStatuses[stage]
     if (statuses) query.in('execution_status', statuses)
 
@@ -160,7 +179,7 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
       const term = search.replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ').trim()
       if (term) query.or(['internal_ref', 'title', 'official_number', 'client_asset'].map(key => key + '.ilike.%' + term + '%').join(','))
     }
-    const [orders, workflow, access, finance, projects, classifications, admin, readiness, contracts] = await Promise.all([
+    const [orders, workflow, access, finance, projects, classifications, admin, readiness, contracts, alerts] = await Promise.all([
       query,
       supabase.from('operations_workflows').select('*').eq('tenant_id', tenant).maybeSingle(),
       supabase.rpc('wathiq_operations_access', { p_tenant: tenant }),
@@ -170,6 +189,7 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
       supabase.rpc('wathiq_operations_classification_admin', { p_tenant: tenant }),
       supabase.from('operations_teams').select('id').eq('tenant_id', tenant).limit(1),
       supabase.from('framework_contracts').select('id,contract_no,name').eq('tenant_id', tenant).order('contract_no').limit(100),
+      stage === 'orders' ? supabase.rpc('wathiq_operations_work_alerts', { p_tenant: tenant }) : Promise.resolve({ data: null }),
     ])
     if (signal?.aborted) return
     if (orders.error || workflow.error || access.error || finance.error) {
@@ -178,14 +198,14 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
     } else {
       setError('')
       setData({
-        tenant, orders: orders.data, classifications: classifications.data ?? [], admin: admin.data === true,
+        alerts: alerts.data, tenant, orders: orders.data as unknown as Order[], classifications: classifications.data ?? [], admin: admin.data === true,
         batchReady: !classifications.error && !admin.error && !readiness.error, workflow: workflow.data, access: access.data, finance: finance.data === true,
         projects: (projects.data ?? []).map(project => ({ id: project.id, label: project.name || String(project.id) })),
         contracts: (contracts.data ?? []).map(contract => ({ id: contract.id, label: contract.contract_no + ' — ' + contract.name })),
       })
     }
     setLoading(false)
-  }, [tenant, stage, page, search, ascending, contractFilter, departmentFilter, statusFilter, fromDate, toDate])
+  }, [tenant, stage, page, search, ascending, contractFilter, departmentFilter, statusFilter, fromDate, toDate, pendingOnly])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -209,6 +229,29 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
     requestId.current = null
     if (action === 'create' && (page || search)) { setPage(0); setSearch('') }
     else await load()
+  }
+
+  useEffect(() => {
+    if (stage !== 'review' || new URLSearchParams(window.location.search).get('pending') !== '1') return
+    const timer = window.setTimeout(() => setPendingOnly(true), 0)
+    return () => window.clearTimeout(timer)
+  }, [stage, pathname])
+
+  async function createInvoiceDraft(event: FormEvent<HTMLFormElement>, order: Order) {
+    event.preventDefault()
+    if (!tenant || busy) return
+    setError('')
+    setBusy(true)
+    const fields = new FormData(event.currentTarget)
+    const result = await supabase.rpc('wathiq_operations_invoice_draft', {
+      p_tenant: tenant, p_order: order.id, p_vat: Number(fields.get('vat')),
+    })
+    if (result.error) setError('تعذّر تجهيز المسودة. تحقق من عقد العميل وصلاحية الفوترة.')
+    else {
+      setDraftNumbers(previous => ({ ...previous, [order.id]: result.data }))
+      setNotice('فاتورة المبيعات ' + result.data + ' مرتبطة بالمستخلص ' + order.internal_ref)
+    }
+    setBusy(false)
   }
 
   async function exportReceivables() {
@@ -341,7 +384,6 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
         {current?.finance && stage === 'claims' &&
           <Link className="btn btn-secondary" href="/finance/invoices/list">فواتير المبيعات</Link>}
       </header>
-      {batchReady && stage === 'orders' && current?.access && <OperationsTeams key={current.tenant} tenant={current.tenant} edit={edit} />}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="wq-om-error">{error}</p>}
       {(form || selection) && editOrFinance(current) && (
@@ -388,7 +430,7 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
             </label>}
             {selection?.action.date && <label>تاريخ التنفيذ المخطط<input className={input} type="date" name="date" required defaultValue={selection.order.scheduled_for ?? ''} /></label>}
             {selection?.action.text && <label>{selection.action.text}<textarea className={input} name="text" required maxLength={1000} defaultValue={selection.action.key === 'plan' ? selection.order.planning_notes ?? '' : ''} /></label>}
-            {selection?.action.amount && <label>{selection.action.amount}<input className={input} type="number" name="amount" min="0.01" step="0.01" defaultValue={selection.action.key === 'submit' ? selection.order.fixed_period_amount ?? undefined : undefined} required /></label>}
+            {selection?.action.amount && <label>{selection.action.amount}<input className={input} type="number" name="amount" min="0.01" step="0.01" defaultValue={selection.action.key === 'submit' ? claimTotal(selection.order) : undefined} required /></label>}
           </div>
           <div className="wq-om-actions">
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'جارٍ الحفظ' : 'تأكيد وحفظ'}</button>
@@ -411,7 +453,17 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
         </div>
       </form>}
       <label className="wq-om-search">بحث في أوامر العمل<input className={input} value={search} onChange={event => { setPage(0); setSearch(event.target.value) }} placeholder="رقم التكليف أو الأمر أو وصف العمل" /></label>
-      {(stage === 'orders' || stage === 'claims') && <div className="wq-om-fields">
+      {stage === 'orders' && current?.alerts && <SummaryCards metrics={[
+        { label: 'أوامر العمل المتأخرة', value: current.alerts.late, tone: current.alerts.late > 0 ? 'danger' : undefined },
+        { label: 'بنود تنتظر مراجعة العميل', value: current.alerts.to_review, tone: current.alerts.to_review > 0 ? 'warning' : undefined, href: '/operations/review' },
+        { label: 'بنود فيها كميات معلقة', value: current.alerts.pending, tone: current.alerts.pending > 0 ? 'warning' : undefined, href: '/operations/review?pending=1' },
+      ]} />}
+      {stage === 'profitability' && current?.finance && <ContractMargins key={current.tenant} tenant={current.tenant} />}
+      {stage === 'profitability' && current && !current.finance && <p role="alert">يلزم توفر الصلاحية المالية لعرض الربحية.</p>}
+      {stage === 'review' && <label>
+        <span><input type="checkbox" checked={pendingOnly} onChange={event => { setPage(0); setPendingOnly(event.target.checked) }} /> الكميات المعلقة فقط</span>
+      </label>}
+      {(stage === 'orders' || stage === 'claims' || stage === 'review' || stage === 'profitability') && <div className="wq-om-fields">
         <label>العقد<select className={input} value={contractFilter} onChange={event => { setPage(0); setContractFilter(event.target.value) }}>
           <option value="">جميع العقود</option>
           {current?.contracts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -476,15 +528,28 @@ export default function OperationsWorkspace({ stage }: { stage: Stage }) {
                   {order.financial_note && <div><dt>ملاحظات المالية</dt><dd>{order.financial_note}</dd></div>}
                 </>}
               </dl>
-              {batchReady && order.work_type !== 'inspection' && ['orders', 'claims'].includes(stage) && order.execution_status !== 'cancelled' &&
+              {batchReady && order.work_type !== 'inspection' && ['orders', 'claims', 'profitability'].includes(stage) && order.execution_status !== 'cancelled' &&
                 <TeamPeriod key={order.id + ':' + order.team_id} tenant={current.tenant} orderId={order.id}
                   edit={edit && stage === 'orders' && order.claim_status === 'none'}
                   finance={current.finance} teamId={order.team_id} periodStart={order.period_start}
                   periodEnd={order.period_end} onChange={load} />}
-              {batchReady && order.work_type !== 'inspection' && ['planning', 'execution', 'claims'].includes(stage) &&
+              {batchReady && order.work_type !== 'inspection' && !order.team_id && ['planning', 'execution', 'review', 'claims'].includes(stage) &&
                 <OperationsScope key={order.id + ':' + order.contract_id} tenant={current.tenant} orderId={order.id}
-                  contractId={order.contract_id} edit={edit && stage !== 'claims' && ['none', 'returned'].includes(order.claim_status)}
-                  finance={current.finance && stage === 'claims' && ['none', 'returned'].includes(order.claim_status)} actor={actor} />}
+                  contractId={order.contract_id} edit={edit && ['planning','execution'].includes(stage) && ['none', 'returned'].includes(order.claim_status)}
+                  finance={current.finance && ['review','claims'].includes(stage) && ['none', 'returned'].includes(order.claim_status)}
+                  review={stage === 'review' && (edit || current.finance) && ['none','returned'].includes(order.claim_status)} actor={actor} />}
+              {current.finance && stage === 'claims' && order.claim_status === 'approved' && order.billing_status === 'unbilled' && (
+                <form className="wq-om-actions" onSubmit={event => void createInvoiceDraft(event, order)}>
+                  <label>ضريبة الفاتورة<select className={input} name="vat" defaultValue="" required>
+                    <option value="">اختر النسبة المطبقة</option>
+                    <option value="15">١٥٪</option><option value="0">٠٪ بعد التحقق من تصنيف التوريد</option>
+                  </select></label>
+                  <button className="btn btn-secondary" disabled={busy}>تجهيز مسودة في المبيعات</button>
+                  {draftNumbers[order.id] && <Link href={`/finance/invoices/list?invoice=${encodeURIComponent(draftNumbers[order.id])}`}>
+                    فتح فاتورة المبيعات
+                  </Link>}
+                </form>
+              )}
               {batchReady && stage === 'orders' && <OperationsAttachments key={order.id} orderId={order.id}
                 canEdit={edit && order.execution_status !== 'cancelled'} />}
               <div className="wq-om-actions">{actions(order, stage, edit, current.finance, actor, workflow?.allow_direct_execution === true, batchReady).map(action => (
