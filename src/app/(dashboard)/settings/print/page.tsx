@@ -1,6 +1,8 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
+import { renderCorrespondenceLetter } from '@/lib/correspondenceLetterPrint'
+import LetterSealSettings from '@/components/documents/LetterSealSettings'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Save, Printer, Eye, Check } from 'lucide-react'
@@ -35,6 +37,7 @@ const TEMPLATES = [
 ]
 
 const DOC_TYPES = [
+  { id: 'letter', label: 'المراسلات والخطابات' },
   { id: 'invoice',     label: 'فاتورة مبيعات' },
   { id: 'quotation',   label: 'عرض سعر' },
   { id: 'receipt',     label: 'سند قبض' },
@@ -186,7 +189,11 @@ function TemplatePreview({ template, color, logo, companyName }: {
 
 export default function PrintSettingsPage() {
   const tenant = useStore(state => state.tenant)
-  return <TenantPrintSettings key={tenant?.id} tenantId={tenant?.id} companyName={tenant?.name || 'اسم الشركة'} />
+  const user = useStore(state => state.currentUser)
+  const admin = user?.role === 'مدير عام' || user?.is_tenant_owner
+  return <><TenantPrintSettings key={tenant?.id} tenantId={tenant?.id} companyName={tenant?.name || 'اسم الشركة'} />
+    {admin && tenant?.id && <LetterSealSettings key={tenant.id} tenant={tenant.id} />}
+  </>
 }
 
 function TenantPrintSettings({ tenantId, companyName }: { tenantId?: string; companyName: string }) {
@@ -431,12 +438,16 @@ function TenantPrintSettings({ tenantId, companyName }: { tenantId?: string; com
             </div>
 
             {/* القالب الفعلي */}
-            <TemplatePreview
-              template={settings.doc_types[activeDoc] || settings.template}
-              color={settings.primary_color}
-              logo={settings.show_logo ? logoUrl : null}
-              companyName={companyName}
-            />
+            {activeDoc === 'letter' ? <iframe title="معاينة قالب الخطاب" sandbox=""
+              style={{ width: '100%', minHeight: 410, border: '1px solid var(--border)', borderRadius: 8 }}
+              srcDoc={renderCorrespondenceLetter({
+                body: 'نأمل التكرم بمراجعة الطلب والتواصل معنا لاستكمال الإجراءات.',
+                style: { name: companyName, logo: logoUrl ?? undefined, print: settings },
+                issued_at: null, reference: null,
+              }, 'خطاب رسمي', 'الجهة الموجه إليها', '')} /> : (
+              <TemplatePreview template={settings.doc_types[activeDoc] || settings.template}
+                color={settings.primary_color} logo={settings.show_logo ? logoUrl : null} companyName={companyName} />
+            )}
 
             {/* ملخص الإعدادات */}
             <div style={{ marginTop: '14px', padding: '12px', background: '#f8f9fa', borderRadius: '8px' }}>
