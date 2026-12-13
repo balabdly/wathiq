@@ -782,7 +782,7 @@ export default function SalesInvoicesListPage() {
 
   const loadInitialInvoices = useEffectEvent(() => {
     const invoiceNumber = new URLSearchParams(window.location.search).get('invoice')?.trim() ?? ''
-    const linkedSearch = /^INV-\d+$/.test(invoiceNumber) ? invoiceNumber : search
+    const linkedSearch = /^INV-\d{4}-\d{4}$/.test(invoiceNumber) ? invoiceNumber : search
     if (linkedSearch !== search) setSearch(linkedSearch)
     void loadInvoices(1, filterStatus, linkedSearch)
     void loadCreditNotesFlags()

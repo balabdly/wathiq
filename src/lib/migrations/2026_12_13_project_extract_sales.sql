@@ -122,7 +122,7 @@ begin
   select * into c from public.finance_clients where id=e.billing_client_id and tenant_id=p_tenant::text and is_active;
   if not found then raise exception 'The extract customer is inactive' using errcode='23514'; end if;
   vat := round(e.amount*p_vat/100,2);
-  num := public.next_doc_number(p_tenant,'INV','INV');
+  num := public.next_doc_number(p_tenant::text,'INV','INV');
   insert into public.finance_invoices (tenant_id,invoice_number,invoice_date,client_id,client_name,client_vat,client_cr,
     client_address,project_id,extract_ref,subtotal,vat_amount,total_amount,vat_rate,status,created_by,project_extract_id)
   values (p_tenant::text,num,(now() at time zone 'Asia/Riyadh')::date,c.id,c.name,c.vat_number,c.cr_number,
