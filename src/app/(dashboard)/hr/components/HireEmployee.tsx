@@ -94,13 +94,12 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
   }, [tenantId, form.department, departmentId])
 
   function handleDeptChange(deptName: string) {
-    const department = departments.find(item => item.name === deptName)
     setJobTitles([])
     setForm(previous => ({
       ...previous,
       department: deptName,
       job_title: offer ? previous.job_title : '',
-      direct_manager: department?.manager_id ? String(department.manager_id) : previous.direct_manager,
+      direct_manager: '',
     }))
   }
 
@@ -314,7 +313,7 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
         </Field>
         <Field label="المدير المباشر">
           <select value={form.direct_manager} onChange={e => set('direct_manager', e.target.value)} className="select">
-            <option value="">— اختر المدير —</option>
+            <option value="">مدير القسم حسب الهيكل التنظيمي</option>
             {managers.map(m => <option key={m.id} value={m.id}>{m.name} — {m.role}</option>)}
           </select>
         </Field>

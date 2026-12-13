@@ -1,9 +1,10 @@
 'use client'
+import { LeaveApprovals } from './LeaveApprovals'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
-import { Calendar, Plus, Pencil, Trash2, X, Save, Clock, CheckCircle2, XCircle, AlertTriangle, Info, Eye } from 'lucide-react'
+import { Calendar, Plus, Pencil, Trash2, X, Save, Clock, AlertTriangle, Info, Eye } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import toast from 'react-hot-toast'
 import { calcAnnualLeaveBalance, calcSickLeavePay } from '@/lib/hrLeaveCalculations'
@@ -26,7 +27,6 @@ type HREmployee = {
   id: number; employee_id?: number; hire_date?: string
   nationality?: string; iqama_number?: string
   name?: string; job_title?: string
-  direct_manager?: number; department?: string
 }
 
 type Leave = {
@@ -34,12 +34,12 @@ type Leave = {
   start_date: string; end_date: string; days: number
   status: string; reason?: string; sick_pay_info?: string
   employee?: { name: string }
-  // ── مسار الموافقة الهرمي (لقطة وقت التقديم) ──
+  // ── سجل قرارات الموافقة ──
   direct_manager_id?: number; direct_manager_status?: string; direct_manager_note?: string | null; direct_manager_at?: string
   dept_manager_id?: number;   dept_manager_status?: string;   dept_manager_note?: string | null;   dept_manager_at?: string
 }
 
-type LeaveSubmission = Pick<Leave, 'employee_id' | 'leave_type' | 'start_date' | 'end_date' | 'days' | 'status'> & {
+type LeaveSubmission = Pick<Leave, 'employee_id' | 'leave_type' | 'start_date' | 'end_date' | 'days'> & {
   id?: number
   reason: string
   sick_pay_info: string | null
@@ -47,18 +47,8 @@ type LeaveSubmission = Pick<Leave, 'employee_id' | 'leave_type' | 'start_date' |
 type LeaveWrite = Omit<LeaveSubmission, 'id' | 'status' | 'reason'> & {
   tenant_id: string
   reason: string | null
-  status?: string
-  direct_manager_id?: number | null
-  direct_manager_status?: string | null
-  direct_manager_note?: string | null
-  direct_manager_at?: string | null
-  dept_manager_id?: number | null
-  dept_manager_status?: string | null
-  dept_manager_note?: string | null
-  dept_manager_at?: string | null
 }
 type LeaveTab = 'balance' | 'requests'
-type DepartmentManager = { id: number; name: string; manager_id: number | null }
 
 const STATUS_COLOR: Record<string, string> = {
   'بانتظار الموافقة': 'badge-amber',
@@ -71,10 +61,10 @@ const STATUS_COLOR: Record<string, string> = {
 // ══════════════════════════════════════
 // نافذة تقديم إجازة
 // ══════════════════════════════════════
-function LeaveModal({ leave, hrEmployees, approvedLeaves, approvedLeavesReady, annualTakenMap, canChangeStatus, lockEmployeeId, onClose, onSave }: {
+function LeaveModal({ leave, hrEmployees, approvedLeaves, approvedLeavesReady, annualTakenMap, lockEmployeeId, onClose, onSave }: {
   leave: Leave | null; hrEmployees: HREmployee[]
   approvedLeaves: Leave[]; approvedLeavesReady: boolean; annualTakenMap: Record<number, number>
-  canChangeStatus: boolean; lockEmployeeId?: number | null
+  lockEmployeeId?: number | null
   onClose: () => void; onSave: (d: LeaveSubmission) => Promise<void>
 }) {
   const [saving, setSaving] = useState(false)
@@ -84,7 +74,6 @@ function LeaveModal({ leave, hrEmployees, approvedLeaves, approvedLeavesReady, a
     start_date:  leave?.start_date  || '',
     end_date:    leave?.end_date    || '',
     reason:      leave?.reason      || '',
-    status:      leave?.status      || 'بانتظار الموافقة',
   })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
@@ -235,18 +224,6 @@ function LeaveModal({ leave, hrEmployees, approvedLeaves, approvedLeavesReady, a
               </div>
             )}
 
-            {canChangeStatus && (
-              <div>
-                <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>تغيير حالة الموافقة (مدير عام)</label>
-                <select value={form.status} onChange={e => set('status', e.target.value)} className="select">
-                  <option value="بانتظار الموافقة">⏳ بانتظار الموافقة</option>
-                  <option value="قيد موافقة المدير المباشر">⏳ قيد موافقة المدير المباشر</option>
-                  <option value="قيد موافقة مدير الإدارة">⏳ قيد موافقة مدير الإدارة</option>
-                  <option value="موافق">✅ موافق</option>
-                  <option value="مرفوض">❌ مرفوض</option>
-                </select>
-              </div>
-            )}
           </div>
 
           <div className="modal-footer">
@@ -376,8 +353,8 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
   const [hrEmployees, setHREmployees] = useState<HREmployee[]>([])
   const [empLoading, setEmpLoading] = useState(Boolean(tenantId))
 
-  // ── الأقسام (لتحديد مدير الإدارة) وأسماء المديرين (من حسابات الدخول) ──
-  const [departments, setDepartments] = useState<DepartmentManager[]>([])
+  // ── تحديث صندوق الاعتماد وأسماء أصحاب القرارات ──
+  const [approvalRevision, setApprovalRevision] = useState(0)
   const [managerNames, setManagerNames] = useState<Record<number, string>>({})
 
   // ── فلاتر الطلبات ──
@@ -410,35 +387,28 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
   const myHrEmployeeId = hrEmployees.find(e => e.employee_id === currentUser?.id)?.id
     ?? currentUser?.hr_employee_id
     ?? null
-  const isSelfServiceOnly = forceSelfService || (!isHRStaff && !!myHrEmployeeId)
+  const isSelfServiceOnly = forceSelfService || !isHRStaff
   const activeTab = isSelfServiceOnly ? 'requests' : selectedTab
 
-  const isDirectManagerOf = (l: Leave) => !!currentUser && l.direct_manager_id === currentUser.id
-  const isDeptManagerOf   = (l: Leave) => !!currentUser && l.dept_manager_id === currentUser.id
-
-  const PENDING_STATUSES = ['بانتظار الموافقة', 'قيد موافقة المدير المباشر', 'قيد موافقة مدير الإدارة']
-  const canEditLeave = (l: Leave) => {
-    if (isHRStaff) return true
-    if (!myHrEmployeeId || l.employee_id !== myHrEmployeeId) return false
-    return PENDING_STATUSES.includes(l.status)
+  const canEditLeave = (leave: Leave) => {
+    const pending = ['بانتظار الموافقة', 'معلق', 'قيد موافقة المدير المباشر'].includes(leave.status)
+      && !leave.direct_manager_at && !leave.dept_manager_at
+    return pending && (isHRStaff || leave.employee_id === myHrEmployeeId)
   }
 
-  // ── جلب الموظفين والأقسام والمديرين ──
+  // ── جلب الموظفين وحسابات الدخول ──
   useEffect(() => {
     if (!tenantId) return
     let current = true
     void Promise.all([
       supabase.from('hr_employees')
-        .select('id, employee_id, hire_date, nationality, iqama_number, name, job_title, direct_manager, department')
+        .select('id, employee_id, hire_date, nationality, iqama_number, name, job_title')
         .eq('tenant_id', tenantId).eq('is_active', true).order('id')
         .overrideTypes<HREmployee[], { merge: false }>(),
-      supabase.from('hr_departments').select('id, name, manager_id').eq('tenant_id', tenantId)
-        .overrideTypes<DepartmentManager[], { merge: false }>(),
-      supabase.from('employees').select('id, name').eq('tenant_id', tenantId),
-    ]).then(([hrEmployees, departments, employees]) => {
+      supabase.from('employees').select('id, name').eq('tenant_id', tenantId).eq('is_active', true),
+    ]).then(([hrEmployees, employees]) => {
       if (!current) return
       setHREmployees(hrEmployees.data || [])
-      setDepartments(departments.data || [])
       const names: Record<number, string> = {}
       for (const employee of employees.data || []) names[employee.id] = employee.name
       setManagerNames(names)
@@ -446,13 +416,6 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
     })
     return () => { current = false }
   }, [tenantId])
-
-  // ── تحديد مدير الإدارة لموظف معيّن حسب قسمه ──
-  function resolveDeptManagerId(deptName?: string): number | null {
-    if (!deptName) return null
-    const dept = departments.find(d => d.name === deptName)
-    return dept?.manager_id ?? null
-  }
 
   // ── جلب الإجازات مع الفلاتر — Lazy Loading ──
   const fetchLeaves = useCallback(async (currentPage: number, isCurrent: () => boolean = () => true) => {
@@ -558,7 +521,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
   async function handleSave(data: LeaveSubmission) {
     if (!tenant) return
 
-    if (!isHRStaff && myHrEmployeeId && Number(data.employee_id) !== myHrEmployeeId) {
+    if (isSelfServiceOnly && Number(data.employee_id) !== myHrEmployeeId) {
       toast.error('لا يمكنك تقديم إجازة لموظف آخر')
       return
     }
@@ -574,131 +537,44 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
       tenant_id: tenant.id,
     }
 
-    // ══ عند التقديم الجديد: مسار الموافقة الهرمي (لا يقبل status من الواجهة) ══
-    if (!data.id) {
-      const emp = hrEmployees.find(e => e.id === Number(data.employee_id))
-      const directManagerId = emp?.direct_manager ?? null
-      const deptManagerId   = resolveDeptManagerId(emp?.department)
-
-      payload.direct_manager_id = directManagerId
-      payload.dept_manager_id   = deptManagerId
-      payload.direct_manager_status = null
-      payload.dept_manager_status = null
-      payload.direct_manager_note = null
-      payload.dept_manager_note = null
-      payload.direct_manager_at = null
-      payload.dept_manager_at = null
-
-      if (directManagerId) {
-        payload.status = 'قيد موافقة المدير المباشر'
-      } else if (deptManagerId) {
-        payload.direct_manager_status = 'موافق'
-        payload.status = 'قيد موافقة مدير الإدارة'
-      } else {
-        payload.status = 'بانتظار الموافقة'
-      }
-
-      const { error } = await supabase.from('hr_leaves').insert(payload)
-      if (error) { toast.error('تعذر إنشاء الإجازة: ' + error.message); return }
-    } else {
-      const existing = editLeave || leaves.find(l => l.id === data.id)
-      if (!existing) { toast.error('الطلب غير موجود'); return }
-
-      if (!isHRStaff) {
-        if (!canEditLeave(existing)) {
-          toast.error('لا يمكن تعديل هذا الطلب بعد بدء الموافقة أو اعتماده')
-          return
-        }
-        const { error } = await supabase.from('hr_leaves').update(payload).eq('id', data.id).eq('tenant_id', tenant.id)
-        if (error) { toast.error('تعذر تعديل الإجازة: ' + error.message); return }
-      } else if (isAdmin && data.status && data.status !== existing.status) {
-        const { error } = await supabase.from('hr_leaves').update({ ...payload, status: data.status }).eq('id', data.id).eq('tenant_id', tenant.id)
-        if (error) { toast.error('تعذر تعديل حالة الإجازة: ' + error.message); return }
-      } else {
-        const { error } = await supabase.from('hr_leaves').update(payload).eq('id', data.id).eq('tenant_id', tenant.id)
-        if (error) { toast.error('تعذر تعديل الإجازة: ' + error.message); return }
-      }
+    const existing = editLeave || leaves.find(leave => leave.id === data.id)
+    if (data.id && (!existing || !canEditLeave(existing))) {
+      toast.error('هذا الطلب غير متاح للتعديل')
+      return
     }
+    const operation = data.id
+      ? supabase.from('hr_leaves').update(payload).eq('id', data.id).eq('tenant_id', tenant.id)
+      : supabase.from('hr_leaves').insert(payload)
+    const { error } = await operation.select('id').single()
+    if (error) { toast.error('تعذر حفظ طلب الإجازة'); return }
+    setShowModal(false)
+    setEditLeave(null)
+    toast.success(data.id ? 'تم حفظ التعديل' : 'تم تقديم الطلب')
+    refreshAfterDecision()
+  }
 
-    setShowModal(false); setEditLeave(null)
-    const statusMsg = payload.status === 'قيد موافقة المدير المباشر'
-      ? 'تم تقديم الطلب — بانتظار موافقة المدير المباشر'
-      : payload.status === 'قيد موافقة مدير الإدارة'
-        ? 'تم تقديم الطلب — بانتظار موافقة مدير الإدارة'
-        : data.id ? 'تم حفظ التعديل ✅' : 'تم تقديم الطلب ✅'
-    toast.success(statusMsg)
+  function refreshAfterDecision() {
     void fetchLeaves(0)
     void loadApprovedLeaves()
+    setApprovalRevision(revision => revision + 1)
   }
 
   async function handleDelete(id: number) {
-    if (!confirm('حذف هذا الطلب؟')) return
-    const { error } = await supabase.from('hr_leaves').delete().eq('id', id).eq('tenant_id', tenant!.id)
-    if (error) { toast.error('تعذر حذف الإجازة: ' + error.message); return }
-    setLeaves(l => l.filter(x => x.id !== id))
+    if (!tenantId || !confirm('حذف هذا الطلب؟')) return
+    const { error } = await supabase.from('hr_leaves').delete().eq('id', id).eq('tenant_id', tenantId).select('id').single()
+    if (error) { toast.error('تعذر حذف الإجازة'); return }
     toast.success('تم الحذف')
-    void loadApprovedLeaves()
+    refreshAfterDecision()
   }
 
-  // ══ اعتماد/رفض المدير المباشر ══
-  async function handleApproveDirect(l: Leave) {
-    // إذا مدير الإدارة هو نفس الشخص، نعتمد المرحلتين مباشرة بدون سؤاله مرتين
-    const sameManager = l.dept_manager_id && l.dept_manager_id === l.direct_manager_id
-    const newStatus = sameManager ? 'موافق' : (l.dept_manager_id ? 'قيد موافقة مدير الإدارة' : 'موافق')
-    const patch = {
-      direct_manager_status: 'موافق',
-      direct_manager_at: new Date().toISOString(),
-      status: newStatus,
-      ...(sameManager || !l.dept_manager_id ? { dept_manager_status: 'موافق' } : {}),
-    }
-    const { error } = await supabase.from('hr_leaves').update(patch).eq('id', l.id)
-    if (error) { toast.error('تعذر تحديث موافقة الإجازة: ' + error.message); return }
-    setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, ...patch } : x))
-    if (newStatus === 'موافق') void loadApprovedLeaves()
-    toast.success(newStatus === 'موافق' ? '✅ تمت الموافقة النهائية على الإجازة' : '✅ تمت موافقتك — الطلب الآن لدى مدير الإدارة')
-  }
-
-  async function handleRejectDirect(l: Leave, note?: string) {
-    const patch = { direct_manager_status: 'مرفوض', direct_manager_at: new Date().toISOString(), direct_manager_note: note || null, status: 'مرفوض' }
-    const { error } = await supabase.from('hr_leaves').update(patch).eq('id', l.id)
-    if (error) { toast.error('تعذر تحديث رفض الإجازة: ' + error.message); return }
-    setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, ...patch } : x))
-    toast.error('❌ تم رفض الإجازة')
-  }
-
-  // ══ اعتماد/رفض مدير الإدارة (المرحلة النهائية) ══
-  async function handleApproveDept(l: Leave) {
-    const patch = { dept_manager_status: 'موافق', dept_manager_at: new Date().toISOString(), status: 'موافق' }
-    const { error } = await supabase.from('hr_leaves').update(patch).eq('id', l.id)
-    if (error) { toast.error('تعذر تحديث موافقة الإدارة: ' + error.message); return }
-    setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, ...patch } : x))
-    toast.success('✅ تمت الموافقة النهائية على الإجازة')
-    void loadApprovedLeaves()
-  }
-
-  async function handleRejectDept(l: Leave, note?: string) {
-    const patch = { dept_manager_status: 'مرفوض', dept_manager_at: new Date().toISOString(), dept_manager_note: note || null, status: 'مرفوض' }
-    const { error } = await supabase.from('hr_leaves').update(patch).eq('id', l.id)
-    if (error) { toast.error('تعذر تحديث رفض الإدارة: ' + error.message); return }
-    setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, ...patch } : x))
-    toast.error('❌ تم رفض الإجازة')
-  }
-
-  // ══ اعتماد/رفض عام (النمط القديم — للحالات بلا مسار هرمي معروف، ويبقى متاحاً للأدمن كتجاوز) ══
-
-  async function handleApprove(id: number) {
-    const { error } = await supabase.from('hr_leaves').update({ status: 'موافق' }).eq('id', id)
-    if (error) { toast.error('تعذر اعتماد الإجازة: ' + error.message); return }
-    setLeaves(l => l.map(x => x.id === id ? { ...x, status: 'موافق' } : x))
-    toast.success('✅ تم قبول الإجازة')
-    void loadApprovedLeaves()
-  }
-
-  async function handleReject(id: number) {
-    const { error } = await supabase.from('hr_leaves').update({ status: 'مرفوض' }).eq('id', id)
-    if (error) { toast.error('تعذر رفض الإجازة: ' + error.message); return }
-    setLeaves(l => l.map(x => x.id === id ? { ...x, status: 'مرفوض' } : x))
-    toast.error('❌ تم رفض الإجازة')
+  async function reopenLeave(id: number) {
+    if (!tenantId || !confirm('إعادة الطلب إلى مسار الاعتماد؟')) return
+    const { error } = await supabase.rpc('wathiq_decide_leave', {
+      p_tenant: tenantId, p_leave: id, p_stage: null, p_decision: 'reset',
+    })
+    if (error) { toast.error('تعذر إعادة الطلب للمراجعة'); return }
+    toast.success('أُعيد الطلب للمراجعة')
+    refreshAfterDecision()
   }
 
   const pending = leaves.filter(l => ['بانتظار الموافقة', 'قيد موافقة المدير المباشر', 'قيد موافقة مدير الإدارة'].includes(l.status)).length
@@ -734,6 +610,11 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
           </button>
         ))}
       </div>
+      )}
+
+      {tenantId && currentUser && (
+        <LeaveApprovals tenantId={tenantId} actorId={currentUser.id} names={managerNames}
+          leaveTypes={LEAVE_TYPES.map(type => type.value)} revision={approvalRevision} onDecision={refreshAfterDecision} />
       )}
 
       {/* ══ تاب رصيد الإجازات ══ */}
@@ -925,48 +806,9 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
                             <td style={{ padding: '12px 14px', fontSize: '0.8rem', color: 'var(--text3)', maxWidth: '120px' }}>{l.reason || '—'}</td>
                             <td style={{ padding: '12px 14px' }}>
                               <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                                {/* ══ مرحلة المدير المباشر ══ */}
-                                {l.status === 'قيد موافقة المدير المباشر' && (isDirectManagerOf(l) || isAdmin) && (
-                                  <>
-                                    <button type="button" onClick={() => handleApproveDirect(l)}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '4px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: '#ecfdf5', color: '#0ea77b', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                      <CheckCircle2 style={{ width: '14px', height: '14px' }} /> موافقة
-                                    </button>
-                                    <button type="button" onClick={() => handleRejectDirect(l)}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '4px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: '#fef2f2', color: '#c81e1e', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                      <XCircle style={{ width: '14px', height: '14px' }} /> رفض
-                                    </button>
-                                  </>
-                                )}
-                                {/* ══ مرحلة مدير الإدارة ══ */}
-                                {l.status === 'قيد موافقة مدير الإدارة' && (isDeptManagerOf(l) || isAdmin) && (
-                                  <>
-                                    <button type="button" onClick={() => handleApproveDept(l)}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '4px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: '#ecfdf5', color: '#0ea77b', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                      <CheckCircle2 style={{ width: '14px', height: '14px' }} /> موافقة نهائية
-                                    </button>
-                                    <button type="button" onClick={() => handleRejectDept(l)}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '4px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: '#fef2f2', color: '#c81e1e', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                      <XCircle style={{ width: '14px', height: '14px' }} /> رفض
-                                    </button>
-                                  </>
-                                )}
-                                {/* ══ النمط القديم: لا مسار هرمي معروف — اعتماد الأدمن مباشرة ══ */}
-                                {isAdmin && l.status === 'بانتظار الموافقة' && (
-                                  <>
-                                    <button type="button" onClick={() => handleApprove(l.id)}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '4px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: '#ecfdf5', color: '#0ea77b', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                      <CheckCircle2 style={{ width: '14px', height: '14px' }} /> قبول
-                                    </button>
-                                    <button type="button" onClick={() => handleReject(l.id)}
-                                      style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '4px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: '#fef2f2', color: '#c81e1e', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                      <XCircle style={{ width: '14px', height: '14px' }} /> رفض
-                                    </button>
-                                  </>
-                                )}
                                 {isAdmin && l.status !== 'بانتظار الموافقة' && (
                                   <button type="button"
-                                    onClick={() => { supabase.from('hr_leaves').update({ status: 'بانتظار الموافقة' }).eq('id', l.id).then(() => { setLeaves(prev => prev.map(x => x.id === l.id ? { ...x, status: 'بانتظار الموافقة' } : x)); toast.success('أُعيد الطلب للمراجعة') }) }}
+                                    onClick={() => void reopenLeave(l.id)}
                                     style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '4px 8px', borderRadius: '6px', border: 'none', cursor: 'pointer', background: '#fffbeb', color: '#e6820a', fontSize: '0.72rem', fontWeight: 600 }}>
                                     ↩ إعادة
                                   </button>
@@ -976,7 +818,7 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
                                     <Pencil style={{ width: '13px', height: '13px' }} />
                                   </button>
                                 )}
-                                {isAdmin && (
+                                {isAdmin && canEditLeave(l) && (
                                   <button type="button" onClick={() => handleDelete(l.id)} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
                                     <Trash2 style={{ width: '13px', height: '13px' }} />
                                   </button>
@@ -1015,7 +857,6 @@ function TenantLeaves({ forceSelfService }: { forceSelfService: boolean }) {
         <LeaveModal
           leave={editLeave} hrEmployees={hrEmployees}
           approvedLeaves={allLeaves} approvedLeavesReady={approvedLeavesReady} annualTakenMap={annualTakenMap}
-          canChangeStatus={isAdmin}
           lockEmployeeId={isSelfServiceOnly ? myHrEmployeeId : null}
           onClose={() => { setShowModal(false); setEditLeave(null) }}
           onSave={handleSave}

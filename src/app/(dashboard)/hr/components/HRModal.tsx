@@ -80,13 +80,12 @@ export default function HREmployeeModal({ emp, departments, managers, onClose, o
   const departmentId = selectedDepartment?.id
 
   function handleDeptChange(deptName: string) {
-    const department = departments.find(item => item.name === deptName)
     setJobTitlesForDept([])
     setForm(previous => ({
       ...previous,
       department: deptName,
       job_title: '',
-      direct_manager: department?.manager_id ? String(department.manager_id) : previous.direct_manager,
+      direct_manager: '',
     }))
   }
 
@@ -280,14 +279,9 @@ export default function HREmployeeModal({ emp, departments, managers, onClose, o
                 <div>
                   <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>
                     المدير المباشر
-                    {form.direct_manager && (
-                      <span style={{ fontSize: '0.72rem', color: '#0ea77b', marginRight: '6px' }}>
-                        ✓ مُعيَّن تلقائياً من مدير القسم
-                      </span>
-                    )}
                   </label>
                   <select value={form.direct_manager} onChange={e => set('direct_manager', e.target.value)} className="select">
-                    <option value="">— بدون مدير مباشر —</option>
+                    <option value="">مدير القسم حسب الهيكل التنظيمي</option>
                     {managers.map(m => <option key={m.id} value={m.id}>{m.name} — {m.role}</option>)}
                   </select>
                 </div>
