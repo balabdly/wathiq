@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import CustomerContractSelect from './CustomerContractSelect'
 import { X, Save } from 'lucide-react'
 import type { Project } from '@/types'
 import toast from 'react-hot-toast'
@@ -51,7 +52,8 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
     pmo_phase:       project?.pmo_phase                      || '1_RECEIPT' as PmoPhase,
     wo_number:       project?.wo_number                      || '',
     wo_source:       project?.wo_source                      || 'UDS' as WoSource,
-    sec_contract_no: project?.sec_contract_no                || '4400023458',
+    sec_contract_no: project?.sec_contract_no || '',
+    customer_contract_id: project?.customer_contract_id ? String(project.customer_contract_id) : '',
     team_id:         project?.team_id ? String(project.team_id) : '',
     engineer:        project?.engineer                                || '',
     estimated_value: project?.estimated_value?.toString()   || project?.value?.toString() || '',
@@ -74,7 +76,6 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
       wo_source: defaultWoSource(wf),
       pmo_phase: phase,
       status: statusForPhase(phase),
-      sec_contract_no: wf === 'FULL_SEC' ? '4400023458' : f.sec_contract_no,
       type: wf.startsWith('O&M') ? 'O&M' : f.type,
     }))
   }
@@ -147,6 +148,7 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
     e.preventDefault()
     if (!form.name.trim()) { toast.error('اسم المشروع مطلوب'); return }
     if (!form.client_id)   { toast.error('العميل إلزامي — اختر عميلاً من القائمة'); return }
+    if (form.customer_contract_id && !form.wo_number.trim()) { toast.error('أدخل رقم أمر العمل لربطه بالعقد'); return }
     setSaving(true)
     await onSave({
       ...(project ? {
@@ -162,9 +164,12 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
       workflow_type:   form.workflow_type,
       billing_model:   form.billing_model,
       pmo_phase:       form.pmo_phase,
-      wo_number:       form.wo_number       || undefined,
+      wo_number:       form.wo_number.trim() || undefined,
       wo_source:       form.wo_source,
-      sec_contract_no: form.sec_contract_no || undefined,
+      sec_contract_no: form.sec_contract_no.trim() || undefined,
+      ...(form.customer_contract_id || project?.customer_contract_id ? {
+        customer_contract_id: form.customer_contract_id ? Number(form.customer_contract_id) : null,
+      } : {}),
       team_id:         form.team_id ? Number(form.team_id) : null,
       lead_id:         selectedTeam?.lead_id || null,
       engineer:        form.engineer        || undefined,
@@ -272,13 +277,7 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
                     {WO_SOURCES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
                   </select>
                 </div>
-                {form.workflow_type === 'FULL_SEC' && (
-                  <div>
-                    <label style={lbl}>رقم العقد الإطاري</label>
-                    <input value={form.sec_contract_no} onChange={e => set('sec_contract_no', e.target.value)}
-                      className="input" dir="ltr" />
-                  </div>
-                )}
+
               </div>
             </div>
 
@@ -293,10 +292,15 @@ export default function ProjectModal({ project, onClose, onSave }: Props) {
                 </div>
               ) : (
                 <>
-                  <select value={form.client_id} onChange={e => set('client_id', e.target.value)} className="select">
+                  <select value={form.client_id} onChange={e => setForm(previous => ({ ...previous, client_id: e.target.value, customer_contract_id: '' }))} className="select">
                     <option value="">— اختر العميل —</option>
                     {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
+                  {tenantId && form.client_id && (
+                    <CustomerContractSelect key={form.client_id} tenantId={tenantId} clientId={form.client_id}
+                      value={form.customer_contract_id} onChange={value => set('customer_contract_id', value)} />
+                  )}
+                  {form.sec_contract_no && <p className="mt-2 text-sm">رقم العقد في السجل السابق <b dir="ltr">{form.sec_contract_no}</b></p>}
                   {selectedClient && (
                     <div style={{ marginTop: '8px', display: 'flex', gap: '12px', fontSize: '0.78rem', color: '#92400e' }}>
                       {selectedClient.vat_number && <span>🔢 الرقم الضريبي: <strong>{selectedClient.vat_number}</strong></span>}

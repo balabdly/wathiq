@@ -9,6 +9,8 @@ export type InitiationProject = {
   code?: string
   client_id?: number | null
   client_name?: string
+  customer_contract_id?: number | null
+  wo_number?: string | null
   type?: string
   status?: string
   pmo_phase?: string

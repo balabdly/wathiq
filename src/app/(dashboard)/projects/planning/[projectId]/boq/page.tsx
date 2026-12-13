@@ -44,6 +44,7 @@ function PlanningBoqPageInner() {
 
   const { tenant } = useStore()
   const { tenantId, projectId, project, planning, reload, readOnly, hasEstimate = false } = useProjectPlanning()
+  const contractId = project.customer_contract_id
   const editorReadOnly = !!readOnly || viewOnly
   const [frameworkItems, setFrameworkItems] = useState<FrameworkBoqRow[]>([])
   const [loadingFw, setLoadingFw] = useState(true)
@@ -58,8 +59,8 @@ function PlanningBoqPageInner() {
     let current = true
     const timer = window.setTimeout(() => {
       setLoadingFw(true)
-      ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT)
-        .then(contractId => fetchFrameworkBoqItems(tenant.id, contractId))
+      const contract = contractId ? Promise.resolve(contractId) : ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT)
+      void contract.then(id => fetchFrameworkBoqItems(tenant.id, id))
         .then(({ data: items }) => {
           if (!current) return
           setFrameworkItems((items || []).map(i => ({
@@ -77,7 +78,7 @@ function PlanningBoqPageInner() {
       current = false
       window.clearTimeout(timer)
     }
-  }, [tenant])
+  }, [tenant, contractId])
 
   async function handleApprovalUpload(file: File) {
     if (!tenantId || readOnly) return

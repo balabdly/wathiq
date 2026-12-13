@@ -8,6 +8,8 @@ export type InitiationBasketProject = {
   code?: string
   client_id?: number | null
   client_name?: string
+  customer_contract_id?: number | null
+  wo_number?: string | null
   type?: string
   status?: string
   pmo_phase?: string
@@ -28,7 +30,7 @@ export async function fetchInitiationBasketProjects(
 ) {
   let query = supabase
     .from('projects')
-    .select('id, name, code, client_id, client_name, type, status, pmo_phase, estimated_value, responsible_consultant, start_date, end_date, description, created_at, cancellation_reason, cancelled_at')
+    .select('id, name, code, client_id, client_name, customer_contract_id, wo_number, type, status, pmo_phase, estimated_value, responsible_consultant, start_date, end_date, description, created_at, cancellation_reason, cancelled_at')
     .eq('tenant_id', tenantId)
     .eq('pmo_phase', '1_RECEIPT')
 

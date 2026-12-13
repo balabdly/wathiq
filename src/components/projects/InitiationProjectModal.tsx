@@ -2,6 +2,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
+import CustomerContractSelect from './CustomerContractSelect'
 import { X, Save, Upload, Paperclip, Trash2 } from 'lucide-react'
 import { recordInitialProjectPhase } from '@/lib/project-phase-history-service'
 import toast from 'react-hot-toast'
@@ -48,6 +49,8 @@ export default function InitiationProjectModal({ project, projectTypes, consulta
     code: project?.code || '',
     name: project?.name || '',
     client_id: project?.client_id ? String(project.client_id) : '',
+    customer_contract_id: project?.customer_contract_id ? String(project.customer_contract_id) : '',
+    wo_number: project?.wo_number || '',
     type: project?.type || '',
     responsible_consultant: project?.responsible_consultant || '',
     estimated_value: project?.estimated_value?.toString() || '',
@@ -163,6 +166,7 @@ export default function InitiationProjectModal({ project, projectTypes, consulta
     e.preventDefault()
     if (!form.name.trim()) { toast.error('اسم المشروع مطلوب'); return }
     if (!form.client_id) { toast.error('العميل إلزامي — اختر عميلاً من القائمة'); return }
+    if (form.customer_contract_id && !form.wo_number.trim()) { toast.error('أدخل رقم أمر العمل لربطه بالعقد'); return }
     if (!form.type) { toast.error('نوع المشروع مطلوب'); return }
     if (dateRangeInvalid) {
       toast.error('تاريخ البداية يجب أن يكون قبل تاريخ النهاية')
@@ -175,6 +179,10 @@ export default function InitiationProjectModal({ project, projectTypes, consulta
       name: form.name.trim(),
       client_id: Number(form.client_id),
       client_name: selectedClient?.name || null,
+      wo_number: form.wo_number.trim() || null,
+      ...(form.customer_contract_id || project?.customer_contract_id ? {
+        customer_contract_id: form.customer_contract_id ? Number(form.customer_contract_id) : null,
+      } : {}),
       type: form.type,
       responsible_consultant: form.responsible_consultant.trim() || null,
       estimated_value: project?.hasBoq ? (project.estimated_value ?? null) : (form.estimated_value ? parseFloat(form.estimated_value) : null),
@@ -255,12 +263,16 @@ export default function InitiationProjectModal({ project, projectTypes, consulta
                 </div>
               ) : (
                 <>
-                  <select value={form.client_id} onChange={e => set('client_id', e.target.value)} className="select" required>
+                  <select value={form.client_id} onChange={e => setForm(previous => ({ ...previous, client_id: e.target.value, customer_contract_id: '' }))} className="select" required>
                     <option value="">— اختر العميل —</option>
                     {clients.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                   </select>
+                  {form.client_id && (
+                    <CustomerContractSelect key={form.client_id} tenantId={tenantId} clientId={form.client_id}
+                      value={form.customer_contract_id} onChange={value => set('customer_contract_id', value)} />
+                  )}
                   {selectedClient && (
                     <div style={{ marginTop: '6px', fontSize: '0.72rem', color: '#0ea77b' }}>
                       الاسم مطابق لسجل العملاء في المبيعات
@@ -272,6 +284,12 @@ export default function InitiationProjectModal({ project, projectTypes, consulta
                 </>
               )}
             </div>
+
+            <label style={lbl}>
+              رقم أمر العمل
+              <input value={form.wo_number} onChange={event => set('wo_number', event.target.value)}
+                className="input" dir="ltr" required={Boolean(form.customer_contract_id)} />
+            </label>
 
             <div>
               <label style={lbl}>نوع المشروع *</label>

@@ -1,3 +1,4 @@
+import { supabase } from '@/lib/supabase'
 import { fetchBoqVersions } from '@/lib/pmc-service'
 import { buildFrameworkMap, type FrameworkItemRef } from '@/lib/project-boq-import'
 import { lookupSecCodeMap } from '@/lib/sec-item-code'
@@ -75,8 +76,8 @@ function resolveLineCategory(line: { line_category?: string | null; notes?: stri
   return 'WORK'
 }
 
-export async function fetchFrameworkBoqMap(tenantId: string): Promise<Map<string, FrameworkItemRef>> {
-  const contractId = await ensureDefaultSecContract(tenantId)
+export async function fetchFrameworkBoqMap(tenantId: string, projectContractId?: number | null): Promise<Map<string, FrameworkItemRef>> {
+  const contractId = projectContractId ?? await ensureDefaultSecContract(tenantId)
   const { data: items } = await fetchFrameworkBoqItems(tenantId, contractId)
   return buildFrameworkMap((items || []).map(i => ({
     item_code: i.item_code,
@@ -88,7 +89,10 @@ export async function fetchFrameworkBoqMap(tenantId: string): Promise<Map<string
 
 /** إجمالي مقايسة الأعمال من بنود BOQ النشطة × أسعار العقد */
 export async function computeWorksBoqTotal(tenantId: string, projectId: number): Promise<number> {
-  const frameworkMap = await fetchFrameworkBoqMap(tenantId)
+  const { data: project, error } = await supabase.from('projects').select('customer_contract_id')
+    .eq('tenant_id', tenantId).eq('id', projectId).single()
+  if (error) throw error
+  const frameworkMap = await fetchFrameworkBoqMap(tenantId, project.customer_contract_id)
   return computeWorksBoqTotalWithFramework(tenantId, projectId, frameworkMap)
 }
 
