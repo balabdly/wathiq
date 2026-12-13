@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
-function loadTypeScript(file) {
+function loadTypeScript(file, dependencies = {}) {
   const source = readFileSync(new URL(file, import.meta.url), 'utf8')
   const js = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText
   const exports = {}
-  runInNewContext(js, { exports, module: { exports }, URL })
+  runInNewContext(js, { exports, module: { exports }, URL, require: name => dependencies[name] })
   return exports
 }
 const { calcGratuity, calcGOSI } = loadTypeScript('../src/app/(dashboard)/hr/hr_utils.ts')
@@ -301,4 +301,44 @@ test('document expiry distinguishes due today from expired and respects each not
   assert.equal(documentAlertLevel(30, 30), 'warning')
   assert.equal(documentAlertLevel(31, 60), 'early')
   assert.equal(documentAlertLevel(61, 60), 'none')
+})
+
+
+const { calculateSettlementAmounts, getFinalSalaryDays } = loadTypeScript('../src/lib/hrFinalSettlement.ts', {
+  './hrLeaveCalculations': { calcAnnualLeaveBalance },
+})
+
+test('a full final month is capped at 30 pay days, including February', () => {
+  assert.equal(getFinalSalaryDays('2024-01-31', '2026-01-31'), 30)
+  assert.equal(getFinalSalaryDays('2024-01-31', '2026-02-28'), 30)
+  assert.equal(getFinalSalaryDays('2026-01-20', '2026-01-31'), 12)
+  assert.equal(getFinalSalaryDays('2026-02-01', '2026-01-31'), null)
+})
+
+test('settlement excludes paid salary and future leave; an unpaid run blocks settlement', () => {
+  const data = {
+    hireDate: '2024-01-31', lastWorkingDay: '2026-01-31', monthlyWage: 6000, gratuity: 6000,
+    payrollStatuses: ['مدفوع'],
+    annualLeaves: [
+      { employee_id: 42, start_date: '2025-03-05', end_date: '2025-03-14', days: 10 },
+      { employee_id: 42, start_date: '2026-02-09', end_date: '2026-02-13', days: 5 },
+    ],
+  }
+  const result = calculateSettlementAmounts(data)
+  assert.equal(result.salary, 0)
+  assert.equal(result.leaveBalance, 32)
+  assert.equal(result.leaveCompensation, 6400)
+  assert.equal(result.total, 12400)
+  assert.equal(calculateSettlementAmounts({ ...data, payrollStatuses: [] }).total, 18400)
+  assert.match(calculateSettlementAmounts({ ...data, payrollStatuses: ['مرحّل للمالية'] }).error, /مسير غير مدفوع/)
+})
+
+test('settlement counts only days of annual leave through the last working day', () => {
+  const result = calculateSettlementAmounts({
+    hireDate: '2024-01-31', lastWorkingDay: '2026-01-31', monthlyWage: 6000, gratuity: 6000,
+    payrollStatuses: [],
+    annualLeaves: [{ employee_id: 42, start_date: '2026-01-29', end_date: '2026-02-02', days: 5 }],
+  })
+  assert.equal(result.leaveBalance, 39)
+  assert.equal(result.leaveCompensation, 7800)
 })

@@ -1,15 +1,16 @@
 'use client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Tenant } from '@/types'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { Banknote, Pencil, X, Save, ChevronDown, ChevronUp, CheckSquare, Square, FileText, Palmtree, Download, ShieldCheck, Send } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { calcGOSI } from '../hr_utils'
-import { calcAnnualLeaveBalance, calcMonthlySickLeave } from '@/lib/hrLeaveCalculations'
+import { calculateSettlementAmounts } from '@/lib/hrFinalSettlement'
+import { calcMonthlySickLeave } from '@/lib/hrLeaveCalculations'
 import {
   fetchAttendanceByEmployee, calcAttendanceStats,
-  getWorkingDaysInMonth, getPayrollMonthDates, fetchApprovedSickLeaveByEmployee, dailyRate,
+  getWorkingDaysInMonth, getPayrollMonthDates, fetchApprovedSickLeaveByEmployee, fetchApprovedAnnualLeaveByEmployee, dailyRate,
 } from '@/lib/payrollAttendance'
 import { journalSettlement, journalLeaveCompensation } from '@/lib/journal'
 
@@ -48,7 +49,7 @@ type PayrollRow = {
 type Termination = {
   id: number; employee_id: number; hr_employee_id: number
   termination_type: string; termination_date: string; last_working_day: string
-  years_of_service: number; gratuity_amount: number; notes?: string; emp_name?: string
+  years_of_service: number; gratuity_amount: number; status: string; notes?: string; emp_name?: string
 }
 type Settlement = {
   id: number; tenant_id: string; employee_id: number; termination_id: number
@@ -155,6 +156,8 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: Pick<Tenant, 'id'> | 
   const [settlements, setSettlements] = useState<Settlement[]>([])
   const [terminations, setTerminations] = useState<Termination[]>([])
   const [loading, setLoading] = useState(false)
+  const creating = useRef(false)
+  const [creatingId, setCreatingId] = useState<number | null>(null)
   const [posting, setPosting] = useState<number | null>(null)
   const empNameMap = useMemo(() => buildEmpNameMap(hrEmployees), [hrEmployees])
   const tenantId = tenant?.id
@@ -174,31 +177,55 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: Pick<Tenant, 'id'> | 
     return () => clearTimeout(timer)
   }, [loadData])
   async function createFromTermination(term: Termination) {
-    if (!tenant) return
+    if (!tenant || creating.current || term.status !== 'نهائي') return
     const emp = hrEmployees.find(e => e.id === term.hr_employee_id)
-    if (!emp) { toast.error('لم يتم العثور على بيانات الموظف'); return }
-    const lastDay = new Date(term.last_working_day)
-    const workedDays = lastDay.getDate()
-    const daily = dailySalary(emp)
-    const monthSalaryAmt = Math.round(daily * workedDays)
-    const { data: leaveData } = await supabase.from('hr_leaves').select('days, leave_type').eq('employee_id', term.hr_employee_id).eq('tenant_id', tenant.id).in('status', ['موافق', 'معتمد'])
-    const takenDays = (leaveData || []).filter(leave => leave.leave_type === 'سنوية').reduce((sum, leave) => sum + Number(leave.days || 0), 0)
-    const leaveBalance = calcAnnualLeaveBalance(emp.hire_date || '', takenDays, term.last_working_day).balance
-    const leaveCompensation = Math.round(daily * leaveBalance)
-    const totalEnt = term.gratuity_amount + monthSalaryAmt + leaveCompensation
-    const { error } = await supabase.from('hr_settlements').insert({
-      tenant_id: tenant.id, employee_id: term.hr_employee_id, termination_id: term.id,
-      termination_date: term.termination_date, last_working_day: term.last_working_day,
-      termination_type: term.termination_type, gratuity_amount: term.gratuity_amount,
-      month_salary_days: workedDays, month_salary_amount: monthSalaryAmt,
-      leave_balance_days: leaveBalance, leave_compensation: leaveCompensation,
-      other_entitlements: 0, other_entitlements_note: '',
-      advances_deduct: 0, other_deduct: 0, other_deduct_note: '',
-      total_entitlements: totalEnt, total_deductions: 0, net_settlement: totalEnt,
-      status: 'مسودة', notes: '',
-    })
-    if (error) { toast.error('خطأ: ' + error.message); return }
-    await loadData(); toast.success('✅ تم إنشاء التسوية تلقائياً')
+    if (!emp?.hire_date) { toast.error('تاريخ مباشرة الموظف مطلوب لاحتساب التسوية'); return }
+    const [year, month] = term.last_working_day.split('-').map(Number)
+    if (!Number.isInteger(year) || month < 1 || month > 12 || !Number.isInteger(month)) {
+      toast.error('تاريخ آخر يوم عمل غير صحيح')
+      return
+    }
+    creating.current = true
+    setCreatingId(term.id)
+    try {
+      const [payroll, leaves] = await Promise.all([
+        supabase.from('hr_payroll').select('status').eq('tenant_id', tenant.id)
+          .eq('employee_id', emp.id).eq('month', month).eq('year', year),
+        fetchApprovedAnnualLeaveByEmployee(supabase, tenant.id, [emp.id], emp.hire_date, term.last_working_day),
+      ])
+      if (payroll.error || !payroll.data) throw new Error('تعذر جلب مسير آخر شهر')
+      const draft = calculateSettlementAmounts({
+        hireDate: emp.hire_date, lastWorkingDay: term.last_working_day,
+        monthlyWage: dailySalary(emp) * 30, gratuity: Number(term.gratuity_amount ?? 0),
+        payrollStatuses: payroll.data.map(row => row.status),
+        annualLeaves: leaves[emp.id] ?? [],
+      })
+      if ('error' in draft) { toast.error(draft.error); return }
+      const { error } = await supabase.from('hr_settlements').insert({
+        tenant_id: tenant.id, employee_id: emp.id, termination_id: term.id,
+        termination_date: term.termination_date, last_working_day: term.last_working_day,
+        termination_type: term.termination_type, gratuity_amount: term.gratuity_amount,
+        month_salary_days: draft.salaryDays, month_salary_amount: draft.salary,
+        leave_balance_days: draft.leaveBalance, leave_compensation: draft.leaveCompensation,
+        other_entitlements: 0, other_entitlements_note: '',
+        advances_deduct: 0, other_deduct: 0, other_deduct_note: '',
+        total_entitlements: draft.total, total_deductions: 0, net_settlement: draft.total,
+        status: 'مسودة', notes: payroll.data.length ? 'استُبعد راتب آخر شهر لأن المسير مدفوع' : '',
+      })
+      if (error?.code === '23505') {
+        toast.error('سبق إنشاء تسوية لهذا الإنهاء')
+        await loadData()
+        return
+      }
+      if (error) throw error
+      await loadData()
+      toast.success('تم إنشاء التسوية تلقائياً')
+    } catch {
+      toast.error('تعذر التحقق من الرواتب والإجازات أو حفظ التسوية. أعد المحاولة بعد مراجعة السجلات.')
+    } finally {
+      creating.current = false
+      setCreatingId(null)
+    }
   }
 
   async function handlePostSettlement(s: Settlement) {
@@ -226,7 +253,7 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: Pick<Tenant, 'id'> | 
     await supabase.from('hr_settlements').update({ status: 'معتمد' }).eq('id', s.id)
     await loadData(); toast.success('✅ تم اعتماد التسوية')
   }
-  const pendingTerminations = terminations.filter(t => !settlements.find(s => s.termination_id === t.id))
+  const pendingTerminations = terminations.filter(t => t.status === 'نهائي' && !settlements.some(s => s.termination_id === t.id))
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {pendingTerminations.length > 0 && (
@@ -235,7 +262,7 @@ function SettlementsTab({ tenant, hrEmployees }: { tenant: Pick<Tenant, 'id'> | 
           {pendingTerminations.map(t => (
             <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'white', borderRadius: '8px', padding: '10px 14px', border: '1px solid #fde68a', marginBottom: '8px' }}>
               <div><div style={{ fontWeight: 700 }}>{t.emp_name}</div><div style={{ fontSize: '0.75rem', color: '#92400e' }}>{t.termination_type} — {t.last_working_day}</div></div>
-              <button onClick={() => createFromTermination(t)} className="btn btn-primary btn-sm" style={{ background: '#e6820a' }}>⚡ إنشاء تسوية تلقائية</button>
+              <button onClick={() => void createFromTermination(t)} disabled={creatingId !== null} className="btn btn-primary btn-sm" style={{ background: '#e6820a' }}>⚡ إنشاء تسوية تلقائية</button>
             </div>
           ))}
         </div>
@@ -650,12 +677,13 @@ export default function PayrollPage() {
     const inputs = await Promise.all([
       fetchAttendanceByEmployee(supabase, tenant.id, filterMonth, filterYear),
       fetchApprovedSickLeaveByEmployee(supabase, tenant.id, newEmployeeIds, dates.end),
+      fetchApprovedAnnualLeaveByEmployee(supabase, tenant.id, newEmployeeIds, dates.start, dates.end),
     ]).catch(() => null)
     if (!inputs) {
       toast.error('تعذّر جلب الحضور والإجازات المعتمدة. أعد المحاولة قبل احتساب المسير.')
       return
     }
-    const [attendanceMap, sickLeaveMap] = inputs
+    const [attendanceMap, sickLeaveMap, annualLeaveMap] = inputs
 
     const built: PayrollRow[] = activeHREmployees.map(emp => {
       const ex = existing.find(p => p.employee_id === emp.id)
@@ -669,7 +697,10 @@ export default function PayrollPage() {
       }
       const history = sickLeaveMap[emp.id]
       const sick = history?.length ? calcMonthlySickLeave(history, dates.start, dates.end) : null
-      const attStats = calcAttendanceStats(attendanceMap[emp.id] || [], salary, workingDays, sick?.coversDate)
+      const annual = annualLeaveMap[emp.id] ?? []
+      const attStats = calcAttendanceStats(attendanceMap[emp.id] || [], salary, workingDays, date =>
+        !!sick?.coversDate(date) || annual.some(leave => leave.start_date <= date && date <= leave.end_date)
+      )
       const sickDeduct = Math.round((sick?.deductionDays ?? 0) *
         dailyRate(salary.basic, salary.housing, salary.transport, salary.other) * 100) / 100
       const notes = [

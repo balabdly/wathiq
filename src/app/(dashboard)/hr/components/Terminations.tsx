@@ -4,13 +4,16 @@ import { supabase } from '@/lib/supabase'
 import { Plus, LogOut, Pencil, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { HREmployee, Termination } from '../hr_types'
+import { saudiCalendarToday } from '@/lib/hrRecruitment'
 import { calcGratuity } from '../hr_utils'
 
 export type TerminationEmployee = Pick<HREmployee,
   'id' | 'employee_id' | 'name' | 'job_title' | 'department' | 'nationality' | 'is_active' | 'hire_date' |
   'basic_salary' | 'housing_allow' | 'transport_allow' | 'other_allow'>
 
-export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: string; hrEmployees: TerminationEmployee[] }) {
+export default function TerminationTab({ tenantId, hrEmployees, canFinalize }: {
+  tenantId: string; hrEmployees: TerminationEmployee[]; canFinalize: boolean
+}) {
   const [terminations, setTerminations] = useState<Termination[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -23,7 +26,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
     termination_date: '',
     last_working_day: '',
     notes: '',
-    status: 'نهائي',
+    status: 'مؤقت',
   })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
     setForm(previous => ({ ...previous, [key]: value }))
@@ -56,7 +59,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
   }
 
   function resetForm() {
-    setForm({ hr_employee_id: '', termination_type: 'استقالة', termination_date: '', last_working_day: '', notes: '', status: 'نهائي' })
+    setForm({ hr_employee_id: '', termination_type: 'استقالة', termination_date: '', last_working_day: '', notes: '', status: 'مؤقت' })
     setEditId(null)
     setShowForm(false)
   }
@@ -66,6 +69,10 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
     if (!form.termination_date) { toast.error('أدخل تاريخ الإنهاء'); return }
     if (!form.last_working_day) { toast.error('أدخل آخر يوم عمل'); return }
     if (!selectedHR) return
+    if (form.status === 'نهائي' && (!canFinalize || form.last_working_day > saudiCalendarToday())) {
+      toast.error('تأكيد الإنهاء النهائي متاح للمخولين عند حلول آخر يوم عمل')
+      return
+    }
     if (selectedHR.hire_date && form.last_working_day <= selectedHR.hire_date) { toast.error('آخر يوم عمل لا بد أن يكون بعد تاريخ المباشرة'); return }
     const article80 = form.termination_type === 'فصل تأديبي'
     if (article80 && !form.notes.trim()) {
@@ -96,15 +103,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
       } else {
         const { error } = await supabase.from('hr_terminations').insert(payload)
         if (error) throw error
-        // Only deactivate after the termination record is stored successfully.
-        const { error: hrError } = await supabase.from('hr_employees')
-          .update({ is_active: false }).eq('id', selectedHR.id).eq('tenant_id', tenantId)
-        if (hrError) throw new Error('تم حفظ إنهاء الخدمة، لكن تعذر تعطيل ملف الموارد البشرية: ' + hrError.message)
-        if (selectedHR.employee_id) {
-          const { error: loginError } = await supabase.from('employees')
-            .update({ is_active: false }).eq('id', selectedHR.employee_id).eq('tenant_id', tenantId)
-          if (loginError) throw new Error('تم حفظ الإنهاء، لكن تعذر تعطيل صلاحية الدخول: ' + loginError.message)
-        }
+
       }
 
       await loadData()
@@ -182,7 +181,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الموظف <span style={{ color: '#ef4444' }}>*</span></label>
               <select value={form.hr_employee_id} onChange={e => set('hr_employee_id', e.target.value)} className="select">
                 <option value="">— اختر الموظف —</option>
-                {hrEmployees.filter(e => e.is_active).map(e => (
+                {hrEmployees.filter(e => e.is_active || e.id === Number(form.hr_employee_id)).map(e => (
                   <option key={e.id} value={e.id}>{e.name} — {e.job_title || ''}</option>
                 ))}
               </select>
@@ -317,7 +316,7 @@ export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: st
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الحالة</label>
               <select value={form.status} onChange={e => set('status', e.target.value)} className="select">
                 <option value="مؤقت">مؤقت (قيد المعالجة)</option>
-                <option value="نهائي">نهائي</option>
+                {canFinalize && <option value="نهائي">نهائي</option>}
               </select>
             </div>
           </div>
