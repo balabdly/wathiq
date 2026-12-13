@@ -330,5 +330,13 @@ export function getAllowedWathiqApps(
     reports: has('reports'),
     settings: user?.role === 'مدير عام',
   }
-  return WATHIQ_APPS.filter(app => allowed[app.permission])
+  const attendanceOnly = !hr && (has('attendance_view') || has('attendance_edit'))
+  return WATHIQ_APPS.flatMap(app => {
+    if (allowed[app.permission]) return [app]
+    if (attendanceOnly && app.id === 'hr') return [{
+      ...app, href:'/hr/attendance', description:'مراجعة سجلات الحضور والانصراف',
+      tabs:[{label:'الحضور والانصراف',href:'/hr/attendance'}], subGroups:undefined,
+    }]
+    return []
+  })
 }

@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import { useMyHrEmployee } from '@/hooks/useMyHrEmployee'
+import AttendancePunch from '@/components/hr/AttendancePunch'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
+import AttendanceHistory from '@/components/hr/AttendanceHistory'
 import { Clock } from 'lucide-react'
 
 type Attendance = {
@@ -27,12 +29,14 @@ const STATUS_COLOR: Record<string, string> = {
 
 export default function MyAttendancePage() {
   const { hrEmployeeId, tenant } = useMyHrEmployee()
+  const [revision, setRevision] = useState(0)
+  const [history, setHistory] = useState<number | null>(null)
   const [loaded, setLoaded] = useState<{ key: string; rows: Attendance[] } | null>(null)
   const [filterMonth, setFilterMonth] = useState(String(new Date().getMonth() + 1).padStart(2, '0'))
   const [filterYear, setFilterYear] = useState(String(new Date().getFullYear()))
 
   const tenantId = tenant?.id
-  const requestKey = `${tenantId ?? ''}:${hrEmployeeId ?? ''}:${filterYear}-${filterMonth}`
+  const requestKey = `${tenantId ?? ''}:${hrEmployeeId ?? ''}:${filterYear}-${filterMonth}:${revision}`
   const rows = loaded?.key === requestKey ? loaded.rows : []
   const loading = Boolean(tenantId && hrEmployeeId && loaded?.key !== requestKey)
 
@@ -60,6 +64,13 @@ export default function MyAttendancePage() {
 
   return (
     <div className="space-y-4">
+      {tenantId && hrEmployeeId && (
+        <AttendancePunch
+          key={`${tenantId}:${hrEmployeeId}`}
+          tenantId={tenantId}
+          onRecorded={() => setRevision(value => value + 1)}
+        />
+      )}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <select value={filterMonth} onChange={e => setFilterMonth(e.target.value)} className="select" style={{ width: 'auto' }}>
           {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map(m => (
@@ -116,13 +127,15 @@ export default function MyAttendancePage() {
                   <td style={{ padding: '10px 12px' }}>{r.check_out || '—'}</td>
                   <td style={{ padding: '10px 12px', textAlign: 'center' }}>{r.hours_worked ?? '—'}</td>
                   <td style={{ padding: '10px 12px', textAlign: 'center' }}>{r.overtime_hours ?? '—'}</td>
-                  <td style={{ padding: '10px 12px', color: 'var(--text3)', fontSize: '0.8rem' }}>{r.notes || '—'}</td>
+                  <td style={{ padding: '10px 12px', color: 'var(--text3)', fontSize: '0.8rem' }}>{r.notes || '—'} <button className="btn btn-ghost btn-xs" onClick={()=>setHistory(r.id)}>التفاصيل</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {tenantId&&history!==null&&rows.some(row=>row.id===history)&&
+        <AttendanceHistory key={history} tenant={tenantId} record={history} onClose={()=>setHistory(null)} />}
     </div>
   )
 }
