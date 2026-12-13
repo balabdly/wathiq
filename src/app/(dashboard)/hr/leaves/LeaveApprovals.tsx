@@ -120,17 +120,17 @@ export function LeaveApprovals({ tenantId, actorId, names, leaveTypes, revision,
       {open && (
         <div className="space-y-3 border-t border-gray-200 pt-3">
           <form className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3" onSubmit={e => { e.preventDefault(); void saveDelegation() }}>
-            <label>المفوّض<select className="select" required value={delegate} onChange={e => setDelegate(e.target.value)}>
+            <div><label htmlFor="leave-delegate">المفوّض</label><select id="leave-delegate" className="select" required value={delegate} onChange={e => setDelegate(e.target.value)}>
               <option value="">اختر موظفًا</option>
               {Object.entries(names).filter(([id]) => Number(id) !== actorId).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select></label>
-            <label>مرحلة الاعتماد<select className="select" value={stage} onChange={e => setStage(e.target.value as Stage)}>
+            </select></div>
+            <div><label htmlFor="leave-delegation-stage">مرحلة الاعتماد</label><select id="leave-delegation-stage" className="select" value={stage} onChange={e => setStage(e.target.value as Stage)}>
               <option value="direct">{stages.direct}</option><option value="department">{stages.department}</option>
-            </select></label>
-            <label>نوع الإجازة<select className="select" value={leaveType} required onChange={e => setLeaveType(e.target.value)}>
+            </select></div>
+            <div><label htmlFor="leave-delegation-type">نوع الإجازة</label><select id="leave-delegation-type" className="select" value={leaveType} required onChange={e => setLeaveType(e.target.value)}>
               <option value="">اختر النوع</option>
               {leaveTypes.map(type => <option key={type}>{type}</option>)}
-            </select></label>
+            </select></div>
             <label>بداية التفويض<input className="input" type="date" required value={startsOn} onChange={e => setStartsOn(e.target.value)} /></label>
             <label>نهاية التفويض<input className="input" type="date" required min={startsOn} value={endsOn} onChange={e => setEndsOn(e.target.value)} /></label>
             <button type="submit" disabled={busy} className="btn btn-primary">حفظ التفويض</button>
