@@ -1,4 +1,5 @@
 'use client'
+import { supabase } from '@/lib/supabase'
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -258,6 +259,26 @@ export default function CloseProjectPage() {
       toast.error(e instanceof Error ? e.message : 'فشل الحفظ')
     }
     setSaving(false)
+  }
+
+  async function publishExtract(kind: 'partial' | 'final') {
+    if (!tenant || !canEdit || saving) return
+    if (!confirm('أؤكد اعتماد العميل لهذا المستخلص وأن المبلغ المحفوظ هو مبلغ الفترة المستحق للفوترة قبل الضريبة. سيظهر في المبيعات.')) return
+    setSaving(true)
+    try {
+      const { error } = await supabase.rpc('wathiq_publish_project_extract', {
+        p_tenant: tenant.id, p_project: projectId, p_kind: kind,
+      })
+      if (error) {
+        toast.error(error.code === '23505'
+          ? 'سبق إتاحة المستخلص أو توجد فاتورة بنفس المرجع. راجع المستخلصات في المبيعات.'
+          : 'تعذّر إتاحة المستخلص. تحقق من العميل ورقم المستخلص وتاريخه ومبلغه المحفوظ.')
+        return
+      }
+      toast.success('المستخلص متاح للفوترة في المبيعات')
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function handleToggleSkipPartial(checked: boolean) {
@@ -577,6 +598,26 @@ export default function CloseProjectPage() {
           <div style={{ borderTop: '2px solid #e5e7eb', margin: '8px 0' }} />
 
           <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '4px' }}>🧾 المستخلصات</div>
+          {canEdit && (
+            <div className="flex flex-wrap gap-2">
+              {!partialSkipped && closure?.partial_invoice_number === partialNumber.trim()
+                && closure.partial_invoice_date === partialDate
+                && Number(closure.partial_invoice_amount) === Number(partialAmount)
+                && partialNumber.trim() && partialDate && Number(partialAmount) > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" disabled={saving}
+                  onClick={() => void publishExtract('partial')}>إتاحة المستخلص الجزئي للفوترة</button>
+              )}
+              {closure?.final_invoice_number === finalNumber.trim()
+                && closure.final_invoice_date === finalDate
+                && Number(closure.final_invoice_amount) === Number(finalAmount)
+                && closure.partial_invoice_skipped === partialSkipped
+                && finalNumber.trim() && finalDate && Number(finalAmount) > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" disabled={saving}
+                  onClick={() => void publishExtract('final')}>إتاحة المستخلص النهائي للفوترة</button>
+              )}
+            </div>
+          )}
+
 
           <div style={{
             padding: '10px 14px', borderRadius: '10px', marginBottom: '8px',

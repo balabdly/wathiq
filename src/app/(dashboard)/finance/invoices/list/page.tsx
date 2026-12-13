@@ -365,6 +365,7 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
     setForm(previous => ({ ...previous, [key]: value }))
 
   const invoiceId = invoice?.id
+  const linkedExtract = Boolean(invoice?.project_extract_id)
   useEffect(() => {
     let current = true
     if (invoiceId) {
@@ -384,15 +385,15 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
   }, [invoiceId, tenantId])
 
   const selectedClient = clients.find(c => c.id === Number(form.client_id))
-  const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
-  const vatAmount = Math.round(subtotal * (Number(form.vat_rate) / 100) * 100) / 100
-  const total     = subtotal + vatAmount
+  const subtotal = linkedExtract && invoice ? Number(invoice.subtotal) : items.reduce((s, i) => s + Number(i.total), 0)
+  const vatAmount = linkedExtract && invoice ? Number(invoice.vat_amount) : Math.round(subtotal * (Number(form.vat_rate) / 100) * 100) / 100
+  const total = linkedExtract && invoice ? Number(invoice.total_amount) : subtotal + vatAmount
 
   async function handleSave(asDraft: boolean) {
     if (invoice && invoice.status !== 'مسودة') { toast.error('لا يمكن تعديل الفاتورة — التعديل متاح للمسودات فقط'); return }
     if (!form.invoice_number.trim()) { toast.error('رقم الفاتورة مطلوب'); return }
-    if (!form.client_id) { toast.error('يجب اختيار عميل من القائمة'); return }
-    if (items.every(i => !i.description.trim())) { toast.error('أضف بنداً واحداً على الأقل'); return }
+    if (!selectedClient) { toast.error('يجب اختيار عميل من القائمة'); return }
+    if (!linkedExtract && items.every(i => !i.description.trim())) { toast.error('أضف بنداً واحداً على الأقل'); return }
     setSaving(true)
 
     const finalStatus = asDraft ? 'مسودة' : 'مرسلة'
@@ -417,8 +418,10 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
     if (invoice) {
       const { error: updateError } = await supabase.from('finance_invoices').update(payload).eq('id', invoice.id).eq('tenant_id', tenantId)
       if (updateError) { toast.error('تعذر تعديل الفاتورة: ' + updateError.message); setSaving(false); return }
-      const { error: deleteItemsError } = await supabase.from('finance_invoice_items').delete().eq('invoice_id', invoice.id)
-      if (deleteItemsError) { toast.error('تعذر تحديث بنود الفاتورة: ' + deleteItemsError.message); setSaving(false); return }
+      if (!linkedExtract) {
+        const { error: deleteItemsError } = await supabase.from('finance_invoice_items').delete().eq('invoice_id', invoice.id)
+        if (deleteItemsError) { toast.error('تعذر تحديث بنود الفاتورة: ' + deleteItemsError.message); setSaving(false); return }
+      }
     } else {
       const { data, error } = await supabase.from('finance_invoices').insert(payload).select('id').single()
       if (error) { toast.error('خطأ: ' + error.message); setSaving(false); return }
@@ -426,7 +429,7 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
     }
 
     const validItems = items.filter(i => i.description.trim())
-    if (validItems.length > 0) {
+    if (!linkedExtract && validItems.length > 0) {
       const { error: itemsError } = await supabase.from('finance_invoice_items').insert(validItems.map(i => ({ invoice_id: invoiceId, description: i.description, quantity: Number(i.quantity), unit: i.unit, unit_price: Number(i.unit_price), total: Number(i.total) })))
       if (itemsError) { toast.error('تم حفظ رأس الفاتورة لكن تعذر حفظ البنود؛ راجع الفاتورة: ' + itemsError.message, { duration: 10000 }); setSaving(false); return }
     }
@@ -462,13 +465,13 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
         </div>
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
-            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>رقم الفاتورة *</label><input value={form.invoice_number} onChange={e => set('invoice_number', e.target.value)} className="input" dir="ltr" /></div>
+            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>رقم الفاتورة *</label><input value={form.invoice_number} disabled={linkedExtract} onChange={e => set('invoice_number', e.target.value)} className="input" dir="ltr" /></div>
             <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>تاريخ الإصدار *</label><input type="date" value={form.invoice_date} onChange={e => set('invoice_date', e.target.value)} className="input" /></div>
             <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>تاريخ الاستحقاق</label><input type="date" value={form.due_date} onChange={e => set('due_date', e.target.value)} className="input" /></div>
           </div>
           <div style={{ background: '#f0f9ff', borderRadius: '12px', padding: '14px', border: '1px solid #bae6fd' }}>
             <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>العميل <span style={{ color: '#c81e1e' }}>*</span> — يجب اختيار عميل مضاف مسبقاً</label>
-            <select value={form.client_id} onChange={e => set('client_id', e.target.value)} className="select">
+            <select value={form.client_id} disabled={linkedExtract} onChange={e => set('client_id', e.target.value)} className="select">
               <option value="">— اختر العميل —</option>
               {clients.filter(c => c.is_active).map(c => <option key={c.id} value={c.id}>{c.name} {c.vat_number ? `(${c.vat_number})` : '⚠️ بدون رقم ضريبي'}</option>)}
             </select>
@@ -477,11 +480,13 @@ function InvoiceModal({ invoice, clients, projects, tenantId, catalogItems, onCl
             )}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
-            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>المشروع</label><select value={form.project_id} onChange={e => set('project_id', e.target.value)} className="select"><option value="">— اختياري —</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>رقم المستخلص</label><input value={form.extract_ref} onChange={e => set('extract_ref', e.target.value)} className="input" dir="ltr" placeholder="اختياري" /></div>
-            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>نسبة ضريبة القيمة المضافة</label><select value={form.vat_rate} onChange={e => set('vat_rate', Number(e.target.value))} className="select" style={{ width: 'auto' }}><option value={15}>15% — المعيارية</option><option value={0}>0% — يتطلب تصنيف التوريد (صفرية / معفاة)</option></select></div>
+            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>المشروع</label><select value={form.project_id} disabled={linkedExtract} onChange={e => set('project_id', e.target.value)} className="select"><option value="">— اختياري —</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>رقم المستخلص</label><input value={form.extract_ref} disabled={linkedExtract} onChange={e => set('extract_ref', e.target.value)} className="input" dir="ltr" placeholder="اختياري" /></div>
+            <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>نسبة ضريبة القيمة المضافة</label><select value={form.vat_rate} disabled={linkedExtract} onChange={e => set('vat_rate', Number(e.target.value))} className="select" style={{ width: 'auto' }}><option value={15}>15% — المعيارية</option><option value={0}>0% — يتطلب تصنيف التوريد (صفرية / معفاة)</option></select></div>
           </div>
-          <ItemsTable items={items} onChange={setItems} catalogItems={catalogItems} />
+          {linkedExtract ? (
+            <p className="rounded-lg bg-[var(--bg2)] p-3 text-sm">البند والقيمة مرتبطان بالمستخلص المعتمد {form.extract_ref}.</p>
+          ) : <ItemsTable items={items} onChange={setItems} catalogItems={catalogItems} />}
           <TotalsBox subtotal={subtotal} vatRate={Number(form.vat_rate)} vatAmount={vatAmount} total={total} />
           <AttachmentUploader value={attachments} onChange={setAttachments} label="مرفقات الفاتورة (PDF / صور)" />
           <div><label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }}>ملاحظات</label><textarea value={form.notes} onChange={e => set('notes', e.target.value)} className="input" style={{ minHeight: '70px', resize: 'none' }} /></div>
@@ -776,7 +781,10 @@ export default function SalesInvoicesListPage() {
   }
 
   const loadInitialInvoices = useEffectEvent(() => {
-    void loadInvoices(1, filterStatus, search)
+    const invoiceNumber = new URLSearchParams(window.location.search).get('invoice')?.trim() ?? ''
+    const linkedSearch = /^INV-\d{4}-\d{4}$/.test(invoiceNumber) ? invoiceNumber : search
+    if (linkedSearch !== search) setSearch(linkedSearch)
+    void loadInvoices(1, filterStatus, linkedSearch)
     void loadCreditNotesFlags()
   })
   useEffect(() => {
@@ -799,7 +807,10 @@ export default function SalesInvoicesListPage() {
   async function deleteInvoice(inv: Invoice) {
     if (inv.status !== 'مسودة') { toast.error('لا يمكن حذف الفاتورة — الحذف متاح للمسودات فقط. استخدم إشعار دائن للتصحيح'); return }
     if (!confirm('حذف هذه الفاتورة نهائياً؟')) return
-    await supabase.from('finance_invoices').delete().eq('id', inv.id)
+    if (!tenantId) return
+    const { error } = await supabase.from('finance_invoices').delete().eq('id', inv.id)
+      .eq('tenant_id', tenantId).eq('status', 'مسودة').select('id').single()
+    if (error) { toast.error('تعذّر حذف مسودة الفاتورة'); return }
     setInvoices(p => p.filter(i => i.id !== inv.id))
     toast.success('تم الحذف')
   }
