@@ -59,8 +59,8 @@ function PlanningBoqPageInner() {
     let current = true
     const timer = window.setTimeout(() => {
       setLoadingFw(true)
-      (contractId ? Promise.resolve(contractId) : ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT))
-        .then(contractId => fetchFrameworkBoqItems(tenant.id, contractId))
+      const contract = contractId ? Promise.resolve(contractId) : ensureDefaultSecContract(tenant.id, DEFAULT_SEC_CONTRACT)
+      void contract.then(id => fetchFrameworkBoqItems(tenant.id, id))
         .then(({ data: items }) => {
           if (!current) return
           setFrameworkItems((items || []).map(i => ({
