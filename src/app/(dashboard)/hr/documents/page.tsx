@@ -1,5 +1,8 @@
 'use client'
-import { useCallback, useEffect, useState, useRef } from 'react'
+import { Suspense, useCallback, useEffect, useState, useRef } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { saudiCalendarToday } from '@/lib/hrRecruitment'
+import { DEFAULT_DOCUMENT_NOTICE_DAYS, documentAlertLevel, documentDaysRemaining } from '@/lib/hrDocumentExpiry'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
@@ -12,37 +15,41 @@ import toast from 'react-hot-toast'
 type Document = {
   id: number; employee_id: number; doc_type: string; name: string
   doc_number?: string; issue_date?: string; expiry_date?: string
-  place_of_issue?: string; notify_days: number
+  place_of_issue?: string; notify_days: number | null
   file_data?: string; file_name?: string
-  notes?: string; employee?: { name: string; role: string }
+  profileField?: 'iqama' | 'passport'
+  notes?: string; employee?: { name: string; job_title?: string | null }
 }
 
 type HREmployee = {
-  id: number; employee_id: number; employee_number?: string
-  employee?: { name: string; role: string }
+  id: number; employee_number?: string
+  iqama_number: string | null; iqama_expiry: string | null
+  passport_number: string | null; passport_expiry: string | null
+  employee?: { name: string; job_title?: string | null }
 }
 
 // ══════════════════════════════════════
 // حساب مستوى التنبيه
 // ══════════════════════════════════════
-function getAlertLevel(days: number | null): {
+function getAlertLevel(days: number | null, noticeDays: number | null): {
   level: 'none' | 'early' | 'warning' | 'critical' | 'urgent' | 'expired'
   label: string; color: string; bg: string; rowBg: string
 } {
   if (days === null) return { level: 'none', label: 'بدون انتهاء', color: 'var(--text3)', bg: 'transparent', rowBg: 'transparent' }
-  if (days <= 0)  return { level: 'expired',  label: `منتهي منذ ${Math.abs(days)} يوم`, color: '#7f1d1d', bg: '#fee2e2', rowBg: '#fff5f5' }
-  if (days <= 3)  return { level: 'urgent',   label: `⚡ ${days} يوم — حرج جداً`,        color: '#c81e1e', bg: '#fecaca', rowBg: '#fff5f5' }
-  if (days <= 10) return { level: 'critical', label: `🔴 ${days} يوم — حرج`,             color: '#dc2626', bg: '#fef2f2', rowBg: '#fff8f8' }
-  if (days <= 30) return { level: 'warning',  label: `🟠 ${days} يوم — تحذير`,           color: '#c2410c', bg: '#ffedd5', rowBg: '#fffbf5' }
-  if (days <= 60) return { level: 'early',    label: `🟡 ${days} يوم — تحذير مبكر`,      color: '#92400e', bg: '#fef9c3', rowBg: '#fefff5' }
+  const level = documentAlertLevel(days, noticeDays ?? DEFAULT_DOCUMENT_NOTICE_DAYS)
+  if (level === 'expired')  return { level: 'expired',  label: `منتهي منذ ${Math.abs(days)} يوم`, color: '#7f1d1d', bg: '#fee2e2', rowBg: '#fff5f5' }
+  if (level === 'urgent')  return { level: 'urgent',   label: days === 0 ? 'تنتهي اليوم' : `${days} يوم — حرج جداً`,        color: '#c81e1e', bg: '#fecaca', rowBg: '#fff5f5' }
+  if (level === 'critical') return { level: 'critical', label: `🔴 ${days} يوم — حرج`,             color: '#dc2626', bg: '#fef2f2', rowBg: '#fff8f8' }
+  if (level === 'warning') return { level: 'warning',  label: `🟠 ${days} يوم — تحذير`,           color: '#c2410c', bg: '#ffedd5', rowBg: '#fffbf5' }
+  if (level === 'early') return { level: 'early',    label: `🟡 ${days} يوم — تحذير مبكر`,      color: '#92400e', bg: '#fef9c3', rowBg: '#fefff5' }
   return { level: 'none', label: `✓ ${days} يوم`, color: '#0ea77b', bg: '#dcfce7', rowBg: 'transparent' }
 }
 
 // ══════════════════════════════════════
 // مودال إضافة / تعديل وثيقة
 // ══════════════════════════════════════
-type DocumentSubmission = Omit<Document, 'id' | 'employee' | 'file_data' | 'file_name'> & {
-  id?: number; file_data: string | null; file_name: string | null
+type DocumentSubmission = Omit<Document, 'id' | 'employee' | 'profileField' | 'issue_date' | 'expiry_date' | 'file_data' | 'file_name'> & {
+  id?: number; issue_date: string | null; expiry_date: string | null; file_data: string | null; file_name: string | null
 }
 
 function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
@@ -60,7 +67,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
   const initialEmployeeId = String(doc?.employee_id || defaultEmployeeId || '')
   const initialDocType = doc?.doc_type || 'هوية وطنية'
   function suggestedDocumentName(employeeId: string, docType: string) {
-    const employee = employees.find(item => String(item.employee_id) === employeeId)
+    const employee = employees.find(item => String(item.id) === employeeId)
     const firstName = employee?.employee?.name?.split(' ')[0]
     return firstName && docType ? `${docType} — ${firstName}` : ''
   }
@@ -72,7 +79,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
     place_of_issue: doc?.place_of_issue || '',
     issue_date:     doc?.issue_date     || '',
     expiry_date:    doc?.expiry_date    || '',
-    notify_days:    doc?.notify_days    || 60,
+    notify_days:    doc?.notify_days    ?? DEFAULT_DOCUMENT_NOTICE_DAYS,
     notes:          doc?.notes          || '',
   })
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
@@ -89,6 +96,10 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) {
+      toast.error('اختر ملف PDF أو صورة JPEG أو PNG')
+      return
+    }
     if (file.size > 5 * 1024 * 1024) { toast.error('الملف أكبر من 5MB'); return }
     const reader = new FileReader()
     reader.onload = ev => setFileData({ name: file.name, data: ev.target?.result as string })
@@ -99,17 +110,23 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
     e.preventDefault()
     if (!form.employee_id) { toast.error('اختر الموظف'); return }
     if (!form.name.trim()) { toast.error('أدخل اسم الوثيقة'); return }
+    if (form.issue_date && form.expiry_date && form.expiry_date < form.issue_date) {
+      toast.error('تاريخ الانتهاء يجب ألا يسبق تاريخ الإصدار')
+      return
+    }
     setSaving(true)
     await onSave({
       ...(doc ? { id: doc.id } : {}), ...form,
       employee_id: Number(form.employee_id),
+      issue_date: form.issue_date || null,
+      expiry_date: form.expiry_date || null,
       file_data: fileData?.data || null,
       file_name: fileData?.name || null,
     })
     setSaving(false)
   }
 
-  const DOC_TYPES = ['هوية وطنية','إقامة','جواز سفر','عقد عمل','شهادة خبرة','شهادة دراسية','رخصة قيادة','تأمين صحي','تصريح عمل','شهادة هيئة المهندسين','تأهيل فني','أخرى']
+  const DOC_TYPES = ['هوية وطنية','إقامة','جواز سفر','عقد عمل','شهادة خبرة','شهادة دراسية','رخصة قيادة','تأمين صحي','رخصة عمل','تصريح عمل','بطاقة الكهرباء','شهادة هيئة المهندسين','تأهيل فني','أخرى']
 
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
@@ -127,8 +144,8 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
               <select value={form.employee_id} onChange={e => changeDocumentIdentity(e.target.value, form.doc_type)} className="select" required>
                 <option value="">— اختر موظف —</option>
                 {employees.map(e => (
-                  <option key={e.employee_id} value={e.employee_id}>
-                    {e.employee_number ? `#${e.employee_number} — ` : ''}{e.employee?.name} — {e.employee?.role}
+                  <option key={e.id} value={e.id}>
+                    {e.employee_number ? `#${e.employee_number} — ` : ''}{e.employee?.name} — {e.employee?.job_title}
                   </option>
                 ))}
               </select>
@@ -138,6 +155,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>نوع الوثيقة</label>
                 <select value={form.doc_type} onChange={e => changeDocumentIdentity(form.employee_id, e.target.value)} className="select">
+                  {!DOC_TYPES.includes(form.doc_type) && <option>{form.doc_type}</option>}
                   {DOC_TYPES.map(t => <option key={t}>{t}</option>)}
                 </select>
 
@@ -180,7 +198,7 @@ function DocumentModal({ doc, employees, defaultEmployeeId, onClose, onSave }: {
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>
                 التنبيه قبل الانتهاء
                 <span style={{ fontSize: '0.72rem', color: 'var(--text3)', marginRight: '8px' }}>
-                  (التنبيه يظهر تلقائياً عند 60، 30، 10، 3 أيام)
+                  (اختر متى تبدأ الوثيقة بالظهور في التنبيهات)
                 </span>
               </label>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -277,14 +295,14 @@ function DocsTable({ list, showEmp = true, isAdmin, getDays, onEdit, onDelete }:
         <tbody>
           {list.map(d => {
             const days = getDays(d)
-            const alert = getAlertLevel(days)
+            const alert = getAlertLevel(days, d.notify_days)
             const isUrgent = alert.level === 'urgent'
             return (
-              <tr key={d.id} style={{ borderBottom: '1px solid var(--bg2)', background: alert.rowBg }}>
+              <tr key={d.profileField ? `${d.employee_id}-${d.profileField}` : d.id} style={{ borderBottom: '1px solid var(--bg2)', background: alert.rowBg }}>
                 {showEmp && (
                   <td style={{ padding: '10px 14px' }}>
                     <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{d.employee?.name || '—'}</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>{d.employee?.role}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text3)' }}>{d.employee?.job_title}</div>
                   </td>
                 )}
                 <td style={{ padding: '10px 14px' }}>
@@ -312,17 +330,17 @@ function DocsTable({ list, showEmp = true, isAdmin, getDays, onEdit, onDelete }:
                 </td>
                 <td style={{ padding: '10px 14px' }}>
                   <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end' }}>
-                    {d.file_data && (
+                    {d.file_data && /^data:(application\/pdf|image\/jpeg|image\/png);base64,/i.test(d.file_data) && (
                       <a href={d.file_data} download={d.file_name} className="btn btn-ghost btn-xs" style={{ color: '#1a56db' }}>
                         <Download style={{ width: '13px', height: '13px' }} />
                       </a>
                     )}
-                    {isAdmin && (
+                    {isAdmin && !d.profileField && (
                       <button onClick={() => onEdit(d)} className="btn btn-ghost btn-xs">
                         <Pencil style={{ width: '13px', height: '13px' }} />
                       </button>
                     )}
-                    {isAdmin && (
+                    {isAdmin && !d.profileField && (
                       <button onClick={() => onDelete(d.id)} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}>
                         <Trash2 style={{ width: '13px', height: '13px' }} />
                       </button>
@@ -339,6 +357,11 @@ function DocsTable({ list, showEmp = true, isAdmin, getDays, onEdit, onDelete }:
 }
 
 export default function DocumentsPage() {
+  return <Suspense fallback={<p role="status">جاري تحميل الوثائق…</p>}><DocumentsRegister /></Suspense>
+}
+
+function DocumentsRegister() {
+  const searchParams = useSearchParams()
   const { tenant, currentUser } = useStore()
   const [docs, setDocs] = useState<Document[]>([])
   const [hrEmployees, setHrEmployees] = useState<HREmployee[]>([])
@@ -346,11 +369,15 @@ export default function DocumentsPage() {
   const [showModal, setShowModal] = useState(false)
   const [editDoc, setEditDoc] = useState<Document | null>(null)
   const [activeTab, setActiveTab] = useState<'by_employee' | 'alerts' | 'all'>('by_employee')
-  const [selectedEmpId, setSelectedEmpId] = useState<number | null>(null)
+  const [employeeSelection, setSelectedEmpId] = useState<number | null | undefined>()
   const [searchEmp, setSearchEmp] = useState('')
   const [filterType, setFilterType] = useState('')
   const isAdmin = currentUser?.role === 'مدير عام'
-  const now = new Date()
+  const today = saudiCalendarToday()
+  const requestedEmployeeId = Number(searchParams.get('employee'))
+  const selectedEmpId = employeeSelection === undefined
+    ? hrEmployees.find(employee => employee.id === requestedEmployeeId)?.id ?? null
+    : employeeSelection
 
   const tenantId = tenant?.id
   const load = useCallback(async (isCurrent: () => boolean = () => true) => {
@@ -358,22 +385,40 @@ export default function DocumentsPage() {
     setLoading(true)
     const [docsRes, empRes] = await Promise.all([
       supabase.from('hr_documents')
-        .select('*, employee:employees(name, role)')
+        .select('*, employee:hr_employees!hr_documents_employee_id_fkey(name, job_title)')
         .eq('tenant_id', tenantId)
         .order('expiry_date').overrideTypes<Document[], { merge: false }>(),
       supabase.from('hr_employees')
-        .select('id, employee_id, employee_number, employee:employees!hr_employees_employee_id_fkey(name, role)')
+        .select('id, employee_number, name, job_title, iqama_number, iqama_expiry, passport_number, passport_expiry')
         .eq('tenant_id', tenantId)
-        .eq('is_active', true)
         .order('employee_number'),
     ])
     if (!isCurrent()) return
-    setDocs(docsRes.data || [])
+    if (docsRes.error || empRes.error) {
+      toast.error('تعذر تحميل سجل الوثائق')
+      setLoading(false)
+      return
+    }
+    const registered = docsRes.data || []
+    const registeredKeys = new Set(registered.map(document => `${document.employee_id}:${document.doc_type}:${document.doc_number || ''}`))
+    const profileDocuments = (empRes.data || []).flatMap(employee => {
+      const entries = [
+        { profileField: 'iqama' as const, doc_type: 'إقامة', doc_number: employee.iqama_number, expiry_date: employee.iqama_expiry },
+        { profileField: 'passport' as const, doc_type: 'جواز سفر', doc_number: employee.passport_number, expiry_date: employee.passport_expiry },
+      ]
+      return entries.flatMap(({ profileField, doc_type, doc_number, expiry_date }) => {
+        if (!expiry_date || registeredKeys.has(`${employee.id}:${doc_type}:${doc_number || ''}`)) return []
+        return [{
+          id: employee.id, employee_id: employee.id, profileField, doc_type,
+          doc_number: doc_number ?? undefined, expiry_date, name: 'من ملف الموظف',
+          notify_days: DEFAULT_DOCUMENT_NOTICE_DAYS, employee: { name: employee.name, job_title: employee.job_title },
+        }]
+      })
+    })
+    setDocs([...registered, ...profileDocuments])
     setHrEmployees((empRes.data || []).map((e) => ({
-      id: e.id,
-      employee_id: e.employee_id,
-      employee_number: e.employee_number,
-      employee: Array.isArray(e.employee) ? e.employee[0] : e.employee,
+      ...e,
+      employee: { name: e.name, job_title: e.job_title },
     })))
     setLoading(false)
   }, [tenantId])
@@ -390,39 +435,44 @@ export default function DocumentsPage() {
 
   async function handleSave(data: DocumentSubmission) {
     if (!tenant) return
-    const payload = { ...data, tenant_id: tenant.id }
-    let error = null
-    if (data.id) {
-      const res = await supabase.from('hr_documents').update(payload).eq('id', data.id)
-      error = res.error
-    } else {
-      const res = await supabase.from('hr_documents').insert(payload)
-      error = res.error
-    }
-    if (error) { toast.error('حدث خطأ: ' + error.message); return }
+    const { id, ...fields } = data
+    const payload = { ...fields, tenant_id: tenant.id }
+    const operation = id
+      ? supabase.from('hr_documents').update(payload).eq('id', id).eq('tenant_id', tenant.id)
+      : supabase.from('hr_documents').insert(payload)
+    const { error } = await operation.select('id').single()
+    if (error) { toast.error('تعذر حفظ الوثيقة'); return }
     await load()
     setShowModal(false); setEditDoc(null)
     toast.success('تم الحفظ ✅')
   }
 
   async function handleDelete(id: number) {
-    if (!confirm('حذف هذه الوثيقة؟')) return
-    await supabase.from('hr_documents').delete().eq('id', id)
-    setDocs(d => d.filter(x => x.id !== id))
+    if (!tenantId || !confirm('حذف هذه الوثيقة؟')) return
+    const { error } = await supabase.from('hr_documents').delete()
+      .eq('id', id).eq('tenant_id', tenantId).select('id').single()
+    if (error) { toast.error('تعذر حذف الوثيقة'); return }
+    setDocs(d => d.filter(x => x.profileField || x.id !== id))
     toast.success('تم الحذف')
   }
 
   // ── حسابات التنبيهات ──
-  const getDays = (d: Document) => d.expiry_date
-    ? Math.ceil((new Date(d.expiry_date).getTime() - now.getTime()) / 86400000)
-    : null
-
-  const expired   = docs.filter(d => { const days = getDays(d); return days !== null && days <= 0 }).length
-  const urgent    = docs.filter(d => { const days = getDays(d); return days !== null && days > 0 && days <= 3 }).length
-  const critical  = docs.filter(d => { const days = getDays(d); return days !== null && days > 3 && days <= 10 }).length
-  const warning   = docs.filter(d => { const days = getDays(d); return days !== null && days > 10 && days <= 30 }).length
-  const early     = docs.filter(d => { const days = getDays(d); return days !== null && days > 30 && days <= 60 }).length
-  const alertCount = expired + urgent + critical + warning + early
+  const getDays = (document: Document) => documentDaysRemaining(document.expiry_date, today)
+  const getLevel = (document: Document) => documentAlertLevel(
+    getDays(document), document.notify_days ?? DEFAULT_DOCUMENT_NOTICE_DAYS,
+  )
+  const levelCounts = { none: 0, expired: 0, urgent: 0, critical: 0, warning: 0, early: 0 }
+  const employeeCounts = new Map<number, { documents: number; alerts: number }>()
+  for (const document of docs) {
+    const level = getLevel(document)
+    levelCounts[level] += 1
+    const counts = employeeCounts.get(document.employee_id) ?? { documents: 0, alerts: 0 }
+    counts.documents += 1
+    if (level !== 'none') counts.alerts += 1
+    employeeCounts.set(document.employee_id, counts)
+  }
+  const { expired, urgent, critical, warning, early } = levelCounts
+  const alertCount = docs.length - levelCounts.none
 
   // ── الموظفون المفلترون للبحث ──
   const filteredEmps = hrEmployees.filter(e =>
@@ -437,7 +487,7 @@ export default function DocumentsPage() {
 
   // ── وثائق التنبيهات مرتبة ──
   const alertDocs = docs
-    .filter(d => { const days = getDays(d); return days !== null && days <= 60 })
+    .filter(d => getLevel(d) !== 'none')
     .sort((a, b) => getDays(a)! - getDays(b)!)
 
   // ── كل الوثائق مع فلتر ──
@@ -518,16 +568,11 @@ export default function DocumentsPage() {
             </div>
             <div style={{ maxHeight: '500px', overflowY: 'auto' }}>
               {filteredEmps.map(e => {
-                const empDocCount = docs.filter(d => d.employee_id === e.employee_id).length
-                const empAlerts = docs.filter(d => {
-                  if (d.employee_id !== e.employee_id) return false
-                  const days = getDays(d)
-                  return days !== null && days <= 60
-                }).length
-                const isSelected = selectedEmpId === e.employee_id
+                const { documents: empDocCount, alerts: empAlerts } = employeeCounts.get(e.id) ?? { documents: 0, alerts: 0 }
+                const isSelected = selectedEmpId === e.id
                 return (
-                  <div key={e.employee_id}
-                    onClick={() => setSelectedEmpId(isSelected ? null : e.employee_id)}
+                  <div key={e.id}
+                    onClick={() => setSelectedEmpId(isSelected ? null : e.id)}
                     style={{
                       padding: '10px 14px', cursor: 'pointer', borderBottom: '1px solid var(--bg2)',
                       background: isSelected ? 'var(--primary-light)' : 'transparent',
@@ -569,7 +614,7 @@ export default function DocumentsPage() {
               <div className="card" style={{ overflow: 'hidden' }}>
                 <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ fontWeight: 700 }}>
-                    {hrEmployees.find(e => e.employee_id === selectedEmpId)?.employee?.name} —
+                    {hrEmployees.find(e => e.id === selectedEmpId)?.employee?.name} —
                     <span style={{ color: 'var(--text3)', fontWeight: 400, fontSize: '0.82rem', marginRight: '6px' }}>{empDocs.length} وثيقة</span>
                   </div>
                   {isAdmin && (
@@ -591,19 +636,19 @@ export default function DocumentsPage() {
           {alertDocs.length === 0 ? (
             <div className="card" style={{ padding: '60px', textAlign: 'center' }}>
               <Bell style={{ width: '44px', height: '44px', color: '#0ea77b', margin: '0 auto 12px' }} />
-              <p style={{ color: '#0ea77b', fontWeight: 600 }}>✅ لا توجد وثائق تحتاج تجديد خلال 60 يوم</p>
+              <p style={{ color: '#0ea77b', fontWeight: 600 }}>لا توجد وثائق ضمن مهلة التنبيه</p>
             </div>
           ) : (
             <>
               {/* تجميع حسب المستوى */}
               {[
                 { level: 'expired',  title: 'منتهية الصلاحية',      color: '#7f1d1d' },
-                { level: 'urgent',   title: 'حرج جداً — أقل من 3 أيام', color: '#c81e1e' },
-                { level: 'critical', title: 'حرج — أقل من 10 أيام',  color: '#dc2626' },
-                { level: 'warning',  title: 'تحذير — أقل من 30 يوم', color: '#c2410c' },
-                { level: 'early',    title: 'تحذير مبكر — أقل من 60 يوم', color: '#92400e' },
+                { level: 'urgent',   title: 'حرج جداً — حتى 3 أيام', color: '#c81e1e' },
+                { level: 'critical', title: 'حرج — حتى 10 أيام',  color: '#dc2626' },
+                { level: 'warning',  title: 'تحذير — حتى 30 يوم', color: '#c2410c' },
+                { level: 'early',    title: 'تحذير مبكر — أكثر من 30 يوم', color: '#92400e' },
               ].map(group => {
-                const groupDocs = alertDocs.filter(d => getAlertLevel(getDays(d)).level === group.level)
+                const groupDocs = alertDocs.filter(d => getLevel(d) === group.level)
                 if (groupDocs.length === 0) return null
                 return (
                   <div key={group.level}>

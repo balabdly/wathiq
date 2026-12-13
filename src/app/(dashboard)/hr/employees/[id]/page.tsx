@@ -1,5 +1,7 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { DEFAULT_DOCUMENT_NOTICE_DAYS, documentAlertLevel, documentDaysRemaining } from '@/lib/hrDocumentExpiry'
 import { useParams, useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -63,7 +65,7 @@ type PayrollRow = {
   gosi_deduction: number | null; absence_deduct: number | null; other_deduct: number | null; status: string
 }
 type DocumentRow = {
-  id: number; doc_type: string; doc_number: string | null; issue_date: string | null; expiry_date: string | null
+  id: number; doc_type: string; doc_number: string | null; issue_date: string | null; expiry_date: string | null; notify_days: number | null
 }
 type EmergencyContact = {
   id: string | number; full_name: string; relationship: string
@@ -343,6 +345,7 @@ export default function EmployeeProfilePage() {
   const isAdmin = currentUser?.role === 'مدير عام'
   const canConfirmStart = isAdmin || currentUser?.role === 'مدير الموارد البشرية' || !!currentUser?.permissions?.includes('hr')
   const now = new Date()
+  const today = saudiCalendarToday()
 
   const tenantId = tenant?.id
   const branchId = activeBranch?.id
@@ -388,7 +391,7 @@ export default function EmployeeProfilePage() {
         .select('*').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
         .order('year', { ascending: false }).order('month', { ascending: false }).limit(6).overrideTypes<PayrollRow[], { merge: false }>(),
       supabase.from('hr_documents')
-        .select('*').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
+        .select('id, doc_type, doc_number, issue_date, expiry_date, notify_days').eq('tenant_id', tenantId).eq('employee_id', hrEmpId)
         .order('expiry_date').overrideTypes<DocumentRow[], { merge: false }>(),
     ])
 
@@ -795,7 +798,10 @@ export default function EmployeeProfilePage() {
 
       {/* ── تاب الوثائق ── */}
       {activeTab === 'documents' && (
-        <div className="card" style={{ overflow: 'hidden' }}>
+        <div className="card" style={{ overflowX: 'auto' }}>
+          {isAdmin && <div className="p-3">
+            <Link href={`/hr/documents?employee=${emp.id}`} className="btn btn-ghost btn-sm">إدارة وثائق الموظف</Link>
+          </div>}
           {documents.length === 0 ? (
             <div style={{ padding: '50px', textAlign: 'center', color: 'var(--text3)' }}>لا توجد وثائق مرفوعة</div>
           ) : (
@@ -809,9 +815,10 @@ export default function EmployeeProfilePage() {
               </thead>
               <tbody>
                 {documents.map(doc => {
-                  const days = doc.expiry_date ? Math.ceil((new Date(doc.expiry_date).getTime() - now.getTime()) / 86400000) : null
-                  const isExpired = days !== null && days <= 0
-                  const isSoon = days !== null && days > 0 && days <= 30
+                  const days = documentDaysRemaining(doc.expiry_date, today)
+                  const level = documentAlertLevel(days, doc.notify_days ?? DEFAULT_DOCUMENT_NOTICE_DAYS)
+                  const isExpired = level === 'expired'
+                  const isSoon = !isExpired && level !== 'none'
                   return (
                     <tr key={doc.id} style={{ borderBottom: '1px solid var(--bg2)', background: isExpired ? '#fff5f5' : isSoon ? '#fffbeb' : 'transparent' }}>
                       <td style={{ padding: '10px 14px', fontWeight: 600 }}>{doc.doc_type}</td>
@@ -821,7 +828,7 @@ export default function EmployeeProfilePage() {
                       <td style={{ padding: '10px 14px' }}>
                         {days !== null ? (
                           <span className={`badge ${isExpired ? 'badge-red' : isSoon ? 'badge-amber' : 'badge-green'}`} style={{ fontSize: '0.72rem' }}>
-                            {isExpired ? `منتهي ${Math.abs(days)} يوم` : isSoon ? `${days} يوم` : `✓ ${days} يوم`}
+                            {isExpired ? `منتهي ${Math.abs(days)} يوم` : days === 0 ? 'تنتهي اليوم' : isSoon ? `${days} يوم` : `✓ ${days} يوم`}
                           </span>
                         ) : <span style={{ color: 'var(--text3)', fontSize: '0.78rem' }}>بدون انتهاء</span>}
                       </td>
