@@ -2,6 +2,8 @@
 import { useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import toast from 'react-hot-toast'
+import { JOINING_METHODS } from '@/lib/hrRecruitment'
 import { escapeHtml } from '@/lib/escape-html'
 import { calcGOSI } from '@/app/(dashboard)/hr/hr_utils'
 import { Users, Search, X, Printer } from 'lucide-react'
@@ -23,6 +25,7 @@ type HeadcountEmployee = EmployeeSummary & {
 type EmployeeRelation = Omit<EmployeeSummary, 'id'>
 type Summary = Record<string, number>
 type ReportRows = {
+  recruitment: { method: string; count: number }
   headcount: { dept: string; count: number; employees: HeadcountEmployee[] }
   payroll: {
     employee: EmployeeRelation | null
@@ -86,6 +89,14 @@ const REPORTS: {
     icon: '👥',
     color: '#1a56db', bg: '#eff6ff', border: '#bfdbfe',
     desc: 'إجمالي الموظفين مصنفين حسب القسم والجنسية',
+    filters: [],
+  },
+  {
+    id: 'recruitment',
+    title: 'طرق انضمام الموظفين',
+    icon: '📋',
+    color: '#245673', bg: '#f0f9ff', border: '#bae6fd',
+    desc: 'التوظيف المحلي ونقل الخدمات والاستقدام للموظفين النشطين',
     filters: [],
   },
   {
@@ -244,6 +255,25 @@ function ReportsHR({ tenantId }: { tenantId?: string }) {
       const saudis = data?.filter(e => e.nationality === 'سعودي').length || 0
       const summary = { 'إجمالي الموظفين': total, 'سعوديون': saudis, 'غير سعوديين': total - saudis, 'نسبة السعودة': total ? Math.round(saudis / total * 100) : 0 }
       if (activeRequest === requestId.current) setResult({ id: selected, rows: Object.entries(byDept).map(([dept, emps]) => ({ dept, count: emps.length, employees: emps })), summary })
+    }
+
+    else if (selected === 'recruitment') {
+      const countEmployees = () => supabase.from('hr_employees').select('id', { count: 'exact', head: true })
+        .eq('tenant_id', tenantId).eq('is_active', true)
+      const counts = await Promise.all([
+        countEmployees().eq('joining_method', JOINING_METHODS[0]).eq('nationality', 'سعودي'),
+        countEmployees().eq('joining_method', JOINING_METHODS[0]).or('nationality.neq.سعودي,nationality.is.null'),
+        ...JOINING_METHODS.slice(1).map(method => countEmployees().eq('joining_method', method)),
+        countEmployees().is('joining_method', null),
+      ])
+      if (activeRequest !== requestId.current) return
+      if (counts.some(count => count.error || count.count === null)) {
+        toast.error('تعذر تحميل إحصائيات طرق الانضمام')
+      } else {
+        const labels = ['تعيين سعودي', 'توظيف محلي آخر', ...JOINING_METHODS.slice(1), 'طريقة الانضمام غير مسجلة']
+        const rows = labels.map((method, index) => ({ method, count: counts[index].count ?? 0 }))
+        setResult({ id: selected, rows, summary: { 'إجمالي الموظفين النشطين': rows.reduce((sum, row) => sum + row.count, 0) } })
+      }
     }
 
     // ── تقرير الرواتب ──
@@ -418,6 +448,11 @@ function ReportsHR({ tenantId }: { tenantId?: string }) {
   // بناء HTML للطباعة
   // ══════════════════════════════════════
   function buildPrintHTML(): string {
+    if (reportResult?.id === 'recruitment') {
+      return `<table><thead><tr><th>طريقة الانضمام</th><th>العدد</th></tr></thead><tbody>${
+        reportResult.rows.map(row => `<tr><td>${escapeHtml(row.method)}</td><td>${row.count}</td></tr>`).join('')
+      }</tbody></table>`
+    }
     if (reportResult?.id === 'headcount') {
       return reportResult.rows.map(g => `
         <h3 style="margin:16px 0 8px;font-size:13px">${escapeHtml(g.dept)} — ${escapeHtml(g.count)} موظف</h3>
@@ -586,6 +621,15 @@ function ReportsHR({ tenantId }: { tenantId?: string }) {
           {/* النتائج */}
           {rowCount > 0 && (
             <div style={{ overflowX: 'auto' }}>
+
+              {reportResult?.id === 'recruitment' && (
+                <table className="w-full text-right">
+                  <thead><tr><th className="p-3">طريقة الانضمام</th><th className="p-3">عدد الموظفين</th></tr></thead>
+                  <tbody>{reportResult.rows.map(row => (
+                    <tr key={row.method} className="border-t"><td className="p-3">{row.method}</td><td className="p-3">{row.count}</td></tr>
+                  ))}</tbody>
+                </table>
+              )}
 
               {/* ── الكوادر ── */}
               {reportResult?.id === 'headcount' && (
