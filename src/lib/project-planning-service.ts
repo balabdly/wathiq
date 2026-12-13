@@ -242,7 +242,7 @@ export async function ensureProjectPlanning(tenantId: string, projectId: number,
 export async function fetchProjectPlanning(tenantId: string, projectId: number) {
   const [{ data: project, error: pErr }, { data: planning }] = await Promise.all([
     supabase.from('projects')
-      .select('id, name, code, client_name, type, start_date, end_date, estimated_value, pmo_phase, status, description')
+      .select('id, name, code, client_name, type, start_date, end_date, estimated_value, pmo_phase, status, description, customer_contract_id')
       .eq('tenant_id', tenantId).eq('id', projectId).single(),
     supabase.from('project_planning').select('*').eq('tenant_id', tenantId).eq('project_id', projectId).maybeSingle(),
   ])

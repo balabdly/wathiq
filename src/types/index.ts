@@ -117,6 +117,7 @@ export interface Project {
   wo_number?: string
   wo_source?: WoSource
   sec_contract_no?: string
+  customer_contract_id?: number | null
   field_memo_id?: number
   stages?: ProjectStage[]
   attachments?: Attachment[]

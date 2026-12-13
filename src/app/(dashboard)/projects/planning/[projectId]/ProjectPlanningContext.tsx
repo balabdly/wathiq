@@ -7,6 +7,7 @@ export type ProjectPlanningDetail = {
   name: string
   code?: string
   client_name?: string
+  customer_contract_id?: number | null
   type?: string
   start_date?: string
   end_date?: string

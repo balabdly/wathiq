@@ -278,7 +278,6 @@ export async function linkMemoToWo(payload: {
     pmo_phase: 'O&M_EXEC',
     status: statusForPhase('O&M_EXEC'),
     field_memo_id: memo.id,
-    sec_contract_no: '4400023458',
     location: memo.location,
     description: memo.description,
     estimated_value: memo.estimated_amount || 0,
@@ -336,7 +335,6 @@ export function buildWorkflowDefaults(wf: WorkflowType) {
     wo_source: defaultWoSource(wf),
     pmo_phase,
     status: statusForPhase(pmo_phase),
-    sec_contract_no: wf === 'FULL_SEC' ? '4400023458' : undefined,
   }
 }
 

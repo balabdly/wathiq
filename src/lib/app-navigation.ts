@@ -79,6 +79,7 @@ export const WATHIQ_APPS: WathiqApp[] = [
     icon: Store, tone: 'emerald', permission: 'finance',
     tabs: [
       { label: 'العملاء', href: '/finance/invoices/clients' },
+      { label: 'عقود العملاء', href: '/finance/invoices/contracts' },
       { label: 'عروض الأسعار', href: '/finance/invoices/quotations' },
       { label: 'المستخلصات المعتمدة', href: '/finance/invoices/extracts' },
       { label: 'فواتير العملاء', href: '/finance/invoices/list' },
