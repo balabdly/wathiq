@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useMyHrEmployee } from '@/hooks/useMyHrEmployee'
 import { supabase } from '@/lib/supabase'
 import { formatDate } from '@/lib/utils'
+import AttendanceHistory from '@/components/hr/AttendanceHistory'
 import { Clock } from 'lucide-react'
 
 type Attendance = {
@@ -27,12 +28,17 @@ const STATUS_COLOR: Record<string, string> = {
 
 export default function MyAttendancePage() {
   const { hrEmployeeId, tenant } = useMyHrEmployee()
+  const [punching, setPunching] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [fault, setFault] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [history, setHistory] = useState<number | null>(null)
   const [loaded, setLoaded] = useState<{ key: string; rows: Attendance[] } | null>(null)
   const [filterMonth, setFilterMonth] = useState(String(new Date().getMonth() + 1).padStart(2, '0'))
   const [filterYear, setFilterYear] = useState(String(new Date().getFullYear()))
 
   const tenantId = tenant?.id
-  const requestKey = `${tenantId ?? ''}:${hrEmployeeId ?? ''}:${filterYear}-${filterMonth}`
+  const requestKey = `${tenantId ?? ''}:${hrEmployeeId ?? ''}:${filterYear}-${filterMonth}:${revision}`
   const rows = loaded?.key === requestKey ? loaded.rows : []
   const loading = Boolean(tenantId && hrEmployeeId && loaded?.key !== requestKey)
 
@@ -54,12 +60,51 @@ export default function MyAttendancePage() {
     return () => { current = false }
   }, [tenantId, hrEmployeeId, requestKey, filterMonth, filterYear])
 
+  async function punch(action: 'check_in' | 'check_out') {
+    if (!tenantId || !hrEmployeeId || punching) return
+    setPunching(true); setNotice(''); setFault('')
+    try {
+      const coords = await new Promise<GeolocationCoordinates | null>(resolve => {
+        if (!navigator.geolocation) { resolve(null); return }
+        navigator.geolocation.getCurrentPosition(position => resolve(position.coords), () => resolve(null), {
+          enableHighAccuracy: false, timeout: 7000, maximumAge: 0,
+        })
+      })
+      const { error } = await supabase.rpc('wathiq_self_attendance_punch', {
+        p_tenant: tenantId, p_action: action, p_lat: coords?.latitude ?? null,
+        p_lon: coords?.longitude ?? null, p_accuracy: coords?.accuracy ?? null,
+        p_device: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'mobile' : 'desktop',
+      })
+      if (error) {
+        setFault(error.code === '23505' ? 'لديك سجل حضور قائم. سجّل الانصراف أو راجع الموارد البشرية.'
+          : error.code === '22023' ? 'لا يوجد حضور مفتوح يمكن تسجيل الانصراف عليه.'
+            : error.code === '55000' ? 'الفترة مقفلة بعد اعتماد الرواتب. راجع الموارد البشرية.'
+              : 'تعذّر تسجيل الحركة. تحقق من الاتصال وحالة حسابك.')
+        return
+      }
+      setRevision(value => value + 1)
+      setNotice((action === 'check_in' ? 'تم تسجيل الحضور' : 'تم تسجيل الانصراف') +
+        (coords ? ' مع الموقع.' : ' · الموقع غير متاح.'))
+    } finally { setPunching(false) }
+  }
+
   const present = rows.filter(r => r.status === 'حضور').length
   const absent = rows.filter(r => r.status === 'غياب').length
   const overtime = rows.reduce((s, r) => s + (r.overtime_hours || 0), 0)
 
   return (
     <div className="space-y-4">
+      {tenantId && hrEmployeeId && <section className="card space-y-3" style={{padding:16}}>
+        <h1>الحضور والانصراف</h1>
+        <p>يمكنك التسجيل من أي مكان. يُطلب موقع الجهاز وقت التسجيل إذا كان متاحًا.</p>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+          <button className="btn btn-primary" disabled={punching} onClick={()=>void punch('check_in')}>تسجيل الحضور</button>
+          <button className="btn btn-secondary" disabled={punching} onClick={()=>void punch('check_out')}>تسجيل الانصراف</button>
+        </div>
+        {punching&&<p role="status">جاري تسجيل الحركة…</p>}
+        {notice&&<p role="status">{notice}</p>}
+        {fault&&<p role="alert">{fault}</p>}
+      </section>}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <select value={filterMonth} onChange={e => setFilterMonth(e.target.value)} className="select" style={{ width: 'auto' }}>
           {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map(m => (
@@ -116,13 +161,15 @@ export default function MyAttendancePage() {
                   <td style={{ padding: '10px 12px' }}>{r.check_out || '—'}</td>
                   <td style={{ padding: '10px 12px', textAlign: 'center' }}>{r.hours_worked ?? '—'}</td>
                   <td style={{ padding: '10px 12px', textAlign: 'center' }}>{r.overtime_hours ?? '—'}</td>
-                  <td style={{ padding: '10px 12px', color: 'var(--text3)', fontSize: '0.8rem' }}>{r.notes || '—'}</td>
+                  <td style={{ padding: '10px 12px', color: 'var(--text3)', fontSize: '0.8rem' }}>{r.notes || '—'} <button className="btn btn-ghost btn-xs" onClick={()=>setHistory(r.id)}>التفاصيل</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {tenantId&&history!==null&&rows.some(row=>row.id===history)&&
+        <AttendanceHistory key={history} tenant={tenantId} record={history} onClose={()=>setHistory(null)} />}
     </div>
   )
 }
