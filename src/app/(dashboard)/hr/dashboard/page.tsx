@@ -260,12 +260,12 @@ function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
         <div style={{ fontWeight: 700, marginBottom: '14px', fontSize: '0.875rem' }}>🔗 وصول سريع</div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           {[
+            { href: '/hr/recruitment', label: '💼 التوظيف والانضمام' },
             { href: '/hr', label: '👥 ملفات الموظفين' },
             { href: '/hr/attendance', label: '📅 الحضور والغياب' },
             { href: '/hr/leaves', label: '🌴 الإجازات' },
             { href: '/hr/payroll', label: '💰 الرواتب والتعويضات' },
             { href: '/hr/documents', label: '📄 الوثائق' },
-            { href: '/hr/jobs', label: '💼 عروض الوظائف' },
             { href: '/hr/disciplinary', label: '⚖️ التأديب والجزاءات' },
           ].map(l => (
             <Link key={l.href} href={l.href}

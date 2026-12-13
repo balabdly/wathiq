@@ -5,20 +5,15 @@ import { useSearchParams } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
-import type { AcceptedHireOffer } from '@/lib/hrRecruitment'
 import type { HREmployee, Department } from './hr_types'
 import EmployeesList from './components/EmployeesList'
-import HireEmployee  from './components/HireEmployee'
 import Terminations  from './components/Terminations'
-import JobOffers     from './components/JobOffers'
 import HRModal, { type EmployeeManager, type HREmployeeEditSubmission } from './components/HRModal'
 
-type TabId = 'employees' | 'joboffers' | 'hire' | 'terminations'
+type TabId = 'employees' | 'terminations'
 
 const TABS: { id: TabId; label: string; color: string }[] = [
   { id: 'employees',    label: '👥 ملفات الموظفين', color: '#1a56db' },
-  { id: 'joboffers',    label: '📄 عروض العمل',      color: '#0ea77b' },
-  { id: 'hire',         label: '➕ تعيين موظف',       color: '#7c3aed' },
   { id: 'terminations', label: '🚪 إنهاء الخدمة',    color: '#c81e1e' },
 ]
 
@@ -26,7 +21,6 @@ export default function HRPage() {
   const { tenant, currentUser } = useStore()
   const searchParams = useSearchParams()
 
-  const [hireOffer, setHireOffer] = useState<AcceptedHireOffer | null>(null)
   const [activeTab,   setActiveTab]   = useState<TabId>('employees')
   const [stats,       setStats]       = useState({ total: 0, active: 0, saudi: 0, expats: 0, totalSalaries: 0 })
   const [departments, setDepartments] = useState<Department[]>([])
@@ -36,7 +30,6 @@ export default function HRPage() {
   const [editEmp,     setEditEmp]     = useState<HREmployee | null>(null)
 
   const isAdmin = currentUser?.role === 'مدير عام'
-  const canManageOffers = isAdmin || currentUser?.role === 'مدير الموارد البشرية' || !!currentUser?.permissions?.includes('hr')
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -121,14 +114,14 @@ export default function HRPage() {
       <div>
         <h1 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#1a1a2e' }}>الموارد البشرية</h1>
         <p style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '2px' }}>
-          إدارة الموظفين والتوظيف وإنهاء الخدمة
+          ملفات الموظفين وإجراءات إنهاء الخدمة
         </p>
       </div>
 
       {/* التابات */}
       <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '12px', padding: '4px', gap: '4px', flexWrap: 'wrap' }}>
-        {TABS.filter(tab => tab.id !== 'joboffers' || canManageOffers).map(tab => (
-          <button key={tab.id} onClick={() => { if (tab.id !== activeTab) setHireOffer(null); setActiveTab(tab.id) }}
+        {TABS.map(tab => (
+          <button key={tab.id} onClick={() => setActiveTab(tab.id)}
             style={{
               flex: 1, minWidth: '120px', padding: '9px 16px', borderRadius: '9px', border: 'none',
               cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', transition: 'all 0.15s',
@@ -150,19 +143,6 @@ export default function HRPage() {
           onEdit={(emp) => { setEditEmp(emp); setShowModal(true) }}
           onView={() => {}}
         />
-      )}
-
-      {activeTab === 'joboffers' && canManageOffers && tenant && (
-        <JobOffers key={tenant.id} tenant={tenant} hrEmployees={hrEmployees} onHire={offer => {
-          setHireOffer(offer)
-          setActiveTab('hire')
-        }} />
-      )}
-
-      {activeTab === 'hire' && (
-        <HireEmployee key={`${tenantId}:${hireOffer?.id ?? ''}`}
-          offer={hireOffer?.tenant_id === tenantId ? hireOffer : null}
-          onSuccess={() => { setHireOffer(null); setActiveTab('employees'); void loadStats() }} />
       )}
 
       {activeTab === 'terminations' && tenant && (

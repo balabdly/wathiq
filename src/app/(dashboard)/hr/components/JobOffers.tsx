@@ -16,12 +16,17 @@ type JobOffer = AcceptedHireOffer & {
   offer_expiry: string | null; notes: string | null; status: string
 }
 
-export default function JobOffersTab({ tenant, hrEmployees, onHire }: {
+export type OfferCandidateDraft = {
+  tenantId: string; name: string; email: string; phone: string; jobTitle: string
+}
+
+export default function JobOffersTab({ tenant, hrEmployees, onHire, candidate }: {
   tenant: { id: string; name: string; logo_url?: string | null }
   hrEmployees: HREmployee[]
   onHire: (offer: AcceptedHireOffer) => void
+  candidate?: OfferCandidateDraft | null
 }) {
-  const [mode, setMode] = useState<'list' | 'create'>('list')
+  const [mode, setMode] = useState<'list' | 'create'>(candidate ? 'create' : 'list')
   const [offers, setOffers] = useState<JobOffer[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -31,13 +36,13 @@ export default function JobOffersTab({ tenant, hrEmployees, onHire }: {
   // نموذج عرض العمل
   const [form, setForm] = useState({
     // المرشح
-    candidate_name: '',
-    candidate_email: '',
-    candidate_phone: '',
+    candidate_name: candidate?.name ?? '',
+    candidate_email: candidate?.email ?? '',
+    candidate_phone: candidate?.phone ?? '',
     candidate_from_system: false,
     hr_employee_id: '',
     // الوظيفة
-    job_title: '',
+    job_title: candidate?.jobTitle ?? '',
     department: '',
     division: '',
     contract_type: 'دوام كامل',

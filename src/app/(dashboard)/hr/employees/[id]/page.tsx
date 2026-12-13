@@ -527,8 +527,10 @@ export default function EmployeeProfilePage() {
       </div>
 
       {emp.expected_start_date && !emp.onboarding_confirmed_at && (
-        <EmployeeOnboardingCard key={emp.id} employee={emp} employeeName={empName}
-          company={tenant?.name || ''} canConfirm={canConfirmStart} onConfirmed={() => void loadAll()} />
+        <div id="onboarding" className="scroll-mt-24">
+          <EmployeeOnboardingCard key={emp.id} employee={emp} employeeName={empName}
+            company={tenant?.name || ''} canConfirm={canConfirmStart} onConfirmed={() => void loadAll()} />
+        </div>
       )}
 
       {emp.onboarding_confirmed_at && emp.hire_date && (

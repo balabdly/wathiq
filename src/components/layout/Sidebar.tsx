@@ -365,12 +365,12 @@ export default function Sidebar() {
             isActive={inHR} isOpen={hrOpen} onToggle={() => setHrOpen(o => !o)}>
             <SubLink href="/hr/dashboard"  label="لوحة التحكم"       icon={IC.dashboard}  active={pathname === '/hr/dashboard'} />
             <SubLink href="/hr/org"        label="الهيكل التنظيمي"   icon={IC.org}        active={pathname.startsWith('/hr/org')} />
+            <SubLink href="/hr/recruitment"       label="التوظيف والانضمام"       icon={IC.jobs}       active={pathname.startsWith('/hr/recruitment')} />
             <SubLink href="/hr"            label="ملفات الموظفين"     icon={IC.employees}  active={pathname === '/hr'} />
             <SubLink href="/hr/attendance" label="الحضور والغياب"     icon={IC.attendance} active={pathname.startsWith('/hr/attendance')} />
             <SubLink href="/hr/leaves"     label="الإجازات"           icon={IC.leaves}     active={pathname.startsWith('/hr/leaves')} />
             <SubLink href="/hr/payroll"    label="الرواتب والتعويضات" icon={IC.payroll}    active={pathname.startsWith('/hr/payroll')} />
             <SubLink href="/hr/documents"  label="الوثائق"            icon={IC.documents}  active={pathname.startsWith('/hr/documents')} />
-            <SubLink href="/hr/jobs"       label="عروض الوظائف"       icon={IC.jobs}       active={pathname.startsWith('/hr/jobs')} />
             <SubLink href="/hr/disciplinary" label="التأديب والجزاءات"   icon={IC.disciplinary} active={pathname.startsWith('/hr/disciplinary')} />
           </NavSection>
         )}
