@@ -75,6 +75,7 @@ type EmergencyContact = {
 const LETTER_TYPES = [
   { id: 'work',   label: 'خطاب عمل',      icon: '📋', desc: 'إثبات عمل الموظف في الشركة' },
   { id: 'salary', label: 'خطاب راتب',     icon: '💰', desc: 'تفاصيل الراتب والبدلات' },
+  { id: 'bank', label: 'تعريف راتب للبنك', icon: '🏦', desc: 'خطاب موجّه باسم البنك' },
   { id: 'exp',    label: 'شهادة خبرة',    icon: '🏅', desc: 'إثبات مدة الخدمة عند الانتهاء' },
   { id: 'custom', label: 'خطاب مخصص',     icon: '✏️', desc: 'محتوى حر بقالب الشركة' },
 ]
@@ -82,14 +83,14 @@ const LETTER_TYPES = [
 // ══════════════════════════════════════
 // مودال إصدار الخطاب
 // ══════════════════════════════════════
-function LetterModal({ emp, tenant, onClose }: {
-  emp: HREmployee; tenant: LetterCompany | null; onClose: () => void
+function LetterModal({ emp, tenant, initialType, onClose }: {
+  emp: HREmployee; tenant: LetterCompany | null; initialType: string; onClose: () => void
 }) {
-  const [type, setType] = useState('work')
+  const [type, setType] = useState(initialType)
   const [customTitle, setCustomTitle] = useState('')
   const [referenceSuffix] = useState(() => Date.now().toString().slice(-6))
   const [customBody, setCustomBody] = useState('')
-  const [addressedTo, setAddressedTo] = useState('من يهمه الأمر')
+  const [addressedTo, setAddressedTo] = useState(initialType === 'bank' ? '' : 'من يهمه الأمر')
 
   const empName = [emp.first_name, emp.father_name, emp.grandfather_name, emp.family_name].filter(Boolean).join(' ') || emp.first_name_en || '—'
   const totalSalary = emp.basic_salary + emp.housing_allow + emp.transport_allow + emp.other_allow
@@ -120,10 +121,11 @@ function LetterModal({ emp, tenant, onClose }: {
         ولا تُعدّ تزكيةً بأي شكل من الأشكال.
       </p>`
 
-    if (type === 'salary') return `
+    if (type === 'salary' || type === 'bank') return `
       <p style="line-height:2.2">
         نفيد بأن السيد / السيدة <strong>${escapeHtml(empName)}</strong>
         يعمل/تعمل لدى شركتنا بمسمى <strong>${escapeHtml(emp.job_title || '—')}</strong>،
+        ${type === 'bank' && emp.employee_number ? `بالرقم الوظيفي <strong>${escapeHtml(emp.employee_number)}</strong>، ` : ''}
         ويتقاضى/تتقاضى الراتب الشهري التالي:
       </p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:13px">
@@ -165,7 +167,12 @@ function LetterModal({ emp, tenant, onClose }: {
   }
 
   function printLetter() {
+    if (type === 'bank' && (!addressedTo.trim() || !emp.is_active)) {
+      toast.error('اختر موظفًا على رأس العمل وأدخل اسم البنك')
+      return
+    }
     const title = type === 'work' ? 'خطاب عمل' :
+                  type === 'bank' ? 'خطاب تعريف بالراتب للبنك' :
                   type === 'salary' ? 'خطاب راتب' :
                   type === 'exp' ? 'شهادة خبرة' : customTitle || 'خطاب رسمي'
 
@@ -225,6 +232,7 @@ ${tenant?.footer_text ? `<div class="footer">${escapeHtml(tenant.footer_text)}</
 
     const win = window.open('', '_blank')
     if (win) {
+      win.opener = null
       win.document.write(html)
       win.document.close()
       win.focus()
@@ -244,7 +252,7 @@ ${tenant?.footer_text ? `<div class="footer">${escapeHtml(tenant.footer_text)}</
           {/* اختيار نوع الخطاب */}
           <div className="grid grid-cols-2 gap-3">
             {LETTER_TYPES.map(lt => (
-              <button key={lt.id} type="button" onClick={() => setType(lt.id)}
+              <button key={lt.id} type="button" onClick={() => { setType(lt.id); setAddressedTo(lt.id === 'bank' ? '' : 'من يهمه الأمر') }}
                 style={{
                   padding: '12px', borderRadius: '10px', border: '2px solid', cursor: 'pointer',
                   textAlign: 'right', transition: 'all 0.15s',
@@ -260,7 +268,7 @@ ${tenant?.footer_text ? `<div class="footer">${escapeHtml(tenant.footer_text)}</
 
           {/* موجّه إلى */}
           <div>
-            <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>موجّه إلى</label>
+            <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>{type === 'bank' ? 'اسم البنك' : 'موجّه إلى'}</label>
             <input value={addressedTo} onChange={e => setAddressedTo(e.target.value)}
               className="input" placeholder="من يهمه الأمر / السفارة / البنك..." />
           </div>
@@ -286,7 +294,7 @@ ${tenant?.footer_text ? `<div class="footer">${escapeHtml(tenant.footer_text)}</
           <div style={{ background: 'var(--bg2)', borderRadius: '10px', padding: '12px', fontSize: '0.78rem', color: 'var(--text3)' }}>
             <div style={{ fontWeight: 700, marginBottom: '6px', color: 'var(--text)' }}>معاينة سريعة:</div>
             {type === 'work' && <span>خطاب عمل لـ <strong>{empName}</strong> بمسمى {emp.job_title || '—'} موجّه إلى {addressedTo}</span>}
-            {type === 'salary' && <span>خطاب راتب إجمالي <strong>{totalSalary.toLocaleString()} ر.س</strong> لـ {empName}</span>}
+            {(type === 'salary' || type === 'bank') && <span>خطاب راتب إجمالي <strong>{totalSalary.toLocaleString()} ر.س</strong> لـ {empName}</span>}
             {type === 'exp' && <span>شهادة خبرة لـ <strong>{empName}</strong> لمدة {serviceYears()}</span>}
             {type === 'custom' && <span>{customTitle || 'خطاب مخصص'} لـ {empName}</span>}
           </div>
@@ -315,7 +323,7 @@ export default function EmployeeProfilePage() {
   const [emp, setEmp] = useState<HREmployee | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('personal')
-  const [showLetter, setShowLetter] = useState(false)
+  const [letterType, setLetterType] = useState<string | null>(null)
   const [tenantData, setTenantData] = useState<LetterCompany | null>(null)
 
   // بيانات التابات
@@ -506,7 +514,7 @@ export default function EmployeeProfilePage() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button onClick={() => setShowLetter(true)} className="btn btn-ghost"
+          <button onClick={() => setLetterType('work')} className="btn btn-ghost"
             style={{ border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Printer style={{ width: '15px', height: '15px' }} /> إصدار خطاب
           </button>
@@ -846,7 +854,7 @@ export default function EmployeeProfilePage() {
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {LETTER_TYPES.map(lt => (
-              <button key={lt.id} onClick={() => setShowLetter(true)}
+              <button key={lt.id} onClick={() => setLetterType(lt.id)}
                 className="card"
                 style={{ padding: '20px', textAlign: 'center', cursor: 'pointer', border: '1px solid var(--border)', transition: 'all 0.15s' }}
                 onMouseEnter={e => { e.currentTarget.style.borderColor = '#1a56db'; e.currentTarget.style.background = '#f8faff' }}
@@ -950,8 +958,8 @@ export default function EmployeeProfilePage() {
       )}
 
       {/* Modal الخطاب */}
-      {showLetter && emp && (
-        <LetterModal emp={emp} tenant={tenantData} onClose={() => setShowLetter(false)} />
+      {letterType && emp && (
+        <LetterModal emp={emp} tenant={tenantData} initialType={letterType} onClose={() => setLetterType(null)} />
       )}
 
       {/* Modal إضافة/تعديل جهة طوارئ */}
