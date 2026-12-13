@@ -1240,7 +1240,11 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
   const set = (k: string) => (v: string) => setForm(f => ({ ...f, [k]: v }))
 
   async function handleSave() {
-    if ([form.email, form.wathiq_login_email].some(email => email.trim() && !isRecruitmentEmail(email))) {
+    if ((emp.wathiq_login_email || form.wathiq_login_email.trim()) && !isRecruitmentEmail(form.wathiq_login_email)) {
+      toast.error('أدخل بريد دخول صحيحًا للموظف')
+      return
+    }
+    if (form.email.trim() && !isRecruitmentEmail(form.email)) {
       toast.error('تحقق من صيغة البريد الإلكتروني'); return
     }
     setSaving(true)
@@ -1306,7 +1310,7 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
             <EditField label="الحالة الاجتماعية"     value={form.marital_status} onChange={set('marital_status')} options={['أعزب','متزوج','مطلق','أرمل']} />
             <EditField label="الجوال"                 value={form.phone}         onChange={set('phone')} />
             <EditField label="بريد التواصل" value={form.email} onChange={set('email')} type="email" />
-            <EditField label="بريد الدخول المقترح لوثيق" value={form.wathiq_login_email} onChange={set('wathiq_login_email')} type="email" />
+            <EditField label="بريد الدخول لوثيق" value={form.wathiq_login_email} onChange={set('wathiq_login_email')} type="email" />
             <EditField label="طريقة الانضمام" value={form.joining_method} onChange={set('joining_method')} options={[...JOINING_METHODS]} />
 
             <EditSection title="💼 البيانات الوظيفية" />
