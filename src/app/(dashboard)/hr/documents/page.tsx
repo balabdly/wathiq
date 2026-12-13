@@ -533,22 +533,16 @@ function DocumentsRegister() {
         ))}
       </div>
 
-      {/* التابات */}
-      <div style={{ display: 'flex', gap: '6px', background: '#e5e7eb', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>
+      <div aria-label="عرض سجل الوثائق" role="group" className="flex flex-wrap gap-2 rounded-xl bg-[var(--bg2)] p-2">
         {[
-          { id: 'by_employee' as const, label: '👤 بالموظف' },
-          { id: 'alerts' as const,      label: `🔔 التنبيهات${alertCount > 0 ? ` (${alertCount})` : ''}` },
-          { id: 'all' as const,         label: '📋 كل الوثائق' },
-        ].map(t => (
-          <button key={t.id} onClick={() => setActiveTab(t.id)}
-            style={{
-              padding: '7px 16px', borderRadius: '8px', fontSize: '0.85rem',
-              fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all 0.2s',
-              background: activeTab === t.id ? 'white' : 'transparent',
-              color: activeTab === t.id ? 'var(--primary)' : 'var(--text3)',
-              boxShadow: activeTab === t.id ? '0 1px 4px rgba(0,0,0,0.1)' : 'none',
-            }}>
-            {t.label}
+          { id: 'by_employee' as const, label: 'بالموظف' },
+          { id: 'alerts' as const, label: `تنبيهات الانتهاء${alertCount > 0 ? ` (${alertCount})` : ''}` },
+          { id: 'all' as const, label: 'كل الوثائق' },
+        ].map(tab => (
+          <button key={tab.id} type="button" aria-pressed={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`btn btn-sm ${activeTab === tab.id ? 'btn-primary' : 'btn-ghost'}`}>
+            {tab.label}
           </button>
         ))}
       </div>

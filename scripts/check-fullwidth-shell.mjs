@@ -33,6 +33,8 @@ const moduleSection = moduleShell.split('export function ModuleTabs()')[1]
 assert.ok(moduleSection, 'Contextual module tabs must still exist')
 assert.doesNotMatch(moduleSection, /wq-back-to-apps|href="\/dashboard"/,
   'Section headers must not duplicate the home launcher link')
-assert.match(moduleSection, /<TabRow tabs=\{active\.tabs\}/,
-  'Preserve all app tabs and contextual navigation')
+assert.match(moduleSection, /active\.tabs\.filter\(tab => canSeeAppTab\(tab, currentUser\)\)/,
+  'Keep the active app tabs with permission filtering')
+assert.match(moduleSection, /<TabRow tabs=\{tabs\}/,
+  'Render permitted app tabs in the shared shell')
 console.log('Only one visible home affordance remains (upper-right home icon).')

@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { WATHIQ_APPS, getActiveTab, getActiveWathiqApp } from '../src/lib/app-navigation.ts'
+import { WATHIQ_APPS, canSeeAppTab, getActiveTab, getActiveWathiqApp } from '../src/lib/app-navigation.ts'
 
 const root = process.cwd()
 const source = readFileSync(join(root, 'src/lib/app-navigation.ts'), 'utf8')
@@ -52,3 +52,17 @@ for (const app of WATHIQ_APPS) {
     }
   }
 }
+
+
+const hr = WATHIQ_APPS.find(app => app.id === 'hr')
+assert(hr)
+const hrTab = path => getActiveTab(hr.tabs, path, hr.subGroups)?.href
+assert.equal(hrTab('/hr/employees/123'), '/hr')
+assert.equal(hrTab('/hr/leaves'), '/hr/attendance')
+assert.equal(hrTab('/hr/disciplinary'), '/hr')
+assert.equal(hrTab('/hr/terminations'), '/hr')
+const hrReports = hr.tabs.find(tab => tab.href === '/hr/reports')
+assert(hrReports)
+assert.equal(canSeeAppTab(hrReports, { permissions: ['hr'] }), false)
+assert.equal(canSeeAppTab(hrReports, { permissions: ['hr', 'reports'] }), true)
+assert.equal(canSeeAppTab(hrReports, { role: 'مدير عام' }), true)

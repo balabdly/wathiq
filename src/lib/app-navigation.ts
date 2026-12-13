@@ -10,7 +10,7 @@ import {
  * Rendering a link is not authorization: proxy and API checks remain the
  * security boundary.
  */
-export type AppTab = { label: string; href: string; destination?: string }
+export type AppTab = { label: string; href: string; destination?: string; permission?: string }
 export type WathiqApp = {
   id: string
   label: string
@@ -146,13 +146,23 @@ export const WATHIQ_APPS: WathiqApp[] = [
     tabs: [
       { label: 'نظرة عامة', href: '/hr/dashboard' },
       { label: 'التوظيف والانضمام', href: '/hr/recruitment' },
-      { label: 'ملفات الموظفين', href: '/hr' },
+      { label: 'شؤون الموظفين', href: '/hr' },
       { label: 'الهيكل التنظيمي', href: '/hr/org' },
-      { label: 'الحضور والغياب', href: '/hr/attendance' },
-      { label: 'الإجازات', href: '/hr/leaves' },
-      { label: 'الرواتب', href: '/hr/payroll' },
-      { label: 'الوثائق', href: '/hr/documents' },
-      { label: 'الجزاءات', href: '/hr/disciplinary' },
+      { label: 'الحضور والإجازات', href: '/hr/attendance' },
+      { label: 'الرواتب والتعويضات', href: '/hr/payroll' },
+      { label: 'الوثائق والامتثال', href: '/hr/documents' },
+      { label: 'التقارير والإحصائيات', href: '/hr/reports', permission: 'reports' },
+    ],
+    subGroups: [
+      { prefix: '/hr', label: 'شؤون الموظفين', tabs: [
+        { label: 'ملفات الموظفين', href: '/hr' },
+        { label: 'الجزاءات', href: '/hr/disciplinary' },
+        { label: 'إنهاء الخدمة', href: '/hr/terminations' },
+      ] },
+      { prefix: '/hr/attendance', label: 'الحضور والإجازات', tabs: [
+        { label: 'الحضور والغياب', href: '/hr/attendance' },
+        { label: 'الإجازات والاعتمادات', href: '/hr/leaves' },
+      ] },
     ],
   },
   {
@@ -160,10 +170,15 @@ export const WATHIQ_APPS: WathiqApp[] = [
     icon: UserRound, tone: 'violet', permission: 'selfHr',
     tabs: [
       { label: 'الرئيسية', href: '/my-hr' },
-      { label: 'الحضور والانصراف', href: '/my-hr/attendance' },
-      { label: 'الإجازات', href: '/my-hr/leaves' },
-      { label: 'الرواتب', href: '/my-hr/payroll' },
+      { label: 'الحضور والإجازات', href: '/my-hr/attendance' },
+      { label: 'كشوف الرواتب', href: '/my-hr/payroll' },
       { label: 'الجزاءات', href: '/my-hr/disciplinary' },
+    ],
+    subGroups: [
+      { prefix: '/my-hr/attendance', label: 'الحضور والإجازات', tabs: [
+        { label: 'الحضور والانصراف', href: '/my-hr/attendance' },
+        { label: 'الإجازات', href: '/my-hr/leaves' },
+      ] },
     ],
   },
   {
@@ -259,13 +274,20 @@ export function getActiveTab(
   pathname: string,
   subGroups?: WathiqApp['subGroups'],
 ): AppTab | undefined {
-  const exact = tabs.filter(tab => routeIncludes(pathname, tab.href))
-    .sort((a, b) => b.href.length - a.href.length)[0]
-  if (exact) return exact
-  const group = subGroups?.find(group =>
-    group.tabs.some(child => routeIncludes(pathname, child.href))
-  )
-  return tabs.find(tab => tab.href === group?.prefix)
+  const matches = tabs.map(tab => {
+    const group = subGroups?.find(group => group.prefix === tab.href)
+    const childRoutes = group?.tabs.map(child => child.href) ?? []
+    const specificity = Math.max(0, ...[tab.href, ...childRoutes].map(href =>
+      routeIncludes(pathname, href) ? href.length : 0
+    ))
+    return { tab, specificity }
+  })
+  return matches.filter(match => match.specificity > 0)
+    .sort((a, b) => b.specificity - a.specificity)[0]?.tab
+}
+
+export function canSeeAppTab(tab: AppTab, user?: { permissions?: string[]; role?: string } | null) {
+  return !tab.permission || user?.role === 'مدير عام' || !!user?.permissions?.includes(tab.permission)
 }
 
 export function getAllowedWathiqApps(

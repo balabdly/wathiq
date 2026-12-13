@@ -6,7 +6,11 @@ import toast from 'react-hot-toast'
 import type { HREmployee, Termination } from '../hr_types'
 import { calcGratuity } from '../hr_utils'
 
-export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: string; hrEmployees: HREmployee[] }) {
+export type TerminationEmployee = Pick<HREmployee,
+  'id' | 'employee_id' | 'name' | 'job_title' | 'department' | 'nationality' | 'is_active' | 'hire_date' |
+  'basic_salary' | 'housing_allow' | 'transport_allow' | 'other_allow'>
+
+export default function TerminationTab({ tenantId, hrEmployees }: { tenantId: string; hrEmployees: TerminationEmployee[] }) {
   const [terminations, setTerminations] = useState<Termination[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)

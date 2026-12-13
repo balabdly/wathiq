@@ -70,6 +70,10 @@ export function proxy(request: NextRequest) {
 
   const userPerms = user.permissions || []
 
+  if ((pathname === '/hr/reports' || pathname.startsWith('/hr/reports/')) && !userPerms.includes('reports')) {
+    return NextResponse.redirect(new URL('/unauthorized', request.url))
+  }
+
   // التحقق من الصلاحيات
   for (const [route, required] of Object.entries(PAGE_PERMISSIONS)) {
     if (pathname === route || pathname.startsWith(route + '/')) {

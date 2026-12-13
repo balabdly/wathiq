@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
+import { WATHIQ_APPS, canSeeAppTab } from '@/lib/app-navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { type LucideIcon, Users, Calendar, Banknote, AlertTriangle, TrendingUp, Clock, ShieldAlert } from 'lucide-react'
@@ -39,6 +40,9 @@ export default function HRDashboard() {
 }
 
 function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
+  const currentUser = useStore(state => state.currentUser)
+  const shortcuts = WATHIQ_APPS.find(app => app.id === 'hr')?.tabs
+    .filter(tab => tab.href !== '/hr/dashboard' && canSeeAppTab(tab, currentUser)) ?? []
   const [asOf] = useState(() => Date.now())
   const [stats, setStats] = useState({
     totalActive: 0, saudiCount: 0, expatCount: 0,
@@ -259,15 +263,7 @@ function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
       <div className="card" style={{ padding: '16px' }}>
         <div style={{ fontWeight: 700, marginBottom: '14px', fontSize: '0.875rem' }}>🔗 وصول سريع</div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          {[
-            { href: '/hr/recruitment', label: '💼 التوظيف والانضمام' },
-            { href: '/hr', label: '👥 ملفات الموظفين' },
-            { href: '/hr/attendance', label: '📅 الحضور والغياب' },
-            { href: '/hr/leaves', label: '🌴 الإجازات' },
-            { href: '/hr/payroll', label: '💰 الرواتب والتعويضات' },
-            { href: '/hr/documents', label: '📄 الوثائق' },
-            { href: '/hr/disciplinary', label: '⚖️ التأديب والجزاءات' },
-          ].map(l => (
+          {shortcuts.map(l => (
             <Link key={l.href} href={l.href}
               style={{ padding: '8px 14px', background: 'var(--bg2)', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text)', textDecoration: 'none', border: '1px solid var(--border)' }}
               onMouseEnter={e => (e.currentTarget.style.background = 'var(--primary-light)')}
