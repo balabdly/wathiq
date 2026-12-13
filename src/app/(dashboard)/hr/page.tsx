@@ -7,21 +7,12 @@ import { supabase } from '@/lib/supabase'
 import toast from 'react-hot-toast'
 import type { HREmployee, Department } from './hr_types'
 import EmployeesList from './components/EmployeesList'
-import Terminations  from './components/Terminations'
 import HRModal, { type EmployeeManager, type HREmployeeEditSubmission } from './components/HRModal'
-
-type TabId = 'employees' | 'terminations'
-
-const TABS: { id: TabId; label: string; color: string }[] = [
-  { id: 'employees',    label: '👥 ملفات الموظفين', color: '#1a56db' },
-  { id: 'terminations', label: '🚪 إنهاء الخدمة',    color: '#c81e1e' },
-]
 
 export default function HRPage() {
   const { tenant, currentUser } = useStore()
   const searchParams = useSearchParams()
 
-  const [activeTab,   setActiveTab]   = useState<TabId>('employees')
   const [stats,       setStats]       = useState({ total: 0, active: 0, saudi: 0, expats: 0, totalSalaries: 0 })
   const [departments, setDepartments] = useState<Department[]>([])
   const [managers,    setManagers]    = useState<EmployeeManager[]>([])
@@ -112,30 +103,10 @@ export default function HRPage() {
 
       {/* Header */}
       <div>
-        <h1 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#1a1a2e' }}>الموارد البشرية</h1>
-        <p style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '2px' }}>
-          ملفات الموظفين وإجراءات إنهاء الخدمة
-        </p>
+        <h1 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#1a1a2e' }}>ملفات الموظفين</h1>
       </div>
 
-      {/* التابات */}
-      <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '12px', padding: '4px', gap: '4px', flexWrap: 'wrap' }}>
-        {TABS.map(tab => (
-          <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-            style={{
-              flex: 1, minWidth: '120px', padding: '9px 16px', borderRadius: '9px', border: 'none',
-              cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', transition: 'all 0.15s',
-              background: activeTab === tab.id ? 'white' : 'transparent',
-              color:      activeTab === tab.id ? tab.color : 'var(--text3)',
-              boxShadow:  activeTab === tab.id ? `0 2px 8px ${tab.color}33` : 'none',
-            }}>
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* محتوى التابات */}
-      {activeTab === 'employees' && tenant && (
+      {tenant && (
         <EmployeesList
           tenantId={tenant.id}
           stats={stats}
@@ -143,10 +114,6 @@ export default function HRPage() {
           onEdit={(emp) => { setEditEmp(emp); setShowModal(true) }}
           onView={() => {}}
         />
-      )}
-
-      {activeTab === 'terminations' && tenant && (
-        <Terminations tenantId={tenant.id} hrEmployees={hrEmployees} />
       )}
 
       {/* مودال التعديل */}

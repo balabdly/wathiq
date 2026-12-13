@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import {
-  getActiveTab, getActiveWathiqApp, getAllowedWathiqApps,
+  canSeeAppTab, getActiveTab, getActiveWathiqApp, getAllowedWathiqApps,
   type AppTab,
 } from '@/lib/app-navigation'
 
@@ -98,6 +98,7 @@ const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
   '/hr/leaves': CalendarDays,
   '/hr/payroll': Wallet,
   '/hr/documents': FileText,
+  '/hr/reports': BarChart3,
   '/hr/recruitment': BriefcaseBusiness,
   '/hr/disciplinary': ShieldCheck,
   '/my-hr': UserRound,
@@ -213,9 +214,10 @@ export function ModuleTabs() {
   if (!active || !visible) return null
 
   const Icon = active.icon
-  const currentSection = getActiveTab(active.tabs, pathname, active.subGroups)
+  const tabs = active.tabs.filter(tab => canSeeAppTab(tab, currentUser))
+  const currentSection = getActiveTab(tabs, pathname, active.subGroups)
   const sectionGroup = active.subGroups?.find(group => group.prefix === currentSection?.href)
-  const sectionTabs = sectionGroup?.tabs ?? []
+  const sectionTabs = sectionGroup?.tabs.filter(tab => canSeeAppTab(tab, currentUser)) ?? []
   const currentPage = getActiveTab(sectionTabs, pathname)
 
   return (
@@ -234,7 +236,7 @@ export function ModuleTabs() {
           )}
         </div>
       </div>
-      <TabRow tabs={active.tabs} pathname={pathname} label={`أقسام ${active.label}`} selected={currentSection} appId={active.id} appIcon={active.icon} />
+      <TabRow tabs={tabs} pathname={pathname} label={`أقسام ${active.label}`} selected={currentSection} appId={active.id} appIcon={active.icon} />
       {sectionGroup && (
         <nav className="wq-module-subtabs" aria-label={`صفحات ${sectionGroup.label}`}>
           {sectionTabs.map(tab => (
