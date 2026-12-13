@@ -41,7 +41,7 @@ export default function ModuleLauncher() {
           return (
             <IntentLink href={app.href} className="wq-app-tile" key={app.id}>
               <span className={`wq-app-icon wq-tone-${app.tone}`} aria-hidden="true">
-                <Icon size={28} strokeWidth={1.8} />
+                <Icon size={34} strokeWidth={1.9} />
               </span>
               <span className="wq-app-name">{app.label}</span>
               <span className="wq-app-detail">{app.description}</span>

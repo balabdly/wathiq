@@ -1327,11 +1327,11 @@ body { background: var(--bg); }
   height: 100% !important;
   min-height: 100% !important;
 }
-/* Home launcher: one application tile per module, coherent icon treatments */
+/* Home launcher: larger application icons with a soft top highlight. */
 .wq-app-grid { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 14px; }
 .wq-app-tile {
-  min-height: 148px;
-  padding: 19px 8px 13px;
+  min-height: 158px;
+  padding: 18px 10px 13px;
   background: #fff;
   border: 1px solid #e8edf5;
   border-radius: 16px;
@@ -1339,18 +1339,31 @@ body { background: var(--bg); }
 }
 .wq-app-tile:hover {
   border-color: #bfd5f1;
-  transform: translateY(-3px);
-  box-shadow: 0 11px 28px rgba(35,67,107,.095);
+  transform: translateY(-2px);
+  box-shadow: 0 9px 23px rgba(35,67,107,.09);
+}
+.wq-app-tile:focus-visible {
+  outline: 2px solid #215dc3;
+  outline-offset: 2px;
+  transform: none;
 }
 .wq-app-icon {
-  width: 60px;
-  height: 60px;
-  border-radius: 18px;
-  margin-bottom: 11px;
+  width: 70px;
+  height: 70px;
+  border-radius: 20px;
+  margin-bottom: 10px;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.24), transparent 30%),
+    linear-gradient(148deg, var(--tile-a), var(--tile-b));
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.24), transparent 30%),
+    linear-gradient(148deg, color-mix(in srgb, var(--tile-a) 62%, #172d49),
+      color-mix(in srgb, var(--tile-b) 79%, #172d49));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.32), 0 5px 11px rgba(37,60,98,.15);
 }
-.wq-app-icon svg { width: 29px; height: 29px; }
+.wq-app-icon svg { width: 34px; height: 34px; }
 .wq-app-name { font-size: .86rem; font-weight: 750; }
-.wq-app-detail { font-size: .69rem; }
+.wq-app-detail { color: #5c6d82; font-size: .69rem; }
 /* Unified restrained presentation for legacy data grids and editing forms */
 .table-wrap { border-color: #e1e8f2; }
 thead tr { background: #f5f8fd; }
@@ -1386,9 +1399,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 }
 @media (max-width: 520px) {
   .wq-app-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
-  .wq-app-tile { min-height: 134px; padding: 15px 7px 11px; }
-  .wq-app-icon { width: 53px; height: 53px; border-radius: 15px; }
-  .wq-app-icon svg { width: 27px; height: 27px; }
+  .wq-app-tile { min-height: 146px; padding: 15px 7px 11px; }
+  .wq-app-icon { width: 64px; height: 64px; border-radius: 18px; }
+  .wq-app-icon svg { width: 32px; height: 32px; }
   .wq-tab-scroll { padding-inline: 8px; }
   .wq-module-tab { padding-inline: 10px; }
   .wq-module-heading { gap: 7px; }
