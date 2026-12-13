@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Tenant } from '@/types'
 import { useStore } from '@/hooks/useStore'
@@ -987,18 +988,11 @@ export default function PayrollPage() {
           </div>
 
           {(mode === 'view' ? filteredPayrolls.length > 0 : includedRows.length > 0) && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-              {[
-                { label: 'إجمالي المستحقات', value: (mode==='view'?vGross:totalGross).toLocaleString()+' ر.س', color: 'var(--primary)', bg: 'var(--primary-light)' },
-                { label: 'إجمالي الخصومات', value: (mode==='view'?vDeduct:totalDeduct).toLocaleString()+' ر.س', color: '#c81e1e', bg: '#fef2f2' },
-                { label: 'إجمالي الصافي', value: (mode==='view'?vNet:totalNet).toLocaleString()+' ر.س', color: '#0ea77b', bg: '#ecfdf5' },
-              ].map(kpi => (
-                <div key={kpi.label} className="card" style={{ padding: '14px', textAlign: 'center', background: kpi.bg }}>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 700, color: kpi.color }}>{kpi.value}</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '4px' }}>{kpi.label}</div>
-                </div>
-              ))}
-            </div>
+            <SummaryCards metrics={[
+              { label: 'إجمالي المستحقات', value: (mode==='view'?vGross:totalGross).toLocaleString()+' ر.س' },
+              { label: 'إجمالي الخصومات', value: (mode==='view'?vDeduct:totalDeduct).toLocaleString()+' ر.س' },
+              { label: 'إجمالي الصافي', value: (mode==='view'?vNet:totalNet).toLocaleString()+' ر.س' },
+            ]} />
           )}
 
           {loading ? <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}><div style={{ width: '32px', height: '32px', border: '3px solid var(--border)', borderTopColor: '#1a56db', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} /></div>

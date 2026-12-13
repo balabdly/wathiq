@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import NextImage from 'next/image'
 import { useCallback, useEffect, useState } from 'react'
 import type { QhseCertificate, Tenant, Visit, VisitCorrection } from '@/types'
@@ -875,20 +876,13 @@ export default function SafetyPage() {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px' }}>
-        {[
-          { label: 'زيارات السلامة', value: safetyVisits.length, color: '#1a56db', bg: '#eff6ff' },
-          { label: 'ملاحظات مفتوحة', value: openNCR,            color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'حوادث مفتوحة',   value: openIncidents,      color: '#e6820a', bg: '#fffbeb' },
-          { label: 'مخاطر عالية',    value: highRisks,           color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'تدريبات',        value: trainings.length,    color: '#7c3aed', bg: '#f5f3ff' },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '14px', background: kpi.bg, textAlign: 'center' }}>
-            <div style={{ fontSize: '1.8rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'زيارات السلامة', value: safetyVisits.length },
+        { label: 'ملاحظات مفتوحة', value: openNCR, tone: openNCR > 0 ? 'warning' : undefined },
+        { label: 'حوادث مفتوحة', value: openIncidents, tone: openIncidents > 0 ? 'warning' : undefined },
+        { label: 'مخاطر عالية', value: highRisks, tone: highRisks > 0 ? 'danger' : undefined },
+        { label: 'تدريبات', value: trainings.length },
+      ]} />
 
       {/* التابات */}
       <div style={{ display: 'flex', gap: '4px', background: '#f1f5f9', padding: '4px', borderRadius: '10px', overflowX: 'auto' }}>

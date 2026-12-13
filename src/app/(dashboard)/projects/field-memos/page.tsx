@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
@@ -403,18 +404,9 @@ export default function FieldMemosPage() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '8px' }}>
-        {[
-          { label: 'بانتظار WO', value: pendingCount, color: '#c81e1e', bg: '#fef2f2' },
-          { label: 'بنود العقد', value: boqCount, color: '#1a56db', bg: '#eff6ff' },
-          { label: 'الإجمالي', value: filtered.length, color: '#6b7280', bg: '#f9fafb' },
-        ].map(s => (
-          <div key={s.label} className="card" style={{ padding: '12px', background: s.bg }}>
-            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: s.color }}>{s.value}</div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text3)' }}>{s.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'بانتظار أمر العمل', value: pendingCount, tone: pendingCount > 0 ? 'warning' : undefined },
+      ]} />
 
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
         <div style={{ position: 'relative' }}>

@@ -2,6 +2,7 @@
 // ⚠️ ملاحظة: هذا التبويب مؤقت هنا — القرار المتفق عليه نقله لاحقاً إلى
 // /reports/project-profitability لأنه تقرير تحليلي (إيراد + مصروف) لا إجراء تشغيلي
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useState } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
@@ -138,22 +139,12 @@ function ProjectAnalysisTab({ tenantId, projects }: { tenantId: string; projects
           </div>
 
           {/* KPIs الرئيسية */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-            {[
-              { label: 'إجمالي الإيرادات', value: analysis.totalInvoices, color: '#0ea77b', bg: '#ecfdf5', icon: '📄', sub: `${analysis.invoiceCount} فاتورة` },
-              { label: 'إجمالي التكاليف',  value: analysis.totalCosts,    color: '#c81e1e', bg: '#fef2f2', icon: '💸', sub: `مصروفات + مشتريات` },
-              { label: analysis.netProfit >= 0 ? 'صافي الربح' : 'صافي الخسارة', value: Math.abs(analysis.netProfit), color: analysis.netProfit >= 0 ? '#0ea77b' : '#c81e1e', bg: analysis.netProfit >= 0 ? '#ecfdf5' : '#fef2f2', icon: analysis.netProfit >= 0 ? '✅' : '⚠️', sub: `هامش ${analysis.profitMargin.toFixed(1)}%` },
-              { label: 'نسبة الهامش',      value: analysis.profitMargin.toFixed(1) + '%', color: '#7c3aed', bg: '#f5f3ff', icon: '📊', sub: 'من الإيرادات', isText: true },
-            ].map(kpi => (
-              <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text3)', marginBottom: '6px' }}>{kpi.icon} {kpi.label}</div>
-                <div style={{ fontSize: kpi.isText ? '1.6rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>
-                  {kpi.isText ? kpi.value : fmt(Number(kpi.value)) + ' ر.س'}
-                </div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: '4px' }}>{kpi.sub}</div>
-              </div>
-            ))}
-          </div>
+          <SummaryCards metrics={[
+            { label: 'إجمالي الإيرادات', value: analysis.totalInvoices, unit: 'ر.س', detail: `${analysis.invoiceCount} فاتورة` },
+            { label: 'إجمالي التكاليف', value: analysis.totalCosts, unit: 'ر.س', detail: `مصروفات + مشتريات` },
+            { label: analysis.netProfit >= 0 ? 'صافي الربح' : 'صافي الخسارة', value: Math.abs(analysis.netProfit), unit: 'ر.س', tone: analysis.netProfit < 0 ? 'danger' : undefined },
+            { label: 'نسبة الهامش', value: analysis.profitMargin.toFixed(1) + '%', detail: 'من الإيرادات' },
+          ]} />
 
           {/* تفصيل الإيرادات والتحصيل */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>

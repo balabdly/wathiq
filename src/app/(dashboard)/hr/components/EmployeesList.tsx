@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -94,19 +95,10 @@ export default function EmployeesList({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
-        {[
-          { label: 'الموظفون النشطون', value: stats.active,                                    color: '#1a56db', bg: '#eff6ff' },
-          { label: 'إجمالي الرواتب',   value: `${stats.totalSalaries.toLocaleString()} ر.س`,  color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'سعوديون',           value: stats.saudi,                                    color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'وافدون',            value: stats.expats,                                   color: '#e6820a', bg: '#fffbeb' },
-        ].map(kpi => (
-          <div key={kpi.label} style={{ background: kpi.bg, borderRadius: '12px', padding: '14px', textAlign: 'center', border: '1px solid var(--border)' }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 700, color: kpi.color }}>{kpi.value}</div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '4px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'الموظفون النشطون', value: stats.active, detail: `${stats.saudi} سعودي · ${stats.expats} وافد` },
+        { label: 'إجمالي الرواتب', value: `${stats.totalSalaries.toLocaleString()} ر.س` },
+      ]} />
 
       {/* شريط البحث */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>

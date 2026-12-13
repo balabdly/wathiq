@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/expenses/list/page.tsx
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { getErrorMessage } from '@/lib/utils'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -513,20 +514,9 @@ function ScopedExpenses() {
         </button>
       </div>
 
-          {/* KPIs */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-            {[
-              { label: 'إجمالي الصفحة',    value: totalExp, color: '#374151', bg: '#f3f4f6' },
-              { label: 'مصروفات المشاريع', value: expenseTab === 'مشاريع' ? totalExp : 0, color: '#1a56db', bg: '#eff6ff' },
-              { label: 'مصروفات تشغيلية', value: expenseTab === 'تشغيلي' ? totalExp : 0, color: '#e6820a', bg: '#fffbeb' },
-              { label: 'إدارية وعمومية',   value: expenseTab === 'إداري'  ? totalExp : 0, color: '#c81e1e', bg: '#fef2f2' },
-            ].map(kpi => (
-              <div key={kpi.label} className="card" style={{ padding: '14px 16px', background: kpi.bg }}>
-                <div style={{ fontSize: '1.2rem', fontWeight: 700, color: kpi.color }}>{fmt(kpi.value)}</div>
-                <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label} — ريال</div>
-              </div>
-            ))}
-          </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي مصروفات الصفحة', value: totalExp, unit: 'ر.س' },
+      ]} />
 
           {/* تابات فرعية */}
           <div style={{ display: 'flex', gap: '6px', background: '#f1f5f9', padding: '5px', borderRadius: '12px', width: 'fit-content' }}>

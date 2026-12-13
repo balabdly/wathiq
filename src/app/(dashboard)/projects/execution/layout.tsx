@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -64,18 +65,10 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
   return (
     <ExecutionContext.Provider value={ctx}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-          {[
-            { label: 'في سلة التنفيذ', value: kpis.total, color: '#e6820a', bg: '#fffbeb' },
-            { label: 'مسندة لفرق', value: kpis.assigned, color: '#0ea77b', bg: '#ecfdf5' },
-            { label: 'بانتظار الإسناد', value: kpis.unassigned, color: '#c81e1e', bg: '#fef2f2' },
-          ].map(k => (
-            <div key={k.label} className="card" style={{ padding: '16px', background: k.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: k.color }}>{k.value}</div>
-              <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{k.label}</div>
-            </div>
-          ))}
-        </div>
+        <SummaryCards metrics={[
+          { label: 'مسندة لفرق', value: kpis.assigned },
+          { label: 'بانتظار الإسناد', value: kpis.unassigned, tone: kpis.unassigned > 0 ? 'warning' : undefined },
+        ]} />
 
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>

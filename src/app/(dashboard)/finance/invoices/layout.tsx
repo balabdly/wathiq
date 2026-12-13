@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/invoices/layout.tsx
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
@@ -78,18 +79,11 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
     <SalesContext.Provider value={{ tenantId: tenant?.id || null, clients, projects, company, catalogItems, loading, reloadShared, reloadKpis }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
-        <div className="wq-module-kpis" aria-busy={kpis === null}>
-          {[
-            { label: 'إجمالي الفواتير',  value: kpis?.totalInvoiced,  color: '#1a56db', bg: '#eff6ff' },
-            { label: 'إجمالي المحصّل',   value: kpis?.totalCollected, color: '#0ea77b', bg: '#ecfdf5' },
-            { label: 'قيد التحصيل',      value: kpis?.totalPending,   color: '#e6820a', bg: '#fffbeb' },
-          ].map(kpi => (
-            <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value?.toLocaleString() ?? '—'} <span style={{ fontSize: '0.72rem', fontWeight: 400 }}>ر.س</span></div>
-              <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
-            </div>
-          ))}
-        </div>
+        {(pathname === '/finance/invoices/list') && <SummaryCards busy={kpis === null} metrics={[
+          { label: 'إجمالي الفواتير', value: kpis?.totalInvoiced, unit: 'ر.س' },
+          { label: 'إجمالي المحصّل', value: kpis?.totalCollected, unit: 'ر.س' },
+          { label: 'قيد التحصيل', value: kpis?.totalPending, unit: 'ر.س', tone: kpis && kpis.totalPending > 0 ? 'warning' : undefined },
+        ]} />}
 
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>

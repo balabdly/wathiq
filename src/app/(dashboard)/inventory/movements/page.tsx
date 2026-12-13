@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -340,24 +341,12 @@ function InventoryMovements({ tenantId }: { tenantId?: string }) {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'حركات اليوم',        value: fmt(kpis.todayMoves),    color: '#0891b2', bg: '#ecfeff', icon: ArrowLeftRight   },
-          { label: 'أذون اليوم',          value: fmt(kpis.todayVouchers), color: '#0ea77b', bg: '#ecfdf5', icon: ArrowDownToLine  },
-          { label: 'حركات الشهر',        value: fmt(kpis.monthMoves),    color: '#1a56db', bg: '#eff6ff', icon: Package          },
-          { label: 'ذمم استعارة مفتوحة', value: fmt(kpis.openLoans),     color: '#7c3aed', bg: '#f5f3ff', icon: ArrowUpFromLine  },
-        ].map(kpi => (
-          <div key={kpi.label} style={{ background: kpi.bg, border: `1px solid ${kpi.color}22`, borderRadius: '12px', padding: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: `${kpi.color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <kpi.icon style={{ width: '18px', height: '18px', color: kpi.color }} />
-              </div>
-            </div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '4px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'حركات اليوم', value: fmt(kpis.todayMoves) },
+        { label: 'أذون اليوم', value: fmt(kpis.todayVouchers) },
+        { label: 'حركات الشهر', value: fmt(kpis.monthMoves) },
+        { label: 'ذمم استعارة مفتوحة', value: fmt(kpis.openLoans) },
+      ]} />
 
       {/* فلاتر سريعة — مبسطة */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

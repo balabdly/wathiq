@@ -1,9 +1,10 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState } from 'react'
 import { WATHIQ_APPS, canSeeAppTab } from '@/lib/app-navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
-import { type LucideIcon, Users, Calendar, Banknote, AlertTriangle, TrendingUp, Clock, ShieldAlert } from 'lucide-react'
+import { Users, Banknote, AlertTriangle, Clock, ShieldAlert } from 'lucide-react'
 import Link from 'next/link'
 
 type EmployeeName = { name: string } | null
@@ -16,23 +17,6 @@ type EndedLeave = {
 }
 type OverdueReturn = EndedLeave & { overdue_days: number }
 
-const KPI = ({ label, value, color, bg, icon: Icon, href }: { label: string; value: number | string; color: string; bg: string; icon: LucideIcon; href?: string }) => (
-  <Link href={href || '#'} style={{ textDecoration: 'none' }}>
-    <div className="card" style={{ padding: '18px', background: bg, cursor: 'pointer', transition: 'transform 0.15s' }}
-      onMouseEnter={e => (e.currentTarget.style.transform = 'translateY(-2px)')}
-      onMouseLeave={e => (e.currentTarget.style.transform = 'translateY(0)')}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 700, color }}>{value}</div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '4px' }}>{label}</div>
-        </div>
-        <div style={{ background: color + '22', borderRadius: '10px', padding: '8px' }}>
-          <Icon style={{ width: '20px', height: '20px', color }} />
-        </div>
-      </div>
-    </div>
-  </Link>
-)
 
 export default function HRDashboard() {
   const tenantId = useStore(state => state.tenant?.id)
@@ -46,8 +30,8 @@ function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
   const [asOf] = useState(() => Date.now())
   const [stats, setStats] = useState({
     totalActive: 0, saudiCount: 0, expatCount: 0,
-    pendingLeaves: 0, approvedLeaves: 0,
-    expiringIqama: 0, newThisMonth: 0,
+    pendingLeaves: 0,
+    expiringIqama: 0,
     unpaidPayrolls: 0, notReturnedCount: 0,
   })
   const [pendingLeavesList, setPendingLeavesList] = useState<PendingLeave[]>([])
@@ -66,7 +50,7 @@ function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
 
       const [empRes, leavesRes, iqamaRes, payrollRes, absentRes] = await Promise.all([
         supabase.from('hr_employees')
-          .select('id, nationality, hire_date')
+          .select('id, nationality')
           .eq('tenant_id', tenantId).eq('is_active', true),
         supabase.from('hr_leaves')
           .select('id, status, employee:hr_employees!hr_leaves_employee_id_fkey(name), leave_type, start_date, days')
@@ -90,11 +74,6 @@ function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
 
       const emps = empRes.data || []
       const saudi = emps.filter(e => e.nationality === 'سعودي').length
-      const newThisMonth = emps.filter(e => {
-        if (!e.hire_date) return false
-        const d = new Date(e.hire_date)
-        return d.getMonth() + 1 === thisMonth && d.getFullYear() === thisYear
-      }).length
 
       // تصفية الموظفين الذين انتهت إجازتهم ولم يسجلوا حضوراً بعد
       const recentLeaves = absentRes.data || []
@@ -120,8 +99,8 @@ function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
       setStats({
         totalActive: emps.length, saudiCount: saudi, expatCount: emps.length - saudi,
         pendingLeaves: leavesRes.data?.length || 0,
-        approvedLeaves: 0, expiringIqama: iqamaRes.data?.length || 0,
-        newThisMonth, unpaidPayrolls: payrollRes.data?.length || 0,
+        expiringIqama: iqamaRes.data?.length || 0,
+        unpaidPayrolls: payrollRes.data?.length || 0,
         notReturnedCount: absentEmployees.length,
       })
       setPendingLeavesList(leavesRes.data || [])
@@ -141,21 +120,13 @@ function TenantHRDashboard({ tenantId }: { tenantId?: string }) {
         <p className="text-gray-400 text-sm" style={{ marginTop: '2px' }}>نظرة عامة على الموظفين والإجازات والرواتب</p>
       </div>
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <KPI label="الموظفون النشطون"    value={stats.totalActive}     color="#1a56db" bg="#eff6ff"  icon={Users}        href="/hr" />
-        <KPI label="طلبات إجازة معلقة"  value={stats.pendingLeaves}   color={stats.pendingLeaves > 0 ? '#e6820a' : '#0ea77b'} bg={stats.pendingLeaves > 0 ? '#fffbeb' : '#ecfdf5'} icon={Clock} href="/hr/leaves" />
-        <KPI label="إقامات تنتهي < 60 يوم" value={stats.expiringIqama} color={stats.expiringIqama > 0 ? '#c81e1e' : '#0ea77b'} bg={stats.expiringIqama > 0 ? '#fef2f2' : '#ecfdf5'} icon={AlertTriangle} href="/hr" />
-        <KPI label="لم يعودوا من إجازتهم" value={stats.notReturnedCount} color={stats.notReturnedCount > 0 ? '#c81e1e' : '#0ea77b'} bg={stats.notReturnedCount > 0 ? '#fef2f2' : '#ecfdf5'} icon={ShieldAlert} href="/hr/leaves" />
-        <KPI label="موظفون جدد هذا الشهر" value={stats.newThisMonth}  color="#0ea77b"  bg="#ecfdf5"  icon={TrendingUp}    href="/hr" />
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KPI label="سعوديون"      value={stats.saudiCount}      color="#1a56db" bg="#eff6ff"  icon={Users}    href="/hr" />
-        <KPI label="وافدون"       value={stats.expatCount}      color="#e6820a" bg="#fffbeb"  icon={Users}    href="/hr" />
-        <KPI label="مسيرات مسودة هذا الشهر" value={stats.unpaidPayrolls} color={stats.unpaidPayrolls > 0 ? '#e6820a' : '#0ea77b'} bg={stats.unpaidPayrolls > 0 ? '#fffbeb' : '#ecfdf5'} icon={Banknote} href="/hr/payroll" />
-        <KPI label="إجمالي الإجازات اليوم" value="—" color="#6b7280" bg="#f9fafb" icon={Calendar} href="/hr/leaves" />
-      </div>
+      <SummaryCards metrics={[
+        { label: 'الموظفون النشطون', value: stats.totalActive, detail: `${stats.saudiCount} سعودي · ${stats.expatCount} وافد`, icon: <Users />, href: '/hr' },
+        { label: 'طلبات الإجازة المعلقة', value: stats.pendingLeaves, tone: stats.pendingLeaves > 0 ? 'warning' : undefined, icon: <Clock />, href: '/hr/leaves' },
+        { label: 'إقامات تنتهي خلال 60 يومًا', value: stats.expiringIqama, tone: stats.expiringIqama > 0 ? 'danger' : undefined, icon: <AlertTriangle />, href: '/hr' },
+        { label: 'موظفون تأخروا في العودة', value: stats.notReturnedCount, tone: stats.notReturnedCount > 0 ? 'danger' : undefined, icon: <ShieldAlert />, href: '/hr/leaves' },
+        { label: 'مسيرات هذا الشهر قيد المراجعة', value: stats.unpaidPayrolls, tone: stats.unpaidPayrolls > 0 ? 'warning' : undefined, icon: <Banknote />, href: '/hr/payroll' },
+      ]} />
 
       {/* تنبيه: لم يعودوا من إجازتهم */}
       {absentList.length > 0 && (

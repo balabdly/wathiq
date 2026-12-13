@@ -1,12 +1,13 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import {
   Package, AlertTriangle, ArrowDownToLine, ArrowUpFromLine,
-  RotateCcw, ArrowLeftRight, Warehouse, FolderOpen,
-  TrendingUp, TrendingDown, Clock, ChevronLeft, type LucideIcon
+  RotateCcw, ArrowLeftRight, Warehouse,
+  TrendingUp, TrendingDown, Clock, type LucideIcon
 } from 'lucide-react'
 
 type StockMovement = {
@@ -49,33 +50,6 @@ function timeAgo(dateStr: string) {
   if (mins < 60)  return `منذ ${mins} د`
   if (hours < 24) return `منذ ${hours} س`
   return `منذ ${days} يوم`
-}
-
-function KPICard({ label, value, sub, color, bg, icon: Icon, onClick, alert }: {
-  label: string; value: string; sub?: string; color: string; bg: string
-  icon: LucideIcon; onClick?: () => void; alert?: boolean
-}) {
-  return (
-    <div onClick={onClick} style={{
-      background: bg, border: `1px solid ${color}22`, borderRadius: '14px', padding: '20px',
-      cursor: onClick ? 'pointer' : 'default', transition: 'transform 0.15s, box-shadow 0.15s',
-      position: 'relative',
-    }}
-      onMouseEnter={e => { if (onClick) { const el = e.currentTarget as HTMLElement; el.style.transform = 'translateY(-2px)'; el.style.boxShadow = '0 8px 24px rgba(0,0,0,0.08)' } }}
-      onMouseLeave={e => { if (onClick) { const el = e.currentTarget as HTMLElement; el.style.transform = 'none'; el.style.boxShadow = 'none' } }}
-    >
-      {alert && <div style={{ position: 'absolute', top: '12px', left: '12px', width: '8px', height: '8px', borderRadius: '50%', background: '#c81e1e' }} className="pulse-dot" />}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
-        <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: `${color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Icon style={{ width: '22px', height: '22px', color }} />
-        </div>
-        {onClick && <ChevronLeft style={{ width: '16px', height: '16px', color: `${color}88` }} />}
-      </div>
-      <div style={{ fontSize: '1.75rem', fontWeight: 800, color, lineHeight: 1 }}>{value}</div>
-      <div style={{ fontSize: '0.82rem', color: 'var(--text, #1e293b)', fontWeight: 600, marginTop: '6px' }}>{label}</div>
-      {sub && <div style={{ fontSize: '0.72rem', color: 'var(--text3, #94a3b8)', marginTop: '3px' }}>{sub}</div>}
-    </div>
-  )
 }
 
 export default function InventoryOverviewPage() {
@@ -178,15 +152,12 @@ function InventoryOverview({ tenantId, navigate }: { tenantId?: string; navigate
         </button>
       </div>
 
-      {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '14px' }}>
-        <KPICard label="إجمالي المواد"       value={fmt(kpis.total)}     sub="مادة نشطة في المخزون"    color="#1a56db" bg="#eff6ff" icon={Package}      onClick={() => navigate('/inventory/materials')} />
-        <KPICard label="تحت حد الأمان"       value={fmt(kpis.low)}      sub="تحتاج إعادة طلب"          color="#d97706" bg="#fffbeb" icon={TrendingDown}  onClick={() => navigate('/inventory/materials')} alert={kpis.low > 0} />
-        <KPICard label="نفذت من المخزون"     value={fmt(kpis.out)}      sub="مواد رصيدها صفر"           color="#c81e1e" bg="#fef2f2" icon={AlertTriangle} onClick={() => navigate('/inventory/materials')} alert={kpis.out > 0} />
-        <KPICard label="حركات هذا الأسبوع"   value={fmt(kpis.movements)} sub="آخر 7 أيام"               color="#0891b2" bg="#ecfeff" icon={TrendingUp}   onClick={() => navigate('/inventory/movements')} />
-        <KPICard label="المستودعات"           value={fmt(kpis.warehouses)} sub="مستودع نشط"             color="#7c3aed" bg="#f5f3ff" icon={Warehouse}     onClick={() => navigate('/inventory/warehouses')} />
-        <KPICard label="مشاريع بمواد"         value={fmt(kpis.projects)}  sub="مشروع عليه مواد"          color="#0f766e" bg="#f0fdfa" icon={FolderOpen}   onClick={() => navigate('/inventory/projects')} />
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي المواد', value: kpis.total, icon: <Package />, href: '/inventory/materials' },
+        { label: 'تحت حد الأمان', value: kpis.low, tone: kpis.low > 0 ? 'warning' : undefined, icon: <TrendingDown />, href: '/inventory/materials' },
+        { label: 'مواد نفدت', value: kpis.out, tone: kpis.out > 0 ? 'danger' : undefined, icon: <AlertTriangle />, href: '/inventory/materials' },
+        { label: 'الحركات خلال 7 أيام', value: kpis.movements, icon: <TrendingUp />, href: '/inventory/movements' },
+      ]} />
 
       {/* صف التنبيهات + الرسم البياني */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>

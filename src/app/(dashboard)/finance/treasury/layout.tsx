@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/treasury/layout.tsx
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useState, useCallback } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -63,19 +64,10 @@ function ScopedLayout({ children }: { children: React.ReactNode }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
         {/* KPIs */}
-        <div className="wq-module-kpis">
-          {[
-            { label: 'الرصيد الإجمالي',     value: netBalance.toLocaleString(),   color: 'white',   bg: 'linear-gradient(135deg, #1a56db, #3b82f6)' },
-            { label: 'عدد الحسابات',        value: String(cashAccounts.length),   color: '#1a56db', bg: '#eff6ff' },
-            { label: 'عهد مفتوحة (ر.س)',   value: openCustodies.toLocaleString(), color: '#e6820a', bg: '#fffbeb' },
-            { label: 'عدد العهد المفتوحة', value: String(custodies.filter(c => c.status === 'مفتوحة').length), color: '#e6820a', bg: '#fffbeb' },
-          ].map(kpi => (
-            <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-              <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.value}</div>
-              <div style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '3px' }}>{kpi.label}</div>
-            </div>
-          ))}
-        </div>
+        <SummaryCards metrics={[
+          { label: 'الرصيد الإجمالي', value: netBalance, unit: 'ر.س', tone: netBalance < 0 ? 'danger' : undefined },
+          { label: 'قيمة العهد المفتوحة', value: openCustodies, unit: 'ر.س', detail: `${custodies.filter(c => c.status === 'مفتوحة').length} عهدة مفتوحة` },
+        ]} />
 
         {loading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '60px' }}>

@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useEffect, useEffectEvent, useState, useRef } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -937,18 +938,11 @@ export default function WarehousesPage() {
       </div>
 
       {/* ══ KPIs ══ */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', maxWidth: '560px' }}>
-        {[
-          { label: 'مستودعات',              value: warehouses.length, color: '#7c3aed', bg: '#f5f3ff' },
-          { label: 'أصناف نشطة',            value: totalItems,        color: '#1a56db', bg: '#eff6ff' },
-          { label: 'تنبيهات كمية منخفضة',  value: totalLow,          color: '#e6820a', bg: '#fffbeb' },
-        ].map(k => (
-          <div key={k.label} style={{ background: k.bg, borderRadius: '12px', padding: '13px 16px' }}>
-            <div style={{ fontSize: '1.3rem', fontWeight: 800, color: k.color }}>{k.value}</div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text3)', marginTop: '2px' }}>{k.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'مستودعات', value: warehouses.length },
+        { label: 'أصناف نشطة', value: totalItems },
+        { label: 'تنبيهات كمية منخفضة', value: totalLow, tone: totalLow > 0 ? 'warning' : undefined },
+      ]} />
 
       {/* ══ Master-Detail ══ */}
       <div style={{ display: 'flex', gap: '16px', alignItems: 'flex-start', flexWrap: 'wrap' }}>

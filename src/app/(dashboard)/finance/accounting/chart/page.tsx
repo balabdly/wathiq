@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/accounting/chart/page.tsx
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -808,20 +809,11 @@ function ChartOfAccounts({ tenantId }: { tenantId: string }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
 
-      {/* إحصائيات */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
-        {[
-          { label: 'إجمالي الحسابات', value: stats.total,   color: '#1a56db', bg: '#eff6ff' },
-          { label: 'حسابات نشطة',     value: stats.active,  color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'حسابات تجميعية',  value: stats.parents, color: '#e6820a', bg: '#fffbeb' },
-          { label: 'حسابات قيد',      value: stats.leaves,  color: '#6b7280', bg: '#f3f4f6' },
-        ].map(s => (
-          <div key={s.label} className="card" style={{ padding: '12px 16px', background: s.bg, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text3)' }}>{s.label}</div>
-            <div style={{ fontSize: '1.4rem', fontWeight: 700, color: s.color }}>{s.value}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'الحسابات النشطة', value: stats.active, detail: `من أصل ${stats.total} حساب` },
+        { label: 'الحسابات التجميعية', value: stats.parents },
+        { label: 'حسابات القيد', value: stats.leaves },
+      ]} />
 
       {/* شريط الأدوات */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>

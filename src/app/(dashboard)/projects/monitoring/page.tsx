@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { useCallback, useEffect, useState, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import ProjectModal  from '@/components/projects/ProjectModal'
@@ -852,8 +853,6 @@ export default function ProjectsPage() {
     )
   })
 
-  const activeCount = projects.filter(p => p.status === 'قيد التنفيذ' && !isProjectLate(p, now)).length
-  const doneCount   = projects.filter(p => p.progress >= 100 || p.status === 'مكتمل').length
   const lateCount   = projects.filter(p => isProjectLate(p, now) && p.status !== 'ملغي').length
   const totalValue = projects.reduce((s, p) => s + (Number(p.estimated_value) || 0), 0)
 
@@ -872,10 +871,10 @@ export default function ProjectsPage() {
       <div>
         <h1 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1a1a2e', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <FolderOpen style={{ width: '20px', height: '20px', color: '#7c3aed' }} />
-          📊 لوحة المشاريع
+          لوحة المشاريع
         </h1>
         <p style={{ color: '#9ca3af', fontSize: '0.82rem', marginTop: '2px' }}>
-          جميع مشاريع الفرع المحدد ومراحلها — عرض ومتابعة دون تعديل تلقائي للسجلات
+          تابع مراحل المشاريع ومواعيدها في الفرع المحدد.
         </p>
       </div>
 
@@ -886,20 +885,10 @@ export default function ProjectsPage() {
           : `${projects.length} مشروع — للمتابعة والاطلاع فقط`}
       </p>
 
-      {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'قيد التنفيذ',    value: String(activeCount), color: '#1a56db', bg: '#eff6ff', icon: '🔄' },
-          { label: 'مكتمل',           value: String(doneCount),   color: '#0ea77b', bg: '#ecfdf5', icon: '✅' },
-          { label: 'متأخر',           value: String(lateCount),   color: '#c81e1e', bg: '#fef2f2', icon: '⚠️' },
-          { label: 'إجمالي القيمة',  value: formatCurrency(totalValue), color: '#e6820a', bg: '#fffbeb', icon: '💰' },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '14px 16px', background: kpi.bg }}>
-            <div style={{ fontSize: '1.3rem', fontWeight: 700, color: kpi.color }}>{kpi.icon} {kpi.value}</div>
-            <div style={{ fontSize: '0.75rem', color: '#9ca3af', marginTop: '4px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'المشاريع المتأخرة', value: lateCount, tone: lateCount > 0 ? 'danger' : undefined },
+        { label: 'إجمالي القيمة المقدّرة', value: formatCurrency(totalValue) },
+      ]} />
 
       {/* الفلاتر */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>

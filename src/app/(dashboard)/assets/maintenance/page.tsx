@@ -1,4 +1,5 @@
 'use client'
+import SummaryCards from '@/components/ui/SummaryCards'
 import { getErrorMessage } from '@/lib/utils'
 import { useCallback, useEffect, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
@@ -254,19 +255,12 @@ function TenantMaintenance({ tenantId }: { tenantId?: string }) {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
-        {[
-          { label: 'إجمالي تكاليف الصيانة', value: fmt(records.reduce((s,r)=>s+Number(r.cost),0)) + ' ر.س', color: '#0ea77b', bg: '#ecfdf5' },
-          { label: 'عدد سجلات الصيانة',    value: String(records.length),   color: '#7c3aed', bg: '#f5f3ff', isCount: true },
-          { label: 'صيانة دورية',           value: String(records.filter(r=>r.maintenance_type==='صيانة دورية').length), color: '#0ea77b', bg: '#ecfdf5', isCount: true },
-          { label: 'إصلاح طارئ',           value: String(records.filter(r=>r.maintenance_type==='إصلاح طارئ').length),  color: '#c81e1e', bg: '#fef2f2', isCount: true },
-        ].map(kpi => (
-          <div key={kpi.label} className="card" style={{ padding: '16px', background: kpi.bg }}>
-            <div style={{ fontSize: kpi.isCount ? '2rem' : '1.2rem', fontWeight: 800, color: kpi.color }}>{kpi.value}</div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text3)', marginTop: '3px' }}>{kpi.label}</div>
-          </div>
-        ))}
-      </div>
+      <SummaryCards metrics={[
+        { label: 'إجمالي تكاليف الصيانة', value: fmt(records.reduce((s,r)=>s+Number(r.cost),0)) + ' ر.س' },
+        { label: 'عدد سجلات الصيانة', value: String(records.length) },
+        { label: 'صيانة دورية', value: String(records.filter(r=>r.maintenance_type==='صيانة دورية').length) },
+        { label: 'إصلاح طارئ', value: String(records.filter(r=>r.maintenance_type==='إصلاح طارئ').length), tone: Number(String(records.filter(r=>r.maintenance_type==='إصلاح طارئ').length)) > 0 ? 'warning' : undefined },
+      ]} />
 
       {/* فلاتر */}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
