@@ -20,7 +20,7 @@ export type CatalogItem = {
 export type Invoice = {
   id: number; invoice_number: string; invoice_date: string; due_date?: string
   client_id?: number; client_name: string; client_vat?: string; client_cr?: string; client_address?: string
-  project_id?: number; extract_ref?: string; project_extract_id?: number | null
+  project_id?: number; extract_ref?: string; project_extract_id?: number | null; operations_claim_order_id?: number | null
   subtotal: number; vat_amount: number; total_amount: number; vat_rate: number
   status: string; notes?: string; created_by?: string
   client?: Client; project?: { name: string }
