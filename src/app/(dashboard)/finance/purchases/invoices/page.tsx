@@ -13,6 +13,8 @@ import { registerAssetFromVendorInvoice } from '@/lib/asset-coa'
 import { syncFleetWorkOrderFromApprovedInvoice, getFleetWorkOrderForPo } from '@/lib/fleet-procurement'
 import { receiveVendorInvoiceToWarehouse } from '@/lib/inventory-purchase-bridge'
 import { useStore } from '@/hooks/useStore'
+import PurchaseProjectAllocation from '@/components/finance/PurchaseProjectAllocation'
+import { previewProjectShares, purchaseLineAmount } from '@/lib/purchase-project-allocation'
 import AttachmentUploader from '@/components/finance/AttachmentUploader'
 import { loadAttachments, saveAttachments, type FinanceAttachment } from '@/lib/attachments'
 import { usePurchases } from '../PurchasesContext'
@@ -22,14 +24,20 @@ import { INV_STATUS_COLOR } from '@/lib/purchases-types'
 // ══ مكوّنات مساعدة محلية (بلا اعتماد على ملف مشترك) ══
 const lbl: React.CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text)', marginBottom: '6px' }
 
-function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: POItem[]) => void }) {
+type InvoiceEditorLine = POItem & { editorId: string }
+
+function asEditorLine(item: POItem): InvoiceEditorLine {
+  return { ...item, editorId: crypto.randomUUID() }
+}
+
+function ItemsTable({ items, onChange }: { items: InvoiceEditorLine[]; onChange: (items: InvoiceEditorLine[]) => void }) {
   function update<K extends keyof POItem>(idx: number, k: K, v: POItem[K]) {
     const next = [...items]
     next[idx] = { ...next[idx], [k]: v }
     if (k === 'quantity' || k === 'unit_price') next[idx].total = Number(next[idx].quantity) * Number(next[idx].unit_price)
     onChange(next)
   }
-  function add()               { onChange([...items, { description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }]) }
+  function add()               { onChange([...items, asEditorLine({ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 })]) }
   function remove(idx: number) { if (items.length > 1) onChange(items.filter((_, i) => i !== idx)) }
   return (
     <div>
@@ -50,7 +58,7 @@ function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: PO
           </thead>
           <tbody>
             {items.map((item, idx) => (
-              <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+              <tr key={item.editorId} style={{ borderTop: '1px solid var(--border)' }}>
                 <td style={{ padding: '6px 8px', minWidth: '180px' }}>
                   <input value={item.description} onChange={e => update(idx, 'description', e.target.value)} onMouseDown={e => e.stopPropagation()}
                     style={{ width: '100%', padding: '5px 8px', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.8rem' }} placeholder="وصف المادة أو الخدمة" />
@@ -62,7 +70,7 @@ function ItemsTable({ items, onChange }: { items: POItem[]; onChange: (items: PO
                 <td style={{ padding: '6px 8px' }}>
                   <select value={item.unit} onChange={e => update(idx, 'unit', e.target.value)}
                     style={{ padding: '5px 8px', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '0.8rem' }}>
-                    {['وحدة', 'م²', 'م طولي', 'طن', 'كجم', 'لتر', 'يوم', 'ساعة', 'مقطوعة'].map(u => <option key={u}>{u}</option>)}
+                    {['وحدة', 'م³', 'م²', 'م طولي', 'طن', 'كجم', 'لتر', 'يوم', 'ساعة', 'مقطوعة'].map(u => <option key={u}>{u}</option>)}
                   </select>
                 </td>
                 <td style={{ padding: '6px 8px' }}>
@@ -147,7 +155,8 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
   const { activeBranch } = useStore()
   const [saving, setSaving] = useState(false)
   const invStatusRef = useRef('معتمدة')
-  const [items, setItems] = useState<POItem[]>([{ description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
+  const [itemsReady, setItemsReady] = useState(!invoice && !convertFromPO)
+  const [items, setItems] = useState<InvoiceEditorLine[]>([{ editorId: 'first', description: '', quantity: 1, unit: 'وحدة', unit_price: 0, total: 0 }])
   const [attachments, setAttachments] = useState<FinanceAttachment[]>([])
   const today = new Date().toISOString().split('T')[0]
   const initialSource = invoice ?? convertFromPO
@@ -168,7 +177,12 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
     let active = true
     if (invoiceId) {
       supabase.from('finance_vendor_invoice_items').select('*').eq('invoice_id', invoiceId).order('id')
-        .then(({ data }) => { if (active && data?.length) setItems(data) })
+        .then(({ data, error }) => {
+          if (!active) return
+          if (error) { toast.error('تعذّر تحميل بنود الفاتورة'); return }
+          if (data?.length) setItems(data.map(asEditorLine))
+          setItemsReady(true)
+        })
       loadAttachments(tenantId, 'فاتورة مورد', invoiceId)
         .then(data => { if (active) setAttachments(data) })
     } else {
@@ -181,7 +195,12 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
         })
       if (poId) {
         supabase.from('finance_purchase_order_items').select('description,quantity,unit,unit_price,total').eq('po_id', poId).order('id')
-          .then(({ data }) => { if (active && data?.length) setItems(data) })
+          .then(({ data, error }) => {
+          if (!active) return
+          if (error) { toast.error('تعذّر تحميل بنود الفاتورة'); return }
+          if (data?.length) setItems(data.map(asEditorLine))
+          setItemsReady(true)
+        })
       }
     }
     return () => { active = false }
@@ -194,17 +213,34 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
       set('vendor_id', String(po.vendor_id || '')); set('project_id', String(po.project_id || ''))
       set('delivery_to', po.delivery_to); set('warehouse_id', String(po.warehouse_id || ''))
       const { data } = await supabase.from('finance_purchase_order_items').select('*').eq('po_id', po.id).order('id')
-      if (data && data.length > 0) setItems(data.map(i => ({ ...i, id: undefined })))
+      if (data && data.length > 0) setItems(data.map(i => asEditorLine({ ...i, id: undefined })))
     }
   }
   const selectedVendor = vendors.find(v => v.id === Number(form.vendor_id))
-  const subtotal  = items.reduce((s, i) => s + Number(i.total), 0)
+  const hasAllocations = items.some(item => item.project_allocations?.length)
+  const allocatedWorkflow = hasAllocations || Boolean(invoice?.has_project_allocations)
+  const subtotal = allocatedWorkflow
+    ? items.filter(item => item.description.trim()).reduce((sum, item) =>
+      sum + Math.round(purchaseLineAmount(item) * 100), 0) / 100
+    : items.reduce((sum, item) => sum + Number(item.total), 0)
   const vatAmount = Math.round(subtotal * (Number(form.vat_rate) / 100) * 100) / 100
   const total     = subtotal + vatAmount
   async function handleSave() {
+    if (!itemsReady) return
     if (!form.invoice_number.trim()) { toast.error('رقم الفاتورة مطلوب'); return }
-    if (!form.vendor_id) { toast.error('يجب اختيار مورد'); return }
+    if (!selectedVendor) { toast.error('يجب اختيار مورد'); return }
     if (items.every(i => !i.description.trim())) { toast.error('أضف بنداً واحداً على الأقل'); return }
+    const validItems = items.filter(item => item.description.trim())
+    if (allocatedWorkflow && (items.some(item => item.project_allocations?.length && !item.description.trim())
+      || validItems.some(item => item.project_allocations?.length && !previewProjectShares(item).length))) {
+      toast.error('أكمل وصف البنود وأساس التوزيع لكل مشروع.'); return
+    }
+    if (allocatedWorkflow && validItems.some(item => !Number.isFinite(item.quantity) || !Number.isFinite(item.unit_price)
+      || item.quantity <= 0 || item.unit_price < 0
+      || Number(item.quantity.toFixed(3)) !== item.quantity || Number(item.unit_price.toFixed(2)) !== item.unit_price)) {
+      toast.error('أدخل كمية موجبة بثلاث خانات عشرية كحد أقصى وسعرًا بخانتين.'); return
+    }
+    if (hasAllocations && !confirm('أؤكد مراجعة حصص المشاريع والكميات والتكاليف قبل الضريبة.')) return
     setSaving(true)
     const wasApproved = invoice?.status === 'معتمدة'
     let finalVinvNumber = form.invoice_number.trim()
@@ -229,7 +265,17 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
     }
     const savedPayload = approveDraft ? { ...payload, status: 'مسودة' } : payload
     let invId = invoice?.id
-    if (invoice) {
+    if (allocatedWorkflow) {
+      const { data, error } = await supabase.rpc('wathiq_save_allocated_vendor_draft', {
+        p_tenant: tenantId, p_invoice: invoice?.id ?? null, p_header: savedPayload,
+        p_lines: validItems.map(item => ({
+          description: item.description, unit: item.unit, quantity: item.quantity, unit_price: item.unit_price,
+          weights: previewProjectShares(item).map(({ project_id, weight }) => ({ project_id, weight })),
+        })),
+      })
+      if (error || !data) { toast.error('تعذّر حفظ الفاتورة وتوزيعها. تحقق من الكميات والمورد وأمر الشراء.'); setSaving(false); return }
+      invId = data
+    } else if (invoice) {
       if (wasApproved && payload.status === 'معتمدة') {
         const oldDebitCode = getPurchaseDebitAccountCode(invoice.delivery_to || '', invoice.asset_type)
         const jrRev = await createJournalEntry({ tenantId, date: payload.invoice_date, description: `قيد تصحيحي — تعديل فاتورة مورد ${invoice.invoice_number}`, referenceType: 'تصحيح فاتورة مورد', referenceId: invoice.id, source: 'آلي',
@@ -252,8 +298,7 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
       if (error) { toast.error('خطأ: ' + error.message); setSaving(false); return }
       invId = data.id
     }
-    const validItems = items.filter(i => i.description.trim())
-    if (validItems.length > 0) {
+    if (!allocatedWorkflow && validItems.length > 0) {
       const { error: itemsError } = await supabase.from('finance_vendor_invoice_items').insert(validItems.map(i => ({ invoice_id: invId, description: i.description, quantity: Number(i.quantity), unit: i.unit, unit_price: Number(i.unit_price), total: Number(i.total) })))
       if (itemsError) { toast.error(itemsError.message); setSaving(false); return }
     }
@@ -341,6 +386,17 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
             onChange={(delivery, wh) => { set('delivery_to', delivery); set('warehouse_id', wh || ''); set('asset_type', '') }}
             onAssetTypeChange={t => set('asset_type', t)} />
           <ItemsTable items={items} onChange={setItems} />
+          {(!invoice || invoice.status === 'مسودة') && (
+            <section className="space-y-2">
+              <h3 className="font-semibold">توزيع تكلفة البنود على المشاريع</h3>
+              <p className="text-sm">البنود بدون توزيع تتبع مشروع الفاتورة إن حُدّد.</p>
+              {items.map(line => (
+                <PurchaseProjectAllocation key={line.editorId} line={line} projects={projects} tenantId={tenantId}
+                  onChange={shares => setItems(previous => previous.map(item =>
+                    item.editorId === line.editorId ? { ...item, project_allocations: shares } : item))} />
+              ))}
+            </section>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', alignItems: 'start' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div><label style={lbl}>ضريبة القيمة المضافة</label>
@@ -357,13 +413,13 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
         <div className="modal-footer">
           <button onClick={onClose} className="btn btn-ghost">إلغاء</button>
           {!invoice && (
-            <button onClick={() => { invStatusRef.current = 'مسودة'; handleSave() }} disabled={saving || !form.vendor_id}
+            <button onClick={() => { invStatusRef.current = 'مسودة'; handleSave() }} disabled={saving || !itemsReady || !form.vendor_id}
               style={{ padding: '8px 18px', borderRadius: '10px', border: '1px solid #e5e7eb', background: 'white', cursor: 'pointer', fontWeight: 600, fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '6px', color: '#6b7280' }}>
               <Save style={{ width: '14px', height: '14px' }} /> حفظ مسودة
             </button>
           )}
           <button onClick={() => { invStatusRef.current = invoice ? (form.status || 'معتمدة') : 'معتمدة'; handleSave() }}
-            disabled={saving || !form.vendor_id} className="btn btn-primary" style={{ background: '#c81e1e' }}>
+            disabled={saving || !itemsReady || !form.vendor_id} className="btn btn-primary" style={{ background: '#c81e1e' }}>
             {saving ? <span style={{ width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.8s linear infinite' }} /> : <Save style={{ width: '15px', height: '15px' }} />}
             {invoice ? 'حفظ التعديل' : 'إصدار الفاتورة'}
           </button>
@@ -376,7 +432,7 @@ function VendorInvoiceModal({ invoice, convertFromPO, vendors, projects, warehou
 // ════════════════════════════════════════
 // مودال: معاينة فاتورة المورد
 // ════════════════════════════════════════
-function VInvViewModal({ inv, items, onClose, onPrint }: { inv: VendorInvoice; items: POItem[]; onClose: () => void; onPrint: () => void }) {
+function VInvViewModal({ inv, items, projects, onClose, onPrint }: { inv: VendorInvoice; items: POItem[]; projects: Project[]; onClose: () => void; onPrint: () => void }) {
   return (
     <div className="modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="modal-box" style={{ maxWidth: '700px', maxHeight: '90vh' }} onMouseDown={e => e.stopPropagation()}>
@@ -404,6 +460,23 @@ function VInvViewModal({ inv, items, onClose, onPrint }: { inv: VendorInvoice; i
                 <thead><tr style={{ background: '#c81e1e', color: 'white' }}>{['الوصف', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'].map(h => <th key={h} style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, fontSize: '0.78rem' }}>{h}</th>)}</tr></thead>
                 <tbody>{items.map((i, idx) => <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', background: idx % 2 === 0 ? 'white' : '#f8fafc' }}><td style={{ padding: '8px 10px' }}>{i.description}</td><td style={{ padding: '8px 10px', textAlign: 'center' }}>{i.quantity}</td><td style={{ padding: '8px 10px', textAlign: 'center', color: 'var(--text3)' }}>{i.unit}</td><td style={{ padding: '8px 10px', direction: 'ltr', textAlign: 'left' }}>{Number(i.unit_price).toLocaleString()}</td><td style={{ padding: '8px 10px', fontWeight: 700, color: '#c81e1e', direction: 'ltr', textAlign: 'left' }}>{Number(i.total).toLocaleString()} ر.س</td></tr>)}</tbody>
               </table>
+            )}
+            {inv.has_project_allocations && (
+              <section className="mb-4 space-y-2">
+                <h4 className="font-semibold">حصص المشاريع قبل الضريبة</h4>
+                {items.filter(item => item.project_allocations?.length).map(item => (
+                  <div key={item.id}>
+                    <p>{item.description}</p>
+                    <ul className="space-y-1 text-sm">{item.project_allocations?.map(share => (
+                      <li key={share.project_id}>
+                        {projects.find(project => project.id === share.project_id)?.name ?? share.project_id}
+                        {' · '}{Number(share.quantity).toLocaleString('ar-SA')} {item.unit}
+                        {' · '}{Number(share.amount).toLocaleString('ar-SA', { minimumFractionDigits: 2 })} ريال
+                      </li>
+                    ))}</ul>
+                  </div>
+                ))}
+              </section>
             )}
             <TotalsBox subtotal={Number(inv.subtotal)} vatRate={inv.vat_rate} vatAmount={Number(inv.vat_amount)} total={Number(inv.total_amount)} />
           </div>
@@ -600,7 +673,8 @@ function VendorInvoicesPage() {
   async function deleteInv(id: number, status: string) {
     if (status !== 'مسودة') { toast.error('لا يمكن حذف فاتورة معتمدة — استخدم المرتجع'); return }
     if (!confirm('حذف هذه الفاتورة؟')) return
-    await supabase.from('finance_vendor_invoices').delete().eq('id', id)
+    const { error } = await supabase.from('finance_vendor_invoices').delete().eq('tenant_id', tenantId).eq('id', id).eq('status', 'مسودة')
+    if (error) { toast.error('تعذّر حذف الفاتورة'); return }
     setVendorInvoices(p => p.filter(x => x.id !== id)); toast.success('تم الحذف')
   }
 
@@ -673,7 +747,7 @@ function VendorInvoicesPage() {
                       <td style={{ padding: '10px 8px' }} onClick={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', gap: '3px' }}>
                           <button onClick={() => handlePrintVInv(inv)} style={{ padding: '4px 7px', borderRadius: '6px', border: '1px solid #fecaca', background: '#fef2f2', color: '#c81e1e', cursor: 'pointer' }}><Printer style={{ width: '12px', height: '12px' }} /></button>
-                          <button onClick={() => { setEditInv(inv); setConvertPO(null); setShowInvModal(true) }} style={{ padding: '4px 7px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', color: '#6b7280' }}><Pencil style={{ width: '12px', height: '12px' }} /></button>
+                          {(!inv.has_project_allocations || inv.status === 'مسودة') && <button onClick={() => { setEditInv(inv); setConvertPO(null); setShowInvModal(true) }} style={{ padding: '4px 7px', borderRadius: '6px', border: '1px solid var(--border)', background: 'white', cursor: 'pointer', color: '#6b7280' }}><Pencil style={{ width: '12px', height: '12px' }} /></button>}
                           {inv.status === 'مسودة' && (
                             <button onClick={async e => { e.stopPropagation(); await approveInvoice(inv) }} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid #bbf7d0', background: '#ecfdf5', color: '#0ea77b', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap' }}>اعتماد</button>
                           )}
@@ -696,7 +770,7 @@ function VendorInvoicesPage() {
           onSave={() => { setShowInvModal(false); setEditInv(null); setConvertPO(null); loadVendorInvoices(page, search); loadLightPOs(); reloadKpis() }} />
       )}
       {showViewVInv && viewVInv && (
-        <VInvViewModal inv={viewVInv} items={viewVInvItems} onClose={() => setShowViewVInv(false)} onPrint={() => handlePrintVInv(viewVInv)} />
+        <VInvViewModal inv={viewVInv} items={viewVInvItems} projects={projects} onClose={() => setShowViewVInv(false)} onPrint={() => handlePrintVInv(viewVInv)} />
       )}
       {showPayModal && payInvoice && (
         <VendorPaymentModal invoice={payInvoice} tenantId={tenantId!}

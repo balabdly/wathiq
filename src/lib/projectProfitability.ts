@@ -3,7 +3,6 @@ import { CATEGORIES } from '@/lib/expenses-types'
 
 const CANCELLED_INVOICE = new Set(['ملغاة', 'ملغى'])
 const CANCELLED_EXP = new Set(['ملغي', 'ملغى'])
-const CANCELLED_VENDOR = new Set(['ملغي', 'ملغى', 'ملغاة'])
 
 const CAT_MATERIALS = 'مواد ومستلزمات الموقع'
 const CAT_LABOR = 'عمالة مباشرة'
@@ -48,21 +47,25 @@ export async function fetchProjectsProfitability(
     .order('name')
   if (branchId) projQ = projQ.eq('branch_id', branchId)
 
-  const [projRes, invRes, expRes, viRes, treRes, cnRes] = await Promise.all([
+  const [projRes, invRes, expRes, treRes, cnRes, allocationRes] = await Promise.all([
     projQ,
     supabase.from('finance_invoices').select('id, project_id, total_amount, status').eq('tenant_id', tenantId).not('project_id', 'is', null),
     supabase.from('finance_expenses').select('project_id, total_amount, category, status, expense_type').eq('tenant_id', tenantId).not('project_id', 'is', null),
-    supabase.from('finance_vendor_invoices').select('project_id, total_amount, status').eq('tenant_id', tenantId).not('project_id', 'is', null),
     supabase.from('finance_treasury').select('project_id, amount, type').eq('tenant_id', tenantId).not('project_id', 'is', null),
     supabase.from('finance_credit_notes').select('original_invoice_id, total_amount, status').eq('tenant_id', tenantId),
+    supabase.rpc('wathiq_project_vendor_costs', { p_tenant: tenantId }),
   ])
 
+  if (allocationRes.error) throw allocationRes.error
+  const vendorCosts = new Map<number, number>()
+  if (Array.isArray(allocationRes.data)) {
+    for (const row of allocationRes.data) vendorCosts.set(Number(row.project_id), Number(row.amount))
+  }
   const projects = projRes.data || []
   if (!projects.length) return []
 
   const invoices = (invRes.data || []).filter(i => !CANCELLED_INVOICE.has(i.status || ''))
   const expenses = (expRes.data || []).filter(e => !CANCELLED_EXP.has(e.status || ''))
-  const vendorInv = (viRes.data || []).filter(v => !CANCELLED_VENDOR.has(v.status || ''))
   const treasury = treRes.data || []
   const creditNotes = (cnRes.data || []).filter(c => c.status !== 'ملغي' && c.status !== 'ملغى')
 
@@ -85,13 +88,12 @@ export async function fetchProjectsProfitability(
     const pid = p.id
     const invRows = invoices.filter(i => i.project_id === pid)
     const expRows = expenses.filter(e => e.project_id === pid && e.expense_type === 'مشاريع')
-    const viRows = vendorInv.filter(v => v.project_id === pid)
     const rcvRows = treasury.filter(t => t.project_id === pid && t.type === 'قبض')
 
     const revenue = sumAmount(invRows)
     const credit = cnByProject.get(pid) || 0
     const netRevenue = revenue - credit
-    const vendorPurchases = sumAmount(viRows)
+    const vendorPurchases = vendorCosts.get(pid) ?? 0
     const expenseMaterials = sumAmount(expRows.filter(e => e.category === CAT_MATERIALS))
     const expenseLabor = sumAmount(expRows.filter(e => e.category === CAT_LABOR))
     const expenseSubcontractors = sumAmount(expRows.filter(e => e.category === CAT_SUBCON))
