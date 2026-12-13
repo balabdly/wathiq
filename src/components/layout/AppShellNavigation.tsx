@@ -98,7 +98,7 @@ const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
   '/hr/leaves': CalendarDays,
   '/hr/payroll': Wallet,
   '/hr/documents': FileText,
-  '/hr/jobs': BriefcaseBusiness,
+  '/hr/recruitment': BriefcaseBusiness,
   '/hr/disciplinary': ShieldCheck,
   '/my-hr': UserRound,
   '/my-hr/attendance': CalendarDays,

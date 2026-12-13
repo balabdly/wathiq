@@ -43,7 +43,9 @@ function Section({ title, icon, color = '#1a56db', children }: { title: string; 
   )
 }
 
-export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHireOffer | null; onSuccess: () => void }) {
+export default function HireEmployee({ offer, onSuccess, onCancel }: {
+  offer?: AcceptedHireOffer | null; onSuccess: () => void; onCancel: () => void
+}) {
   const { tenant } = useStore()
   const [saving,     setSaving]     = useState(false)
   const [saved,      setSaved]      = useState(false)
@@ -180,7 +182,7 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
 
       setSaved(true)
       toast.success(`✅ تم تعيين الموظف ${fullName} برقم ${employee.employee_number}`)
-      setTimeout(() => { setSaved(false); onSuccess() }, 2000)
+      onSuccess()
     } catch (err) {
       toast.error('خطأ: ' + (getErrorMessage(err, 'حدث خطأ')))
     } finally {
@@ -394,7 +396,7 @@ export default function HireEmployee({ offer, onSuccess }: { offer?: AcceptedHir
 
       {/* زر الحفظ */}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '4px 0' }}>
-        <button type="button" onClick={onSuccess} className="btn btn-ghost">إلغاء</button>
+        <button type="button" onClick={onCancel} className="btn btn-ghost">إلغاء</button>
         <button type="submit" disabled={saving} className="btn btn-primary" style={{ padding: '10px 32px', fontSize: '0.9rem' }}>
           <Save style={{ width: '16px', height: '16px' }} />
           {saving ? 'جاري الحفظ...' : '💾 حفظ وتعيين الموظف'}
