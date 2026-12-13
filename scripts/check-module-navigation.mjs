@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { WATHIQ_APPS, canSeeAppTab, getActiveTab, getActiveWathiqApp } from '../src/lib/app-navigation.ts'
+import { WATHIQ_APPS, canSeeAppTab, getActiveTab, getActiveWathiqApp, getAllowedWathiqApps } from '../src/lib/app-navigation.ts'
 
 const root = process.cwd()
 const source = readFileSync(join(root, 'src/lib/app-navigation.ts'), 'utf8')
@@ -66,3 +66,14 @@ assert(hrReports)
 assert.equal(canSeeAppTab(hrReports, { permissions: ['hr'] }), false)
 assert.equal(canSeeAppTab(hrReports, { permissions: ['hr', 'reports'] }), true)
 assert.equal(canSeeAppTab(hrReports, { role: 'مدير عام' }), true)
+
+
+assert.equal(getActiveWathiqApp('/finance/invoices/clients/42')?.id, 'sales')
+assert.equal(getActiveWathiqApp('/finance/purchases/vendors/42')?.id, 'purchases')
+assert.equal(getActiveWathiqApp('/finance/accounting/journal')?.id, 'finance')
+const financeApps = ['sales', 'purchases', 'finance']
+const visibleFinanceApps = (permissions, tenant) =>
+  getAllowedWathiqApps({ permissions }, tenant).map(app => app.id).filter(id => financeApps.includes(id))
+assert.deepEqual(visibleFinanceApps(['finance']), financeApps)
+assert.deepEqual(visibleFinanceApps(['finance'], { modules: { finance: false } }), [])
+assert.deepEqual(visibleFinanceApps(['purchases']), [])

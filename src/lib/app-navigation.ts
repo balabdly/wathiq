@@ -1,6 +1,6 @@
 import {
   BarChart3, Boxes, ClipboardCheck, FolderKanban, Landmark, FileText,
-  PackageCheck, Settings2, ShieldCheck, Truck, UserRound,
+  PackageCheck, Settings2, ShieldCheck, ShoppingCart, Store, Truck, UserRound,
   UsersRound, Wrench, type LucideIcon,
 } from 'lucide-react'
 
@@ -75,31 +75,37 @@ export const WATHIQ_APPS: WathiqApp[] = [
     ],
   },
   {
+    id: 'sales', label: 'المبيعات', description: 'العملاء وعروض الأسعار وفواتير المبيعات', href: '/finance/invoices',
+    icon: Store, tone: 'emerald', permission: 'finance',
+    tabs: [
+      { label: 'العملاء', href: '/finance/invoices/clients' },
+      { label: 'عروض الأسعار', href: '/finance/invoices/quotations' },
+      { label: 'فواتير العملاء', href: '/finance/invoices/list' },
+      { label: 'الإشعارات الدائنة', href: '/finance/invoices/credit-notes' },
+    ],
+  },
+  {
+    id: 'purchases', label: 'المشتريات', description: 'الموردون وأوامر الشراء والفواتير', href: '/finance/purchases',
+    icon: ShoppingCart, tone: 'orange', permission: 'finance',
+    tabs: [
+      { label: 'الموردون', href: '/finance/purchases/vendors' },
+      { label: 'أوامر الشراء', href: '/finance/purchases/orders' },
+      { label: 'فواتير الموردين', href: '/finance/purchases/invoices' },
+      { label: 'مرتجعات الشراء', href: '/finance/purchases/returns' },
+      { label: 'الإشعارات المدينة', href: '/finance/purchases/debitnotes' },
+    ],
+  },
+  {
     id: 'finance', label: 'المالية والمحاسبة', description: 'الحسابات والتقارير', href: '/finance',
     icon: Landmark, tone: 'navy', permission: 'finance',
     tabs: [
       { label: 'الملخص المالي', href: '/finance' },
-      { label: 'المبيعات', href: '/finance/invoices', destination: '/finance/invoices/list' },
-      { label: 'المشتريات', href: '/finance/purchases', destination: '/finance/purchases/orders' },
       { label: 'المصروفات', href: '/finance/expenses', destination: '/finance/expenses/list' },
       { label: 'الخزينة', href: '/finance/treasury', destination: '/finance/treasury/accounts' },
       { label: 'الحسابات العامة', href: '/finance/accounting', destination: '/finance/accounting/chart' },
       { label: 'القوائم المالية', href: '/finance/statements' },
     ],
     subGroups: [
-      { prefix: '/finance/invoices', label: 'المبيعات', tabs: [
-        { label: 'الفواتير', href: '/finance/invoices/list' },
-        { label: 'العملاء', href: '/finance/invoices/clients' },
-        { label: 'عروض الأسعار', href: '/finance/invoices/quotations' },
-        { label: 'الإشعارات الدائنة', href: '/finance/invoices/credit-notes' },
-      ] },
-      { prefix: '/finance/purchases', label: 'المشتريات', tabs: [
-        { label: 'أوامر الشراء', href: '/finance/purchases/orders' },
-        { label: 'الموردون', href: '/finance/purchases/vendors' },
-        { label: 'فواتير الموردين', href: '/finance/purchases/invoices' },
-        { label: 'مرتجعات الشراء', href: '/finance/purchases/returns' },
-        { label: 'الإشعارات المدينة', href: '/finance/purchases/debitnotes' },
-      ] },
       { prefix: '/finance/expenses', label: 'المصروفات', tabs: [
         { label: 'سجل المصروفات', href: '/finance/expenses/list' },
         { label: 'المدفوعات', href: '/finance/expenses/payments' },

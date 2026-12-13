@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
+import IntentLink from '@/components/layout/IntentLink'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency } from '@/lib/utils'
@@ -301,6 +302,15 @@ export default function FinanceDashboard() {
         </h1>
         <p style={{ fontSize: '0.78rem', color: 'var(--text3)', marginTop: '2px' }}>نظرة شاملة على الوضع المالي</p>
       </div>
+
+      <nav aria-label="الفواتير المرتبطة بالمالية" className="flex flex-wrap gap-2">
+        <IntentLink href="/finance/invoices/list" className="btn btn-ghost btn-sm">
+          <FileText size={16} aria-hidden /> فواتير العملاء
+        </IntentLink>
+        <IntentLink href="/finance/purchases/invoices" className="btn btn-ghost btn-sm">
+          <ShoppingCart size={16} aria-hidden /> فواتير الموردين
+        </IntentLink>
+      </nav>
 
       {/* ══ صندوق وارد: طلبات بانتظار ترحيل المالية ══ */}
       {currentUser?.permissions?.includes('finance') && pendingRuns.length > 0 && (
