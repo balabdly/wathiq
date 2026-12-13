@@ -82,6 +82,7 @@ const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
   '/finance/invoices/clients': UsersRound,
   '/finance/invoices/quotations': ClipboardList,
   '/finance/invoices/list': Receipt,
+  '/finance/invoices/extracts': ClipboardCheck,
   '/finance/invoices/credit-notes': FileText,
   '/finance/expenses': Wallet,
   '/finance/treasury': Landmark,
