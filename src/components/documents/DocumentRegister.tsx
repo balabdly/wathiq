@@ -4,6 +4,8 @@ import type { FormEvent } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
 import DocumentAttachments from './DocumentAttachments'
+import LetterEditor from './LetterEditor'
+import { openCorrespondencePrint, type LetterContent } from '@/lib/correspondenceLetterPrint'
 
 const kinds = {legal:'وثيقة قانونية', incoming:'وارد', outgoing:'صادر', internal:'داخلي'} as const
 const channels = {email:'بريد إلكتروني',letter:'خطاب رسمي',portal:'منصة',hand:'مناولة',internal:'داخلي'} as const
@@ -14,7 +16,7 @@ type Channel = keyof typeof channels
 type RecordRow = {id:number;kind:Kind;subject:string;channel:Channel|null;counterparty:string|null;external_reference:string|null;record_date:string;expires_on:string|null;reply_due_on:string|null;confidentiality:string;workflow_status:Status;internal_reference:string|null;created_by:number}
 type LinkRow = {record_id:number;project_id:number}
 type ProjectChoice = {id:number;name:string}
-const newForm = () => ({kind:'incoming' as Kind,subject:'',channel:'letter' as Channel,counterparty:'',reference:'',date:new Date().toISOString().slice(0,10),expires:'',due:'',restricted:true,project:''})
+const newForm = () => ({kind:'incoming' as Kind,subject:'',body:'',channel:'letter' as Channel,counterparty:'',reference:'',date:new Date().toISOString().slice(0,10),expires:'',due:'',restricted:true,project:''})
 
 export default function DocumentRegister({projectId}: {projectId?:number}) {
   const tenantId=useStore(s=>s.tenant?.id)
@@ -34,6 +36,7 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
   const [links,setLinks]=useState<LinkRow[]>([])
   const [projects,setProjects]=useState<ProjectChoice[]>([])
   const [form,setForm]=useState(newForm)
+  const [letter,setLetter]=useState<{ row:RecordRow; data:LetterContent; body:string }|null>(null)
   const [open,setOpen]=useState(false)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
@@ -69,7 +72,12 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
     if(busy||!canEdit)return
     setBusy(true);setError('')
     try {
-      const {data,error:err}=await supabase.rpc('wathiq_document_create',{p_tenant:tenantId,p_request:crypto.randomUUID(),p_kind:form.kind,p_subject:form.subject,p_channel:form.kind==='legal'?null:form.channel,p_counterparty:form.counterparty||null,p_external_reference:form.reference||null,p_date:form.date,p_expires:form.kind==='legal'&&form.expires?form.expires:null,p_reply_due:form.kind!=='legal'&&form.due?form.due:null,p_confidentiality:form.restricted&&restricted?'restricted':'normal'})
+      const isLetter=form.kind==='outgoing'&&form.channel==='letter'&&Boolean(form.body.trim())
+      const {data,error:err}=await (isLetter ? supabase.rpc('wathiq_create_outgoing_letter',{
+        p_tenant:tenantId,p_request:crypto.randomUUID(),p_subject:form.subject,p_counterparty:form.counterparty||null,
+        p_reference:form.reference||null,p_date:form.date,p_due:form.due||null,
+        p_confidentiality:form.restricted&&restricted?'restricted':'normal',p_body:form.body,
+      }) : supabase.rpc('wathiq_document_create',{p_tenant:tenantId,p_request:crypto.randomUUID(),p_kind:form.kind,p_subject:form.subject,p_channel:form.kind==='legal'?null:form.channel,p_counterparty:form.counterparty||null,p_external_reference:form.reference||null,p_date:form.date,p_expires:form.kind==='legal'&&form.expires?form.expires:null,p_reply_due:form.kind!=='legal'&&form.due?form.due:null,p_confidentiality:form.restricted&&restricted?'restricted':'normal'}))
       if(err||data==null){setError('تعذر تسجيل المستند.');return}
       const target=projectId??(form.project?Number(form.project):undefined)
       setOpen(false);setForm(newForm())
@@ -81,6 +89,23 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
       }
     }catch{setError('تعذر إتمام العملية. تحقق من السجل قبل إعادة المحاولة.')}finally{setBusy(false)}
   }
+  async function showLetter(row:RecordRow){
+    setError('')
+    const {data,error:err}=await supabase.rpc('wathiq_document_letter_read',{p_tenant:tenantId,p_record:row.id})
+    if(err||!data){setError('تعذّر فتح الخطاب.');return}
+    setLetter({row,data,body:data.body??''})
+  }
+
+  async function saveLetter(){
+    if(!letter||busy||!letter.body.trim())return
+    setBusy(true);setError('')
+    try{
+      const {error:err}=await supabase.rpc('wathiq_update_outgoing_letter',{p_tenant:tenantId,p_record:letter.row.id,p_body:letter.body})
+      if(err){setError('تعذّر حفظ المسودة.');return}
+      await showLetter(letter.row)
+    }finally{setBusy(false)}
+  }
+
   async function changeLink(record:number,project:number,link:boolean){
     if(busy||!canEdit||!canLink)return
     setBusy(true);setError('')
@@ -96,6 +121,7 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
     try{
       const {error:err}=await supabase.rpc('wathiq_document_transition',{p_tenant:tenantId,p_record:record,p_action:action})
       if(err){setError('تعذر تنفيذ الإجراء؛ تحقق من الصلاحيات وحالة المعاملة.');return}
+      setLetter(null)
       await load()
     }catch{setError('تعذر تنفيذ الإجراء.')}finally{setBusy(false)}
   }
@@ -117,6 +143,9 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
       <label>النوع <select className="input" value={form.kind} onChange={e=>setForm({...form,kind:e.target.value as Kind})}>{Object.entries(kinds).filter(([k])=>projectId===undefined||k!=='legal').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       <label>الموضوع <input className="input" required maxLength={300} value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/></label>
       {form.kind!=='legal'&&<label>الوسيلة <select className="input" value={form.channel} onChange={e=>setForm({...form,channel:e.target.value as Channel})}>{Object.entries(channels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
+      {form.kind==='outgoing'&&form.channel==='letter'&&
+        <LetterEditor tenant={tenantId} restricted={form.restricted&&restricted} body={form.body}
+          onChange={body=>setForm(previous=>({...previous,body}))} />}
       <label>الجهة <input className="input" maxLength={300} value={form.counterparty} onChange={e=>setForm({...form,counterparty:e.target.value})}/></label>
       <label>المرجع الخارجي <input className="input" maxLength={200} value={form.reference} onChange={e=>setForm({...form,reference:e.target.value})}/></label>
       <label>التاريخ <input className="input" required type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></label>
@@ -128,12 +157,27 @@ function Register({tenantId,projectId,canEdit,restricted,canLink,canApprove,acto
     {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
     {loading?<p>جاري تحميل السجل…</p>:<div className="card" style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}><thead><tr>{['التاريخ / الرقم','الموضوع','النوع / الوسيلة','الجهة / المرجع','الانتهاء / الرد','المشاريع','الحالة / الإجراء'].map(h=><th key={h} style={{textAlign:'right',padding:8}}>{h}</th>)}</tr></thead><tbody>
       {visible.map(r=><tr key={r.id} style={{borderTop:'1px solid var(--border)'}}><td style={{padding:8}}>{r.record_date}<br/>{r.internal_reference||'—'}</td><td style={{padding:8}}>{r.subject}{r.confidentiality==='restricted'?' 🔒':''}<br/><button className="btn btn-ghost" type="button" onClick={()=>setAttachmentRecord(r.id)}>المرفقات</button></td><td style={{padding:8}}>{kinds[r.kind]}{r.channel?' / '+channels[r.channel]:''}</td><td style={{padding:8}}>{r.counterparty||'—'}<br/>{r.external_reference}</td><td style={{padding:8}}>{r.expires_on||r.reply_due_on||'—'}</td><td style={{padding:8}}>{links.filter(l=>l.record_id===r.id).map(l=><div key={l.project_id}>{projects.find(p=>p.id===l.project_id)?.name||'مشروع مرتبط'} {canEdit&&canLink&&<button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>void changeLink(r.id,l.project_id,false)}>فك الربط</button>}</div>)}</td><td style={{padding:8}}>{states[r.workflow_status]}
+      {r.kind==='outgoing'&&r.channel==='letter'&&<button className="btn btn-ghost" type="button"
+        onClick={()=>void showLetter(r)}>فتح الخطاب</button>}
       {canEdit&&r.kind==='outgoing'&&r.workflow_status==='draft'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'submitted')}>رفع للاعتماد</button>}
       {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='submitted'&&r.created_by!==actorId&&<><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'approved')}>اعتماد</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'returned')}>إعادة</button></>}
-      {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='approved'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'numbered')}>تخصيص رقم صادر</button>}
+      {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='approved'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'numbered')}>إصدار وتخصيص رقم</button>}
       </td></tr>)}
       {!visible.length&&<tr><td colSpan={7} style={{padding:16,textAlign:'center'}}>لا توجد سجلات مطابقة.</td></tr>}
     </tbody></table></div>}
+    {letter&&<div className="card space-y-3" style={{padding:16}}>
+      <div style={{display:'flex',justifyContent:'space-between',gap:8}}><h3>{letter.row.subject}</h3>
+        <button className="btn btn-ghost" onClick={()=>setLetter(null)}>إغلاق</button></div>
+      {canEdit&&letter.row.workflow_status==='draft' ?
+        <><LetterEditor tenant={tenantId} restricted={letter.row.confidentiality==='restricted'} body={letter.body}
+          onChange={body=>setLetter(previous=>previous?{...previous,body}:null)} />
+          <button className="btn btn-primary" disabled={busy||!letter.body.trim()} onClick={()=>void saveLetter()}>حفظ متن المسودة</button></>
+        : <p style={{whiteSpace:'pre-wrap'}}>{letter.body||'هذه المراسلة مسجّلة من دون متن محرر.'}</p>}
+      {letter.body.trim()&&<button className="btn btn-secondary" onClick={()=>{
+        if(!openCorrespondencePrint({...letter.data,body:letter.body},letter.row.subject,letter.row.counterparty,letter.row.record_date))
+          setError('اسمح بفتح نافذة المعاينة من المتصفح.')
+      }}>{letter.data.issued_at?'عرض الخطاب الصادر وحفظ PDF':'معاينة الترويسة والخطاب'}</button>}
+    </div>}
     {attachmentRecord!==null&&visible.some(r=>r.id===attachmentRecord)&&<div className="card" style={{padding:12}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>{rows.find(r=>r.id===attachmentRecord)?.subject}</strong><button type="button" className="btn btn-ghost" onClick={()=>setAttachmentRecord(null)}>إغلاق</button></div>
       <DocumentAttachments key={attachmentRecord} tenantId={tenantId} recordId={attachmentRecord} canUpload={canEdit&&rows.some(r=>r.id===attachmentRecord&&['registered','draft'].includes(r.workflow_status))}/>

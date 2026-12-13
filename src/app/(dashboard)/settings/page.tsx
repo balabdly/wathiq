@@ -85,7 +85,7 @@ function ScopedCompanySettings() {
   function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    if (!file.type.startsWith('image/')) { toast.error('يرجى اختيار صورة'); return }
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type)) { toast.error('اختر شعارًا بصيغة PNG أو JPG أو WebP'); return }
     if (file.size > 2 * 1024 * 1024) { toast.error('حجم الصورة يجب أن يكون أقل من 2MB'); return }
     setLogoFile(file)
     const reader = new FileReader()
@@ -98,15 +98,15 @@ function ScopedCompanySettings() {
     if (!logoFile || !tenant) return
     setUploadingLogo(true)
     try {
-      const ext  = logoFile.name.split('.').pop()
-      const path = `logos/${tenant.id}/logo.${ext}`
+      const ext = logoFile.type === 'image/png' ? 'png' : logoFile.type === 'image/jpeg' ? 'jpg' : 'webp'
+      const path = `logos/${tenant.id}/logo-${crypto.randomUUID()}.${ext}`
       const { error: upErr } = await supabase.storage
         .from('company-assets')
-        .upload(path, logoFile, { upsert: true, contentType: logoFile.type })
+        .upload(path, logoFile, { upsert: false, contentType: logoFile.type })
       if (upErr) throw upErr
 
       const { data: urlData } = supabase.storage.from('company-assets').getPublicUrl(path)
-      const publicUrl = urlData.publicUrl + '?t=' + Date.now()
+      const publicUrl = urlData.publicUrl
 
       const { error: dbErr } = await supabase.from('tenants')
         .update({ logo_url: publicUrl })
