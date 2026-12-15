@@ -27,6 +27,19 @@ const STATUS_COLOR: Record<string, string> = {
   'عطلة': 'badge-gray',
 }
 
+const riyadhDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Riyadh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+function getYesterday() {
+  const date = new Date(riyadhDate.format(new Date()) + 'T00:00:00Z')
+  date.setUTCDate(date.getUTCDate() - 1)
+  return date.toISOString().slice(0, 10)
+}
+
 export default function MyAttendancePage() {
   const { hrEmployeeId, tenant } = useMyHrEmployee()
   const [revision, setRevision] = useState(0)
@@ -36,6 +49,37 @@ export default function MyAttendancePage() {
   const [filterYear, setFilterYear] = useState(String(new Date().getFullYear()))
 
   const tenantId = tenant?.id
+  const yesterday = getYesterday()
+  const yesterdayKey = `${tenantId}:${hrEmployeeId}:${yesterday}:${revision}`
+  const [yesterdayResult, setYesterdayResult] = useState<{
+    key: string
+    notice: string | null
+  } | null>(null)
+
+  useEffect(() => {
+    if (!tenantId || !hrEmployeeId) return
+    let active = true
+    supabase.from('hr_attendance')
+      .select('status, check_in, check_out')
+      .eq('tenant_id', tenantId)
+      .eq('employee_id', hrEmployeeId)
+      .eq('date', yesterday)
+      .then(({ data, error }) => {
+        if (!active || error || !data) return
+        let notice = null
+        if (data.length === 0) {
+          notice = 'لا يوجد تسجيل حضور ليوم أمس. إذا كان يوم عمل لك، فأنت مسؤول عن مراجعة سجلك مع الموارد البشرية وفق سياسة الحضور المعتمدة.'
+        } else if (data.every(row => !row.check_in && ['حضور', 'غياب'].includes(row.status))) {
+          notice = 'لم تسجّل حضورك يوم أمس. أنت مسؤول عن مراجعة سجلك، ويُعالج التسجيل الناقص وفق سياسة الحضور المعتمدة.'
+        } else if (data.some(row => row.status === 'حضور' && row.check_in && !row.check_out)
+          && !data.some(row => row.check_in && row.check_out)) {
+          notice = 'لم تسجّل انصرافك يوم أمس. أنت مسؤول عن مراجعة سجلك، ويُعالج التسجيل الناقص وفق سياسة الحضور المعتمدة.'
+        }
+        setYesterdayResult({ key: yesterdayKey, notice })
+      })
+    return () => { active = false }
+  }, [tenantId, hrEmployeeId, yesterday, yesterdayKey])
+
   const requestKey = `${tenantId ?? ''}:${hrEmployeeId ?? ''}:${filterYear}-${filterMonth}:${revision}`
   const rows = loaded?.key === requestKey ? loaded.rows : []
   const loading = Boolean(tenantId && hrEmployeeId && loaded?.key !== requestKey)
@@ -70,6 +114,12 @@ export default function MyAttendancePage() {
           tenantId={tenantId}
           onRecorded={() => setRevision(value => value + 1)}
         />
+      )}
+      {yesterdayResult?.key === yesterdayKey && yesterdayResult.notice && (
+        <section className="card" style={{ padding: 16 }} role="status">
+          <strong>تنبيه سجل أمس · {formatDate(yesterday)}</strong>
+          <p>{yesterdayResult.notice}</p>
+        </section>
       )}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <select value={filterMonth} onChange={e => setFilterMonth(e.target.value)} className="select" style={{ width: 'auto' }}>
