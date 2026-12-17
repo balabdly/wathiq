@@ -1,6 +1,7 @@
 import { after, NextResponse } from 'next/server'
 import { createHmac, createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
+import { exactLoginPattern, findHrLoginRecords, normalizeLoginIdentifier } from '@/lib/login-identity-server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assertTenantLoginAllowed } from '@/lib/super-admin-auth'
 import {
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'يرجى إدخال بيانات الدخول' }, { status: 400 })
     }
 
+    const identifier = normalizeLoginIdentifier(username)
     const secret = process.env.WATHIQ_SESSION_SECRET
     if (!secret || Buffer.byteLength(secret, 'utf8') < 32) {
       console.error('[auth/login] WATHIQ_SESSION_SECRET is not configured')
@@ -54,7 +56,7 @@ export async function POST(request: Request) {
     const admin = createAdminClient()
     const key = (value: string) => createHash('sha256').update(value).digest('hex')
     const [accountLimit, ipLimit] = await Promise.all([
-      admin.rpc('wathiq_login_limit_hit', { p_key: key('account:' + ip + ':' + username.trim().toLowerCase()), p_max: 5 }),
+      admin.rpc('wathiq_login_limit_hit', { p_key: key('account:' + ip + ':' + identifier), p_max: 5 }),
       admin.rpc('wathiq_login_limit_hit', { p_key: key('ip:' + ip), p_max: 30 }),
     ])
     recordTiming('rate_limit')
@@ -66,10 +68,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'محاولات كثيرة. حاول مجددًا بعد 15 دقيقة' }, { status: 429, headers: { 'Retry-After': '900' } })
     }
 
-    const { data: candidates, error: lookupError } = await admin
-      .from('employees')
-      .select('*')
-      .ilike('username', username.trim().replace(/[%_\\]/g, '\\$&'))
+    const byEmail = identifier.includes('@')
+    const [{ data: direct, error: lookupError }, hrRecords, legacy] = await Promise.all([
+      admin.from('employees').select('*')
+        .ilike(byEmail ? 'email' : 'username', exactLoginPattern(identifier)).limit(21),
+      findHrLoginRecords(admin, identifier, byEmail),
+      byEmail ? admin.from('employees').select('*').ilike('username', exactLoginPattern(identifier)).limit(21) : null,
+    ])
+    if (hrRecords.length > 20 || (direct?.length ?? 0) > 20 || (legacy?.data?.length ?? 0) > 20) {
+      return NextResponse.json({ error: 'بيانات الدخول غير صحيحة' }, { status: 401 })
+    }
+
+    if (legacy?.error) throw legacy.error
+    const candidates = direct || []
+    for (const account of legacy?.data || []) {
+      if (!candidates.some(candidate => candidate.id === account.id)) candidates.push(account)
+    }
+    if (hrRecords.length) {
+      const filters = hrRecords.map(hr => hr.employee_id
+        ? `and(id.eq.${hr.employee_id},tenant_id.eq.${hr.tenant_id})`
+        : `and(hr_employee_id.eq.${hr.id},tenant_id.eq.${hr.tenant_id})`)
+      const { data, error } = await admin.from('employees').select('*').or(filters.join(',')).limit(21)
+      if (error) throw error
+      if ((data?.length ?? 0) > 20) {
+        return NextResponse.json({ error: 'بيانات الدخول غير صحيحة' }, { status: 401 })
+      }
+      for (const account of data || []) {
+        if (!candidates.some(candidate => candidate.id === account.id)) candidates.push(account)
+      }
+    }
 
     recordTiming('employee_lookup')
     if (lookupError) {
@@ -85,9 +112,9 @@ export async function POST(request: Request) {
     for (const e of candidates) {
       const result = await verifyPasswordServer(password, e.password)
       if (result.valid) {
+        if (emp) return NextResponse.json({ error: 'تعذّر تحديد الحساب. استخدم بريدك الوظيفي أو تواصل مع الإدارة.' }, { status: 401 })
         emp = e
         needsUpgrade = result.needsUpgrade
-        break
       }
     }
 
@@ -99,11 +126,8 @@ export async function POST(request: Request) {
     }
 
     recordTiming('password_check')
-    const { data: tenant, error: tenantError } = await admin
-      .from('tenants')
-      .select('*')
-      .eq('id', emp.tenant_id)
-      .single()
+    const branchesRequest = Promise.resolve(admin.from('branches').select('*').eq('tenant_id', emp.tenant_id).order('id'))
+    const { data: tenant, error: tenantError } = await admin.from('tenants').select('*').eq('id', emp.tenant_id).single()
 
     recordTiming('tenant_check')
     if (tenantError || !tenant) {
@@ -118,7 +142,9 @@ export async function POST(request: Request) {
 
     if (needsUpgrade) {
       const hashed = await hashPasswordServer(password)
-      await admin.from('employees').update({ password: hashed }).eq('id', emp.id)
+      const { data: upgraded, error } = await admin.from('employees').update({ password: hashed })
+        .eq('id', emp.id).eq('password', emp.password).select('id').maybeSingle()
+      if (error || !upgraded) return NextResponse.json({ error: 'أعد محاولة تسجيل الدخول' }, { status: 401 })
       emp.password = hashed
     }
 
@@ -133,12 +159,11 @@ export async function POST(request: Request) {
 
     const anon = createAnonClient()
     const credentials = { email: authEmail, password: authPassword }
-    const branchesQuery = admin.from('branches').select('*').eq('tenant_id', emp.tenant_id).order('id')
-    const [initialSignIn, { data: branches }] = await Promise.all([
+    const [initialSignIn, { data: branches, error: branchesError }] = await Promise.all([
       anon.auth.signInWithPassword(credentials),
-      branchesQuery,
+      branchesRequest,
     ])
-
+    if (branchesError) throw branchesError
     let signIn = initialSignIn
     const hasExpectedMetadata = (user: typeof signIn.data.user) =>
       user?.app_metadata.tenant_id === appMeta.tenant_id &&
@@ -165,7 +190,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'فشل إنشاء جلسة المصادقة' }, { status: 500 })
     }
 
-    recordTiming('auth_and_branches')
+    recordTiming('auth_session')
     const { data: sessionData, error: signInError } = signIn
     if (signInError || !sessionData.session || !hasExpectedMetadata(sessionData.user)) {
       console.error('[auth/login] signIn', signInError?.code ?? 'missing or inconsistent session')

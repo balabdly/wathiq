@@ -34,6 +34,7 @@ export function proxy(request: NextRequest) {
     pathname === '/sw.js' ||
     pathname === '/offline' ||
     pathname === '/login' ||
+    pathname === '/reset-password' ||
     pathname === '/unauthorized'
   ) {
     return NextResponse.next()

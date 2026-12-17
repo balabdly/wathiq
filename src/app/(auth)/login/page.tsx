@@ -5,7 +5,6 @@ import { supabase } from '@/lib/supabase'
 import { useStore } from '@/hooks/useStore'
 import toast from 'react-hot-toast'
 import { syncUserCookie } from '@/lib/authCookie'
-import { LOGIN_USERNAME_LABEL, LOGIN_USERNAME_PLACEHOLDER } from '@/lib/loginUsername'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -14,6 +13,32 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
+
+  const [recovering, setRecovering] = useState(false)
+  const [recoveryEmail, setRecoveryEmail] = useState('')
+  const [recoveryMessage, setRecoveryMessage] = useState('')
+
+  async function requestRecovery(event: React.FormEvent) {
+    event.preventDefault()
+    if (loading) return
+    setLoading(true)
+    setRecoveryMessage('')
+    try {
+      const response = await fetch('/api/auth/password-recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: recoveryEmail }),
+      })
+      const data = await response.json()
+      setRecoveryMessage(response.ok
+        ? 'إذا كان البريد مرتبطًا بحساب نشط، سيصلك رابط لتعيين كلمة المرور.'
+        : data.error || 'تعذّر طلب رابط الاستعادة.')
+    } catch {
+      setRecoveryMessage('تعذّر الاتصال بالخادم. حاول مرة أخرى.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -92,13 +117,25 @@ export default function LoginPage() {
         </div>
         <div className="login-card">
           <h2 className="text-center mb-6" style={{ fontSize: '1.25rem' }}>تسجيل الدخول</h2>
+          {recovering ? (
+            <form onSubmit={requestRecovery}>
+              <div className="form-group">
+                <label htmlFor="recovery-email">البريد المسجل في الموارد البشرية</label>
+                <input id="recovery-email" type="email" dir="ltr" autoComplete="email" required
+                  value={recoveryEmail} onChange={event => setRecoveryEmail(event.target.value)} />
+              </div>
+              {recoveryMessage && <p role="status">{recoveryMessage}</p>}
+              <button type="submit" className="btn btn-primary" disabled={loading}>إرسال رابط الاستعادة</button>
+              <button type="button" className="btn btn-ghost" disabled={loading} onClick={() => setRecovering(false)}>العودة للدخول</button>
+            </form>
+          ) : (
           <form onSubmit={handleLogin}>
             <div className="form-group">
-              <label>{LOGIN_USERNAME_LABEL}</label>
-              <input type="text" value={username} onChange={e => setUsername(e.target.value)}
-                placeholder={LOGIN_USERNAME_PLACEHOLDER} autoComplete="username" autoFocus dir="ltr" inputMode="text" />
+              <label htmlFor="login-identifier">البريد الإلكتروني أو الرقم الوظيفي</label>
+              <input id="login-identifier" type="text" value={username} onChange={e => setUsername(e.target.value)}
+                placeholder="name@example.com أو 10042" autoComplete="username" autoFocus dir="ltr" inputMode="text" />
               <p style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '6px' }}>
-                للموظفين: أدخل الرقم الوظيفي · للمدير أو الحسابات الخاصة: اسم المستخدم
+                يمكن للحسابات القديمة استخدام اسم الدخول الحالي.
               </p>
             </div>
             <div className="form-group">
@@ -139,7 +176,11 @@ export default function LoginPage() {
                 </>
               ) : 'دخول'}
             </button>
+            <button type="button" className="btn btn-ghost" disabled={loading} onClick={() => { setRecovering(true); setRecoveryMessage('') }}>
+              نسيت كلمة المرور؟
+            </button>
           </form>
+          )}
         </div>
         <p className="text-center mt-4" style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.75rem' }}>
           وثيق © {new Date().getFullYear()} — نظام إدارة مقاولي SEC
