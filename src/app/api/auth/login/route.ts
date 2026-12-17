@@ -58,17 +58,21 @@ export async function POST(request: Request) {
     // Count attempts before credential verification, so failures cannot race past the limit.
     const admin = createAdminClient()
     const key = (value: string) => createHash('sha256').update(value).digest('hex')
-    const [accountLimit, ipLimit] = await Promise.all([
-      admin.rpc('wathiq_login_limit_hit', { p_key: key('account:' + ip + ':' + identifier), p_max: 5 }),
-      admin.rpc('wathiq_login_limit_hit', { p_key: key('ip:' + ip), p_max: 30 }),
-    ])
+    const accountKey = key('account:' + ip + ':' + identifier)
+    const ipKey = key('ip:' + ip)
+    const { data: reservation, error: limitError } = await admin.rpc('wathiq_reserve_login_attempt', {
+      p_account: accountKey, p_ip: ipKey,
+    }).single<{ account_window: string; ip_window: string; retry_after: number }>()
     recordTiming('rate_limit')
-    if (accountLimit.error || ipLimit.error) {
+    if (limitError || !reservation) {
       console.error('[auth/login] centralized rate limiter unavailable')
       return NextResponse.json({ error: 'تعذّر التحقق من حماية تسجيل الدخول، حاول لاحقًا' }, { status: 503 })
     }
-    if (!accountLimit.data || !ipLimit.data) {
-      return NextResponse.json({ error: 'محاولات كثيرة. حاول مجددًا بعد 15 دقيقة' }, { status: 429, headers: { 'Retry-After': '900' } })
+    if (reservation.retry_after > 0) {
+      const minutes = Math.ceil(reservation.retry_after / 60)
+      return NextResponse.json({ error: `محاولات كثيرة. الدقائق المتبقية: ${minutes}` }, {
+        status: 429, headers: { 'Retry-After': String(reservation.retry_after) },
+      })
     }
 
     const byEmail = identifier.includes('@')
@@ -202,7 +206,14 @@ export async function POST(request: Request) {
 
     const employeeId = emp.id
     after(async () => {
-      const { error } = await admin.from('employees').update({ last_login_at: new Date().toISOString() }).eq('id', employeeId)
+      const [{ error: releaseError }, { error }] = await Promise.all([
+        admin.rpc('wathiq_release_login_attempt', {
+          p_account: accountKey, p_ip: ipKey,
+          p_account_window: reservation.account_window, p_ip_window: reservation.ip_window,
+        }),
+        admin.from('employees').update({ last_login_at: new Date().toISOString() }).eq('id', employeeId),
+      ])
+      if (releaseError) console.error('[auth/login] rate limit release', releaseError.code)
       if (error) console.error('[auth/login] last login update', error.code)
     })
 
