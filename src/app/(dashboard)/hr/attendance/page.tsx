@@ -403,6 +403,31 @@ function ImportModal({
 }
 
 // ─── مودال الانصراف السريع ────────────────────────────────────────────────────
+function attendanceTimeError(date: string, checkIn: string, checkOut: string, now = Date.now()) {
+  if (checkOut && !checkIn) return 'لا يمكن تسجيل الانصراف بدون وقت الحضور.'
+  const start = checkIn ? Date.parse(`${date}T${checkIn}+03:00`) : null
+  const end = checkOut ? Date.parse(`${date}T${checkOut}+03:00`) : null
+  if (start !== null && start > now) return 'وقت الحضور في المستقبل بتوقيت السعودية.'
+  if (end !== null && start !== null) {
+    if (end === start) return 'أدخل وقت انصراف مختلفًا عن وقت الحضور.'
+    const checkout = end < start ? end + 86_400_000 : end
+    if (checkout > now) return 'وقت الانصراف في المستقبل بتوقيت السعودية. احفظ وقت الحضور وأضف الانصراف بعد حدوثه.'
+  }
+  return ''
+}
+
+function attendanceSaveError(error: { code: string; message: string }) {
+  if (error.code === '55000') return 'الفترة مقفلة بعد اعتماد الرواتب. يلزم إجراء تسوية.'
+  if (error.code === '23505') return 'السجل موجود لهذا اليوم. افتحه لتصحيحه.'
+  if (error.code === '42501') return 'لا تملك صلاحية تعديل هذا السجل.'
+  if (error.code === 'PGRST116') return 'لم يُحفظ التعديل. حدّث السجل وتحقق من صلاحية تعديله.'
+  if (error.message === 'Attendance cannot be entered in the future') return 'وقت الحضور أو الانصراف في المستقبل بتوقيت السعودية.'
+  if (error.message === 'Attendance record identity is locked') return 'تاريخ السجل والموظف ثابتان بعد إنشائه.'
+  if (error.message === 'A reason is required for manual attendance') return 'أدخل سبب التسجيل أو التصحيح.'
+  if (error.message === 'Check-out must follow check-in') return 'تحقق من وقت الحضور والانصراف.'
+  return 'تعذّر حفظ السجل. حاول مرة أخرى.'
+}
+
 function CheckoutModal({ record, onClose, onSave }: {
   record: Attendance
   onClose: () => void
@@ -419,8 +444,9 @@ function CheckoutModal({ record, onClose, onSave }: {
       setError('يرجى إدخال وقت الانصراف')
       return
     }
-    if (!reason.trim() || (record.check_in && checkOut === record.check_in.slice(0, 5))) {
-      setError('أدخل سبب التسجيل ووقت انصراف مختلفًا عن وقت الحضور.')
+    const validation = attendanceTimeError(record.date, record.check_in || '', checkOut)
+    if (validation || !reason.trim()) {
+      setError(validation || 'أدخل سبب تسجيل الانصراف.')
       return
     }
     setError('')
@@ -499,7 +525,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
     employee_id: record?.employee_id ? String(record.employee_id) : '',
-    date: record?.date || new Date().toISOString().split('T')[0],
+    date: record?.date || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
     status: record?.status || 'حضور',
     check_in: record?.check_in || '',
     check_out: record?.check_out || '',
@@ -515,18 +541,11 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    // التحقق من منطق وقت الانصراف/الحضور
-    if (form.check_in && form.check_out) {
-      if (form.check_out === form.check_in) {
-        setTimeError('وقت الانصراف يجب أن يكون بعد وقت الحضور')
-        return
-      }
-    }
-    if (form.check_out && !form.check_in) {
-      setTimeError('لا يمكن تسجيل وقت الانصراف بدون وقت الحضور')
+    const validation = attendanceTimeError(form.date, form.check_in, form.check_out)
+    if (validation || !form.notes.trim()) {
+      setTimeError(validation || 'سبب التسجيل أو التصحيح مطلوب.')
       return
     }
-    if (!form.notes.trim()) { setTimeError('سبب التسجيل أو التصحيح مطلوب.'); return }
     setTimeError('')
     setSaving(true)
     await onSave({
@@ -550,7 +569,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
           <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الموظف <span style={{ color: '#ef4444' }}>*</span></label>
-              <select value={form.employee_id} onChange={e => set('employee_id', e.target.value)} className="select" required>
+              <select disabled={Boolean(record)} value={form.employee_id} onChange={e => set('employee_id', e.target.value)} className="select" required>
                 <option value="">— اختر موظف —</option>
                 {employees.map(e => <option key={e.id} value={e.id}>{e.name} — {e.job_title || '—'}</option>)}
               </select>
@@ -558,7 +577,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>التاريخ</label>
-                <input type="date" value={form.date} onChange={e => set('date', e.target.value)} className="input" required />
+                <input type="date" disabled={Boolean(record)} value={form.date} onChange={e => set('date', e.target.value)} className="input" required />
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>الحالة</label>
@@ -589,16 +608,10 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
                     />
                   </div>
                 </div>
-                {timeError && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#c81e1e', fontSize: '0.82rem', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '6px', padding: '8px 12px' }}>
-                    <AlertCircle style={{ width: '14px', height: '14px', flexShrink: 0 }} />
-                    {timeError}
-                  </div>
-                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>ساعات العمل</label>
-                    <input type="number" value={form.hours_worked} onChange={e => set('hours_worked', Number(e.target.value))} className="input" min="0" max="24" step="0.5" />
+                    <input type="number" value={form.hours_worked} onChange={e => set('hours_worked', Number(e.target.value))} className="input" min="0" max="24" step="0.01" />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>ساعات إضافية</label>
@@ -611,6 +624,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>ملاحظات</label>
               <textarea aria-label="سبب التسجيل أو التصحيح" required maxLength={1000} value={form.notes} onChange={e => set('notes', e.target.value)} className="input" style={{ minHeight: '70px', resize: 'none' }} />
             </div>
+            {timeError && <p role="alert" style={{ color: '#c81e1e' }}>{timeError}</p>}
           </div>
           <div className="modal-footer">
             <button type="button" onClick={onClose} className="btn btn-ghost">إلغاء</button>
@@ -682,8 +696,7 @@ export default function AttendancePage() {
       : supabase.from('hr_attendance').insert(payload)
     const { error } = await query.select('id').single()
     if (error) {
-      toast.error(error.code==='55000'?'الفترة مقفلة بعد اعتماد الرواتب. يلزم إجراء تسوية.'
-        : error.code==='23505'?'السجل موجود لهذا اليوم. افتحه لتصحيحه.':'تعذّر حفظ السجل. تحقق من الصلاحية والسبب.')
+      toast.error(attendanceSaveError(error))
       return
     }
     await load()
@@ -695,7 +708,7 @@ export default function AttendancePage() {
     if (!tenantId) return
     const {error}=await supabase.from('hr_attendance').update({check_out:checkOut,notes:reason})
       .eq('tenant_id',tenantId).eq('id',id).is('check_out',null).select('id').single()
-    if(error){toast.error(error.code==='55000'?'الفترة مقفلة بعد اعتماد الرواتب. يلزم إجراء تسوية.':'تعذّر تسجيل الانصراف. حدّث السجل وحاول مرة أخرى.');return}
+    if (error) { toast.error(attendanceSaveError(error)); return }
     await load()
     setShowCheckout(false)
     setCheckoutRecord(null)
