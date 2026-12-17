@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/auth/login/route.ts": {
+      "regions": ["syd1"]
+    }
+  }
+}
