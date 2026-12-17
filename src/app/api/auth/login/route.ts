@@ -12,6 +12,9 @@ import {
   verifyPasswordServer,
 } from '@/lib/auth-server'
 
+// Keep the sequential authentication requests near the Supabase database.
+export const preferredRegion = 'syd1'
+
 function createAnonClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
