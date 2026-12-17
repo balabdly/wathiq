@@ -42,9 +42,10 @@ export default function LoginPage() {
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
+    if (loading) return
     if (!username || !password) return toast.error('يرجى إدخال بيانات الدخول')
     setLoading(true)
-    performance.mark('wathiq:login-start')
+    const started = performance.mark('wathiq:login-start').startTime
     let navigating = false
     try {
       const res = await fetch('/api/auth/login', {
@@ -59,26 +60,35 @@ export default function LoginPage() {
         return
       }
 
+      performance.measure('wathiq:login-api', { start: started })
       const emp = data.employee
       if (!emp) {
         toast.error('بيانات المستخدم غير مكتملة')
         return
       }
 
-      if (data.session) {
-        try {
-          const { error } = await supabase.auth.setSession({
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
-          })
-          if (error) throw error
-        } catch (sessionErr) {
-          console.error('setSession failed:', sessionErr)
-          toast.error('تعذر تهيئة جلسة الدخول، يرجى المحاولة مرة أخرى')
-          return
-        }
+      if (!data.session?.access_token || !data.session?.refresh_token) {
+        toast.error('تعذر تهيئة جلسة الدخول، يرجى المحاولة مرة أخرى')
+        return
       }
 
+      // The successful response has already set the signed dashboard cookie.
+      // Load the route while the browser initializes the Supabase session.
+      router.prefetch('/dashboard')
+      const sessionStarted = performance.now()
+      try {
+        const { error } = await supabase.auth.setSession({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        })
+        if (error) throw error
+      } catch (sessionErr) {
+        console.error('setSession failed:', sessionErr)
+        toast.error('تعذر تهيئة جلسة الدخول، يرجى المحاولة مرة أخرى')
+        return
+      }
+
+      performance.measure('wathiq:login-browser-session', { start: sessionStarted })
       setCurrentUser(emp)
       syncUserCookie(emp)
       setTenant(data.tenant)
@@ -89,15 +99,19 @@ export default function LoginPage() {
 
       toast.success(`أهلاً ${emp.name} 👋`)
       navigating = true
-      router.push('/dashboard')
+      performance.mark('wathiq:login-dashboard-navigation')
+      router.replace('/dashboard')
 
     } catch (err) {
       console.error('login error:', err)
       toast.error('تعذّر الاتصال بالخادم — تأكد من إعدادات Vercel')
     }
     finally {
-      if (!navigating) performance.clearMarks('wathiq:login-start')
-      setLoading(false)
+      if (!navigating) {
+        performance.clearMarks('wathiq:login-start')
+        performance.clearMarks('wathiq:login-dashboard-navigation')
+        setLoading(false)
+      }
     }
   }
 
