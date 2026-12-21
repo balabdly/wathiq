@@ -10,7 +10,10 @@ export type Vendor = {
   contact_person?: string; iban?: string; is_active: boolean; notes?: string
 }
 
+export type PurchaseProjectShare = { project_id: number; weight: number; quantity?: number; amount?: number }
+
 export type POItem = {
+  project_allocations?: PurchaseProjectShare[]
   id?: number; description: string; quantity: number; unit: string; unit_price: number; total: number
 }
 
@@ -31,6 +34,7 @@ export type PurchaseOrder = {
 }
 
 export type VendorInvoice = {
+  has_project_allocations?: boolean
   id: number; invoice_number: string; invoice_date: string; due_date?: string
   vendor_id?: number; vendor_name: string; vendor_vat?: string
   po_id?: number; project_id?: number; delivery_to: string; warehouse_id?: number; asset_type?: string
