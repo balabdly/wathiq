@@ -135,7 +135,7 @@ export function EmailSettingsPanel() {
           <div>
             <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>بريد المرسل</label>
             <input value={config.from_email} onChange={e => setConfig(c => ({ ...c, from_email: e.target.value }))}
-              className="input" dir="ltr" placeholder="Wathiq <noreply@yourdomain.com>" />
+              className="input" dir="ltr" placeholder="Aladeed <noreply@yourdomain.com>" />
           </div>
           <div>
             <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>بريد المشغّل (Super Admin)</label>

@@ -117,7 +117,7 @@ export function TenantDetailPanel({ tenantId, onClose, onUpdated }: TenantDetail
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `wathiq-export-${detail?.tenant?.name || tenantId}.json`
+      a.download = `aladeed-export-${detail?.tenant?.name || tenantId}.json`
       a.click()
       URL.revokeObjectURL(url)
       toast.success('تم تصدير البيانات ✅')

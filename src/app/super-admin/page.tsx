@@ -490,7 +490,7 @@ export default function SuperAdminPage() {
             <div style={{ width: '56px', height: '56px', background: '#1a56db', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}>
               <Shield style={{ width: '28px', height: '28px', color: 'white' }} />
             </div>
-            <h1 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text)' }}>لوحة تحكم وثيق</h1>
+            <h1 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text)' }}>لوحة تحكم العضيد</h1>
             <p style={{ fontSize: '0.875rem', color: 'var(--text3)', marginTop: '4px' }}>Super Admin — للمشغّل فقط</p>
           </div>
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -542,7 +542,7 @@ export default function SuperAdminPage() {
           <div>
             <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Shield style={{ width: '24px', height: '24px', color: '#1a56db' }} />
-              لوحة تحكم وثيق
+              لوحة تحكم العضيد
             </h1>
             <p style={{ color: 'var(--text3)', fontSize: '0.875rem', marginTop: '2px' }}>إدارة الشركات المشتركة</p>
           </div>

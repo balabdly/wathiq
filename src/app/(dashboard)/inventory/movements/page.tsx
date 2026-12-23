@@ -312,7 +312,7 @@ function InventoryMovements({ tenantId }: { tenantId?: string }) {
       <table><thead><tr>
         <th>رقم الإذن</th><th>النوع</th><th>المادة</th><th>الوحدة</th><th>الكمية</th><th>قبل</th><th>بعد</th><th>المستودع</th><th>المشروع</th><th>البيان</th><th>التاريخ</th>
       </tr></thead><tbody>${body}</tbody></table>
-      <div class="footer"><span>نظام وثيق — دفتر الحركات</span><span>التوقيع: ______________</span></div>
+      <div class="footer"><span>نظام العضيد — دفتر الحركات</span><span>التوقيع: ______________</span></div>
       <script>window.onload = () => window.print()</` + `script></body></html>`)
     w.document.close()
   }

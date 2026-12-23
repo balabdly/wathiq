@@ -116,7 +116,7 @@ export default function HireEmployee({ offer, onSuccess, onCancel }: {
     if (!form.job_title)          { toast.error('اختر المسمى الوظيفي'); return }
     if (!form.hire_date)          { toast.error('أدخل تاريخ التعيين'); return }
     if (!isRecruitmentEmail(form.email)) { toast.error('أدخل بريد التواصل'); return }
-    if (!isRecruitmentEmail(form.wathiq_login_email)) { toast.error('أدخل بريد الدخول المقترح لوثيق'); return }
+    if (!isRecruitmentEmail(form.wathiq_login_email)) { toast.error('أدخل بريد الدخول المقترح للعضيد'); return }
     if (!form.joining_method) { toast.error('اختر طريقة الانضمام'); return }
     if (!form.national_id.trim()) { toast.error('أدخل رقم الهوية / الإقامة'); return }
     if (!form.birth_date)         { toast.error('أدخل تاريخ الميلاد'); return }
@@ -272,7 +272,7 @@ export default function HireEmployee({ offer, onSuccess, onCancel }: {
         <Field label="بريد التواصل" required>
           <input type="email" dir="ltr" required value={form.email} onChange={event => set('email', event.target.value)} className="input" />
         </Field>
-        <Field label="بريد الدخول المقترح لوثيق" required>
+        <Field label="بريد الدخول المقترح للعضيد" required>
           <input type="email" dir="ltr" required value={form.wathiq_login_email} onChange={event => set('wathiq_login_email', event.target.value)} className="input" />
           <button type="button" className="btn btn-ghost btn-xs" onClick={() => set('wathiq_login_email', form.email)}>استخدام بريد التواصل</button>
         </Field>
@@ -282,7 +282,7 @@ export default function HireEmployee({ offer, onSuccess, onCancel }: {
             {JOINING_METHODS.map(method => <option key={method}>{method}</option>)}
           </select>
         </Field>
-        <p className="text-sm">يُصدر وثيق الرقم الوظيفي عند حفظ الملف. ينتقل الموظف إلى حالة على رأس العمل بعد تأكيد مباشرته.</p>
+        <p className="text-sm">يُصدر العضيد الرقم الوظيفي عند حفظ الملف. ينتقل الموظف إلى حالة على رأس العمل بعد تأكيد مباشرته.</p>
       </Section>
 
       <Section title="البيانات الوظيفية" icon={<Briefcase style={{ width: '18px', height: '18px' }} />} color="#7c3aed">

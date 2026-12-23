@@ -27,7 +27,7 @@ function buildEmailHtml(tenantName: string, days: number, alertType: Subscriptio
 
   return `
     <div dir="rtl" style="font-family: Tahoma, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
-      <h2 style="color: ${urgency}; margin-bottom: 8px;">تنبيه اشتراك وثيق</h2>
+      <h2 style="color: ${urgency}; margin-bottom: 8px;">تنبيه اشتراك العضيد</h2>
       <p style="font-size: 16px; color: #374151;">
         شركة <strong>${tenantName}</strong>
       </p>
@@ -38,7 +38,7 @@ function buildEmailHtml(tenantName: string, days: number, alertType: Subscriptio
       </p>
       <p style="font-size: 14px; color: #6b7280;">تاريخ الانتهاء: ${expDate}</p>
       <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;" />
-      <p style="font-size: 12px; color: #9ca3af;">رسالة تلقائية من منصة وثيق — Super Admin</p>
+      <p style="font-size: 12px; color: #9ca3af;">رسالة تلقائية من منصة العضيد — Super Admin</p>
     </div>
   `
 }
@@ -112,8 +112,8 @@ export async function processSubscriptionAlerts(
     }
 
     const subject = alertType === 'expired'
-      ? `[وثيق] انتهى اشتراك ${tenant.name}`
-      : `[وثيق] اشتراك ${tenant.name} ينتهي خلال ${days} يوم`
+      ? `[العضيد] انتهى اشتراك ${tenant.name}`
+      : `[العضيد] اشتراك ${tenant.name} ينتهي خلال ${days} يوم`
 
     const html = buildEmailHtml(tenant.name, days, alertType, tenant.expires_at)
 
