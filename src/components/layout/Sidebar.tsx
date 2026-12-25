@@ -273,7 +273,7 @@ export default function Sidebar() {
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ color: C.textPrimary, fontWeight: 700, fontSize: '0.9rem', lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {tenant?.name || 'وثيق ERP'}
+              {tenant?.name || 'العضيد ERP'}
             </div>
             <div style={{ color: C.textMuted, fontSize: '0.72rem', marginTop: '2px' }}>نظام إدارة مقاولي الكهرباء</div>
           </div>
@@ -483,7 +483,7 @@ export default function Sidebar() {
         </button>
 
         <div style={{ textAlign: 'center', color: C.textMuted, fontSize: '0.65rem', marginTop: '8px' }}>
-          وثيق v1.0
+          العضيد v1.0
         </div>
       </div>
     </div>

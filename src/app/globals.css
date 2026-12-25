@@ -1,7 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap');
 
 /* ═══════════════════════════════════
-   وثيق — Global CSS (بدون Tailwind)
+   العضيد — Global CSS (بدون Tailwind)
 ═══════════════════════════════════ */
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -380,7 +380,7 @@ tbody tr:hover td { background: #f0f5ff; }
 
 
 /* ═══════════════════════════════════════════════════════════
-   وثيق — Enterprise UI 2026
+   العضيد — Enterprise UI 2026
    Shared visual layer only; no changes to business workflows.
    ═══════════════════════════════════════════════════════════ */
 :root {
@@ -1081,7 +1081,7 @@ body { background: var(--bg); }
 
 
 /* ═══════════════════════════════════════════════════════════
-   Wathiq Unified App Shell — Odoo-inspired, built for Arabic RTL.
+   Aladeed Unified App Shell — Odoo-inspired, built for Arabic RTL.
    One global app dock, one contextual tab navigator, unchanged page workflows.
    ═══════════════════════════════════════════════════════════ */
 :root {

@@ -1,7 +1,7 @@
 {
-  "name": "وثيق — إدارة المقاولات",
-  "short_name": "وثيق",
-  "description": "نظام إدارة مقاولي الكهرباء — وثيق",
+  "name": "العضيد | نظام إدارة شركات المقاولات",
+  "short_name": "العضيد",
+  "description": "نظام إدارة شركات المقاولات",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#ffffff",
@@ -9,7 +9,10 @@
   "orientation": "portrait-primary",
   "lang": "ar",
   "dir": "rtl",
-  "categories": ["business", "productivity"],
+  "categories": [
+    "business",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "/icons/icon-72x72.png",
@@ -60,36 +63,42 @@
       "purpose": "maskable any"
     }
   ],
-  "screenshots": [
-    {
-      "src": "/screenshots/dashboard.png",
-      "sizes": "390x844",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "لوحة التحكم"
-    }
-  ],
   "shortcuts": [
     {
       "name": "الزيارات",
       "short_name": "زيارات",
       "description": "إضافة زيارة جديدة",
       "url": "/visits?action=new",
-      "icons": [{ "src": "/icons/icon-96x96.png", "sizes": "96x96" }]
+      "icons": [
+        {
+          "src": "/icons/icon-96x96.png",
+          "sizes": "96x96"
+        }
+      ]
     },
     {
       "name": "المهام",
       "short_name": "مهام",
       "description": "عرض مهامي",
       "url": "/projects/teams?tab=tasks",
-      "icons": [{ "src": "/icons/icon-96x96.png", "sizes": "96x96" }]
+      "icons": [
+        {
+          "src": "/icons/icon-96x96.png",
+          "sizes": "96x96"
+        }
+      ]
     },
     {
       "name": "المشاريع",
       "short_name": "مشاريع",
       "description": "عرض المشاريع",
       "url": "/projects",
-      "icons": [{ "src": "/icons/icon-96x96.png", "sizes": "96x96" }]
+      "icons": [
+        {
+          "src": "/icons/icon-96x96.png",
+          "sizes": "96x96"
+        }
+      ]
     }
   ]
 }

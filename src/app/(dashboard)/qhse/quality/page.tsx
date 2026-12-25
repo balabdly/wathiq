@@ -2013,7 +2013,7 @@ export default function QualityPage() {
                   ${v.general_notes?`<div class="section"><h3>ملاحظات عامة</h3><p style="background:#f8fafc;padding:10px;border-radius:6px;font-size:12px">${v.general_notes}</p></div>`:''}
                   ${corrs.length>0?`<div class="section"><h3>📜 سجل التصحيح (${corrs.length})</h3>${corrs.map((c)=>`<div class="corr"><div class="ch" style="background:${c.review_status==='معتمد'?'#ecfdf5':c.review_status==='مرفوض'?'#fef2f2':'#fffbeb'};color:${c.review_status==='معتمد'?'#065f46':c.review_status==='مرفوض'?'#b91c1c':'#92400e'}">محاولة ${c.attempt_no} — ${c.corrected_by_name} — ${c.review_status}</div><div class="cb">${c.correction_notes||''}${c.rejection_reason?`<p style="color:#b91c1c;margin-top:4px">سبب الرفض: ${c.rejection_reason}</p>`:''}${c.approval_notes?`<p style="color:#065f46;margin-top:4px">ملاحظات: ${c.approval_notes}</p>`:''}</div></div>`).join('')}</div>`:''}
                   ${v.attachments?.length?`<div class="section"><h3>📷 الصور</h3><div class="imgs">${v.attachments.map(a=>`<img src="${a.data}" alt=""/>`).join('')}</div></div>`:''}
-                  <div class="foot"><span>وثيق — نظام إدارة مقاولي الكهرباء</span><span>طُبع في: ${new Date().toLocaleString('ar-SA')}</span></div>
+                  <div class="foot"><span>العضيد | نظام إدارة شركات المقاولات</span><span>طُبع في: ${new Date().toLocaleString('ar-SA')}</span></div>
                   <script>setTimeout(()=>window.print(),300)</script>
                 </body></html>`)
                 win.document.close()

@@ -124,9 +124,9 @@ export default function LoginPage() {
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
           </div>
-          <h1 style={{ color: 'white', fontSize: '2rem', fontWeight: 700 }}>وثيق</h1>
+          <h1 style={{ color: 'white', fontSize: '2rem', fontWeight: 700 }}>العضيد</h1>
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.875rem', marginTop: '4px' }}>
-            نظام إدارة مقاولي الكهرباء
+            نظام إدارة شركات المقاولات
           </p>
         </div>
         <div className="login-card">
@@ -197,7 +197,7 @@ export default function LoginPage() {
           )}
         </div>
         <p className="text-center mt-4" style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.75rem' }}>
-          وثيق © {new Date().getFullYear()} — نظام إدارة مقاولي SEC
+          العضيد © {new Date().getFullYear()} — نظام إدارة شركات المقاولات
         </p>
       </div>
     </div>

@@ -74,7 +74,7 @@ export async function POST(request: Request) {
         const link = new URL('/reset-password', origin)
         link.hash = createRecoveryToken(employee.id, hr.id, JSON.stringify([employee.password, hr.wathiq_login_email]), secret)
         const result = await sendPlatformEmail({
-          to: email, from: config.from_email, subject: 'استعادة كلمة المرور في وثيق',
+          to: email, from: config.from_email, subject: 'استعادة كلمة المرور في العضيد',
           html: `<p dir="rtl">استخدم <a href="${link.href}">رابط تعيين كلمة مرور جديدة</a> خلال ٢٠ دقيقة. إذا لم تطلب الاستعادة، تجاهل الرسالة.</p>`,
         })
         if (!result.ok) console.error('[password-recovery] delivery failed')
