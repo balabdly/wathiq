@@ -90,10 +90,11 @@ function LetterModal({ emp, tenant, initialType, onClose }: {
   const [customTitle, setCustomTitle] = useState('')
   const [referenceSuffix] = useState(() => Date.now().toString().slice(-6))
   const [customBody, setCustomBody] = useState('')
+  const [extraSalaryText, setExtraSalaryText] = useState('')
   const [addressedTo, setAddressedTo] = useState(initialType === 'bank' ? '' : 'من يهمه الأمر')
 
   const empName = [emp.first_name, emp.father_name, emp.grandfather_name, emp.family_name].filter(Boolean).join(' ') || emp.first_name_en || '—'
-  const totalSalary = emp.basic_salary + emp.housing_allow + emp.transport_allow + emp.other_allow
+  const totalSalary = [emp.basic_salary, emp.housing_allow, emp.transport_allow, emp.other_allow].reduce((sum, amount) => sum + Number(amount ?? 0), 0)
   const today = new Date().toLocaleDateString('ar-SA', { year: 'numeric', month: 'long', day: 'numeric' })
   const refNo = `${tenant?.name?.slice(0,3) || 'HR'}-${referenceSuffix}`
 
@@ -219,7 +220,9 @@ function LetterModal({ emp, tenant, initialType, onClose }: {
 <div class="salutation">السادة / ${escapeHtml(addressedTo)} — المحترمون</div>
 <div class="salutation">تحية طيبة وبعد،</div>
 
-<div class="body">${buildLetterBody()}</div>
+<div class="body">${buildLetterBody()}
+  ${(type === 'salary' || type === 'bank') && extraSalaryText.trim()
+    ? `<p style="white-space:pre-wrap">${escapeHtml(extraSalaryText.trim())}</p>` : ''}</div>
 
 <div class="signatures">
   <div class="sig-box"><div class="sig-line">مدير الموارد البشرية</div></div>
@@ -290,11 +293,18 @@ ${tenant?.footer_text ? `<div class="footer">${escapeHtml(tenant.footer_text)}</
             </>
           )}
 
+          {(type === 'salary' || type === 'bank') && <label className="block">عبارة إضافية (اختياري)
+            <textarea className="input" rows={3} maxLength={500} value={extraSalaryText}
+              onChange={event => setExtraSalaryText(event.target.value)}
+              placeholder="مثال: صدر بناءً على طلب الموظف لتقديمه إلى الجهة المذكورة." />
+          </label>}
+
           {/* معاينة سريعة */}
           <div style={{ background: 'var(--bg2)', borderRadius: '10px', padding: '12px', fontSize: '0.78rem', color: 'var(--text3)' }}>
             <div style={{ fontWeight: 700, marginBottom: '6px', color: 'var(--text)' }}>معاينة سريعة:</div>
             {type === 'work' && <span>خطاب عمل لـ <strong>{empName}</strong> بمسمى {emp.job_title || '—'} موجّه إلى {addressedTo}</span>}
             {(type === 'salary' || type === 'bank') && <span>خطاب راتب إجمالي <strong>{totalSalary.toLocaleString()} ر.س</strong> لـ {empName}</span>}
+            {(type === 'salary' || type === 'bank') && extraSalaryText.trim() && <p style={{whiteSpace:'pre-wrap'}}>{extraSalaryText.trim()}</p>}
             {type === 'exp' && <span>شهادة خبرة لـ <strong>{empName}</strong> لمدة {serviceYears()}</span>}
             {type === 'custom' && <span>{customTitle || 'خطاب مخصص'} لـ {empName}</span>}
           </div>

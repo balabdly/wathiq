@@ -1843,3 +1843,36 @@ a.wq-summary-card:focus-visible { outline: 2px solid var(--primary); outline-off
   .wq-module-subtabs { gap: 4px; }
   .wq-module-subtabs a { padding-inline: 10px; }
 }
+
+.correspondence-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.correspondence-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.correspondence-options,
+.correspondence-preview {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.correspondence-options > label { display: block; margin-block-start: 10px; }
+.correspondence-options > summary,
+.correspondence-preview > summary { cursor: pointer; font-weight: 600; }
+.correspondence-preview > iframe {
+  width: 100%;
+  height: 540px;
+  margin-block-start: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+}
+.correspondence-save { position: sticky; bottom: 0; padding-block: 8px; background: var(--bg); }
+@media (max-width: 760px) {
+  .correspondence-editor-grid, .correspondence-filters { grid-template-columns: minmax(0, 1fr); }
+}
