@@ -22,12 +22,13 @@ export default function DocumentAttachments({tenantId,recordId,canUpload}:{tenan
   async function upload(file:File){
     if(busy||!canUpload||!uploadsEnabled)return
     setError('')
-    if(!allowedTypes.includes(file.type)||file.size<1||file.size>15728640){setError('نوع الملف غير مدعوم أو تجاوز الحد الأقصى 15 ميجابايت.');return}
+    const contentType = (!file.type || file.type === 'application/octet-stream') && /\.eml$/i.test(file.name) ? 'message/rfc822' : file.type
+    if(!allowedTypes.includes(contentType)||file.size<1||file.size>15728640){setError('نوع الملف غير مدعوم أو تجاوز الحد الأقصى 15 ميجابايت.');return}
     setBusy(true)
     try{
-      const {data:path,error:reservationError}=await supabase.rpc('wathiq_document_reserve_attachment',{p_tenant:tenantId,p_record:recordId,p_name:file.name,p_mime:file.type,p_bytes:file.size})
+      const {data:path,error:reservationError}=await supabase.rpc('wathiq_document_reserve_attachment',{p_tenant:tenantId,p_record:recordId,p_name:file.name,p_mime:contentType,p_bytes:file.size})
       if(reservationError||typeof path!=='string'){setError('تعذر حجز مساحة للمرفق.');return}
-      const {error:uploadError}=await supabase.storage.from('document-originals').upload(path,file,{contentType:file.type,upsert:false})
+      const {error:uploadError}=await supabase.storage.from('document-originals').upload(path,file,{contentType,upsert:false})
       if(uploadError)setError('تعذر إكمال الرفع. لا تعد المحاولة على نفس المسار؛ تواصل مع المسؤول لمعالجة الحجز.')
       await load()
     }catch{setError('تعذر رفع المستند.')}finally{setBusy(false)}
@@ -48,7 +49,7 @@ export default function DocumentAttachments({tenantId,recordId,canUpload}:{tenan
   }
   return <div style={{display:'grid',gap:8,padding:12,border:'1px solid var(--border)',borderRadius:8}}>
     <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}><strong>المرفقات الأصلية</strong><button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>void load()}>تحديث</button></div>
-    {canUpload&&uploadsEnabled&&<label>إضافة مرفق (حتى 15 MB)<input className="input" type="file" accept={allowedTypes.join(',')} disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void upload(file)}}/></label>}
+    {canUpload&&uploadsEnabled&&<label>إضافة مرفق (حتى 15 MB)<input className="input" type="file" accept={[...allowedTypes,'.eml'].join(',')} disabled={busy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void upload(file)}}/></label>}
     {canUpload&&!uploadsEnabled&&<small>رفع الملفات غير مفعل حتى اجتياز اختبار خدمة الفحص الأمني.</small>}
     {loading?<p>جاري التحميل…</p>:files.length===0?<p>لا توجد مرفقات.</p>:files.map(f=><div key={f.id} style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}><span>{f.original_name}</span><small>{statusLabel[f.scan_status]} · {Math.ceil(f.expected_bytes/1024)} KB</small>{f.scan_status==='clean'&&<button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>void download(f)}>تنزيل الأصل</button>}</div>)}
     {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}

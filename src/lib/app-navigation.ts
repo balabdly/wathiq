@@ -66,9 +66,15 @@ export const WATHIQ_APPS: WathiqApp[] = [
     ],
   },
   {
-    id: 'documents', label: 'الوثائق والاتصالات الإدارية', description: 'سجل الوثائق والمراسلات والربط بالمشاريع', href: '/documents',
+    id: 'documents', label: 'المراسلات', description: 'سجل الوثائق والمراسلات والربط بالمشاريع', href: '/documents',
     icon: FileText, tone: 'steel', permission: 'documents',
-    tabs: [{ label: 'سجل الوثائق والمراسلات', href: '/documents' }],
+    tabs: [
+      { label: 'الصادر', href: '/documents' },
+      { label: 'الوارد', href: '/documents/incoming' },
+      { label: 'ملفات المواضيع', href: '/documents/topics' },
+      { label: 'السجل الرسمي', href: '/documents/register' },
+      { label: 'قوالب الخطابات والترقيم', href: '/documents/templates' },
+    ],
   },
   {
     id: 'teams', label: 'الفرق والمهام', description: 'فرق العمل والمهام وحمولة الفرق', href: '/projects/teams',
@@ -256,7 +262,6 @@ export const WATHIQ_APPS: WathiqApp[] = [
       { label: 'المستخدمون', href: '/settings/employees' },
       { label: 'الصلاحيات', href: '/settings/permissions' },
       { label: 'الملف الشخصي', href: '/settings/user' },
-      { label: 'الطباعة', href: '/settings/print' },
     ],
   },
 ]
