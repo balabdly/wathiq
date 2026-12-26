@@ -116,7 +116,7 @@ export default function Topbar() {
             onChange={event => setSearchEntry({ pathname, value: event.target.value })}
             onFocus={() => setFocusedPath(pathname)}
             placeholder="ابحث عن قسم أو عملية..."
-            aria-label="البحث السريع في تطبيقات وثيق"
+            aria-label="البحث السريع في تطبيقات العضيد"
             autoComplete="off"
             aria-controls="wq-navigation-search-results"
           />

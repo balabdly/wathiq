@@ -9,7 +9,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   { label: 'الزيارات', color: '#0ea77b', perms: [{ id: 'visits', label: 'كل الزيارات', icon: '🔎' }, { id: 'visits_quality', label: 'زيارات الجودة', icon: '✅' }, { id: 'visits_safety', label: 'زيارات السلامة', icon: '🦺' }, { id: 'visits_electrical', label: 'زيارات كهربائية', icon: '⚡' }, { id: 'visits_field', label: 'زيارات ميدانية', icon: '🏗️' }] },
   { label: 'QHSE', color: '#e6820a', perms: [{ id: 'qhse', label: 'QHSE', icon: '🛡️' }] },
   { label: 'المخزون والمشتريات', color: '#7c3aed', perms: [{ id: 'inventory', label: 'المخزون', icon: '📦' }, { id: 'purchases', label: 'المشتريات', icon: '🛒' }] },
-  { label: 'الموارد البشرية', color: '#9333ea', perms: [{ id: 'hr', label: 'HR', icon: '👥' }, { id: 'employees', label: 'الموظفون', icon: '👤' }, { id: 'hr_self', label: 'الخدمة الذاتية', icon: '🙋' }] },
+  { label: 'الموارد البشرية', color: '#9333ea', perms: [{ id: 'hr', label: 'HR', icon: '👥' }, { id: 'employees', label: 'الموظفون', icon: '👤' }, { id: 'hr_self', label: 'الخدمة الذاتية', icon: '🙋' }, { id: 'attendance_view', label: 'عرض سجل الحضور ومواقعه', icon: '👁️' }, { id: 'attendance_edit', label: 'تسجيل وتصحيح الحضور يدويًا', icon: '✏️' }] },
   { label: 'المالية', color: '#0f766e', perms: [{ id: 'finance', label: 'المالية', icon: '💰' }] },
   { label: 'التقارير', color: '#64748b', perms: [{ id: 'reports', label: 'التقارير', icon: '📈' }] },
 ]

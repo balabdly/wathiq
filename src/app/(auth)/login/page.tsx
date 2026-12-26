@@ -5,7 +5,6 @@ import { supabase } from '@/lib/supabase'
 import { useStore } from '@/hooks/useStore'
 import toast from 'react-hot-toast'
 import { syncUserCookie } from '@/lib/authCookie'
-import { LOGIN_USERNAME_LABEL, LOGIN_USERNAME_PLACEHOLDER } from '@/lib/loginUsername'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -15,11 +14,38 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
 
+  const [recovering, setRecovering] = useState(false)
+  const [recoveryEmail, setRecoveryEmail] = useState('')
+  const [recoveryMessage, setRecoveryMessage] = useState('')
+
+  async function requestRecovery(event: React.FormEvent) {
+    event.preventDefault()
+    if (loading) return
+    setLoading(true)
+    setRecoveryMessage('')
+    try {
+      const response = await fetch('/api/auth/password-recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: recoveryEmail }),
+      })
+      const data = await response.json()
+      setRecoveryMessage(response.ok
+        ? 'إذا كان البريد مرتبطًا بحساب نشط، سيصلك رابط لتعيين كلمة المرور.'
+        : data.error || 'تعذّر طلب رابط الاستعادة.')
+    } catch {
+      setRecoveryMessage('تعذّر الاتصال بالخادم. حاول مرة أخرى.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
+    if (loading) return
     if (!username || !password) return toast.error('يرجى إدخال بيانات الدخول')
     setLoading(true)
-    performance.mark('wathiq:login-start')
+    const started = performance.mark('wathiq:login-start').startTime
     let navigating = false
     try {
       const res = await fetch('/api/auth/login', {
@@ -34,26 +60,35 @@ export default function LoginPage() {
         return
       }
 
+      performance.measure('wathiq:login-api', { start: started })
       const emp = data.employee
       if (!emp) {
         toast.error('بيانات المستخدم غير مكتملة')
         return
       }
 
-      if (data.session) {
-        try {
-          const { error } = await supabase.auth.setSession({
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
-          })
-          if (error) throw error
-        } catch (sessionErr) {
-          console.error('setSession failed:', sessionErr)
-          toast.error('تعذر تهيئة جلسة الدخول، يرجى المحاولة مرة أخرى')
-          return
-        }
+      if (!data.session?.access_token || !data.session?.refresh_token) {
+        toast.error('تعذر تهيئة جلسة الدخول، يرجى المحاولة مرة أخرى')
+        return
       }
 
+      // The successful response has already set the signed dashboard cookie.
+      // Load the route while the browser initializes the Supabase session.
+      router.prefetch('/dashboard')
+      const sessionStarted = performance.now()
+      try {
+        const { error } = await supabase.auth.setSession({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        })
+        if (error) throw error
+      } catch (sessionErr) {
+        console.error('setSession failed:', sessionErr)
+        toast.error('تعذر تهيئة جلسة الدخول، يرجى المحاولة مرة أخرى')
+        return
+      }
+
+      performance.measure('wathiq:login-browser-session', { start: sessionStarted })
       setCurrentUser(emp)
       syncUserCookie(emp)
       setTenant(data.tenant)
@@ -64,15 +99,19 @@ export default function LoginPage() {
 
       toast.success(`أهلاً ${emp.name} 👋`)
       navigating = true
-      router.push('/dashboard')
+      performance.mark('wathiq:login-dashboard-navigation')
+      router.replace('/dashboard')
 
     } catch (err) {
       console.error('login error:', err)
       toast.error('تعذّر الاتصال بالخادم — تأكد من إعدادات Vercel')
     }
     finally {
-      if (!navigating) performance.clearMarks('wathiq:login-start')
-      setLoading(false)
+      if (!navigating) {
+        performance.clearMarks('wathiq:login-start')
+        performance.clearMarks('wathiq:login-dashboard-navigation')
+        setLoading(false)
+      }
     }
   }
 
@@ -85,20 +124,32 @@ export default function LoginPage() {
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
           </div>
-          <h1 style={{ color: 'white', fontSize: '2rem', fontWeight: 700 }}>وثيق</h1>
+          <h1 style={{ color: 'white', fontSize: '2rem', fontWeight: 700 }}>العضيد</h1>
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.875rem', marginTop: '4px' }}>
-            نظام إدارة مقاولي الكهرباء
+            نظام إدارة شركات المقاولات
           </p>
         </div>
         <div className="login-card">
           <h2 className="text-center mb-6" style={{ fontSize: '1.25rem' }}>تسجيل الدخول</h2>
+          {recovering ? (
+            <form onSubmit={requestRecovery}>
+              <div className="form-group">
+                <label htmlFor="recovery-email">البريد المسجل في الموارد البشرية</label>
+                <input id="recovery-email" type="email" dir="ltr" autoComplete="email" required
+                  value={recoveryEmail} onChange={event => setRecoveryEmail(event.target.value)} />
+              </div>
+              {recoveryMessage && <p role="status">{recoveryMessage}</p>}
+              <button type="submit" className="btn btn-primary" disabled={loading}>إرسال رابط الاستعادة</button>
+              <button type="button" className="btn btn-ghost" disabled={loading} onClick={() => setRecovering(false)}>العودة للدخول</button>
+            </form>
+          ) : (
           <form onSubmit={handleLogin}>
             <div className="form-group">
-              <label>{LOGIN_USERNAME_LABEL}</label>
-              <input type="text" value={username} onChange={e => setUsername(e.target.value)}
-                placeholder={LOGIN_USERNAME_PLACEHOLDER} autoComplete="username" autoFocus dir="ltr" inputMode="text" />
+              <label htmlFor="login-identifier">البريد الإلكتروني أو الرقم الوظيفي</label>
+              <input id="login-identifier" type="text" value={username} onChange={e => setUsername(e.target.value)}
+                placeholder="name@example.com أو 10042" autoComplete="username" autoFocus dir="ltr" inputMode="text" />
               <p style={{ fontSize: '0.72rem', color: '#9ca3af', marginTop: '6px' }}>
-                للموظفين: أدخل الرقم الوظيفي · للمدير أو الحسابات الخاصة: اسم المستخدم
+                يمكن للحسابات القديمة استخدام اسم الدخول الحالي.
               </p>
             </div>
             <div className="form-group">
@@ -139,10 +190,14 @@ export default function LoginPage() {
                 </>
               ) : 'دخول'}
             </button>
+            <button type="button" className="btn btn-ghost" disabled={loading} onClick={() => { setRecovering(true); setRecoveryMessage('') }}>
+              نسيت كلمة المرور؟
+            </button>
           </form>
+          )}
         </div>
         <p className="text-center mt-4" style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.75rem' }}>
-          وثيق © {new Date().getFullYear()} — نظام إدارة مقاولي SEC
+          العضيد © {new Date().getFullYear()} — نظام إدارة شركات المقاولات
         </p>
       </div>
     </div>

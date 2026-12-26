@@ -1322,7 +1322,7 @@ function QuickEditModal({ emp, tenantId, onClose, onSave }: {
             <EditField label="الحالة الاجتماعية"     value={form.marital_status} onChange={set('marital_status')} options={['أعزب','متزوج','مطلق','أرمل']} />
             <EditField label="الجوال"                 value={form.phone}         onChange={set('phone')} />
             <EditField label="بريد التواصل" value={form.email} onChange={set('email')} type="email" />
-            <EditField label="بريد الدخول لوثيق" value={form.wathiq_login_email} onChange={set('wathiq_login_email')} type="email" />
+            <EditField label="بريد الدخول للعضيد" value={form.wathiq_login_email} onChange={set('wathiq_login_email')} type="email" />
             <EditField label="طريقة الانضمام" value={form.joining_method} onChange={set('joining_method')} options={[...JOINING_METHODS]} />
 
             <EditSection title="💼 البيانات الوظيفية" />

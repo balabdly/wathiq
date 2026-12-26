@@ -8,6 +8,7 @@ const PAGE_PERMISSIONS: Record<string, string[]> = {
   '/qhse':                 ['qhse'],
   '/inventory':            ['inventory'],
   '/purchases':            ['purchases'],
+  '/hr/attendance':        ['hr','employees','attendance_view','attendance_edit'],
   '/hr':                   ['hr', 'employees'],
   '/my-hr':                ['hr_self', 'hr', 'employees'],
   '/finance':              ['finance'],
@@ -33,6 +34,7 @@ export function proxy(request: NextRequest) {
     pathname === '/sw.js' ||
     pathname === '/offline' ||
     pathname === '/login' ||
+    pathname === '/reset-password' ||
     pathname === '/unauthorized'
   ) {
     return NextResponse.next()

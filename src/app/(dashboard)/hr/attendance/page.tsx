@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
+import AttendanceHistory from '@/components/hr/AttendanceHistory'
 import { formatDate } from '@/lib/utils'
-import { Clock, Plus, Search, Pencil, Trash2, X, Save, Upload, Download, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Clock, Plus, Search, Pencil, X, Save, Upload, Download, AlertCircle, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { downloadExcelWorkbook, readFileAsJson } from '@/lib/excel-io'
 
@@ -176,6 +177,7 @@ function ImportModal({
   const [rows, setRows] = useState<ImportRow[]>([])
   const [importing, setImporting] = useState(false)
   const [fileName, setFileName] = useState('')
+  const [importReason, setImportReason] = useState('')
 
   const validRows   = rows.filter(r => r.valid)
   const invalidRows = rows.filter(r => !r.valid)
@@ -216,7 +218,7 @@ function ImportModal({
   }
 
   async function handleImport() {
-    if (validRows.length === 0) return
+    if (validRows.length === 0 || !importReason.trim()) return
     setImporting(true)
     try {
       const payload = validRows.map(r => ({
@@ -229,7 +231,7 @@ function ImportModal({
         check_out: r.وقت_الانصراف || null,
         hours_worked: r.ساعات_العمل !== '' ? Number(r.ساعات_العمل) : null,
         overtime_hours: r.ساعات_إضافية !== '' ? Number(r.ساعات_إضافية) : null,
-        notes: r.ملاحظات || null,
+        notes: [importReason.trim(), r.ملاحظات?.trim()].filter(Boolean).join(' · ').slice(0,1000),
       }))
 
       const { error } = await supabase.from('hr_attendance').insert(payload)
@@ -374,6 +376,8 @@ function ImportModal({
           )}
         </div>
 
+        {validRows.length>0&&<div className="modal-body"><label>سبب الاستيراد أو مرجع الكشف<input className="input" maxLength={500}
+          value={importReason} onChange={event=>setImportReason(event.target.value)} /></label></div>}
         {/* تذييل المودال */}
         <div className="modal-footer">
           <button type="button" onClick={onClose} className="btn btn-ghost">إلغاء</button>
@@ -381,7 +385,7 @@ function ImportModal({
             <button
               type="button"
               onClick={handleImport}
-              disabled={importing}
+              disabled={importing || !importReason.trim()}
               className="btn btn-primary"
             >
               {importing
@@ -402,9 +406,10 @@ function ImportModal({
 function CheckoutModal({ record, onClose, onSave }: {
   record: Attendance
   onClose: () => void
-  onSave: (id: number, checkOut: string) => Promise<void>
+  onSave: (id: number, checkOut: string, reason: string) => Promise<void>
 }) {
   const [checkOut, setCheckOut] = useState('')
+  const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -414,13 +419,13 @@ function CheckoutModal({ record, onClose, onSave }: {
       setError('يرجى إدخال وقت الانصراف')
       return
     }
-    if (record.check_in && checkOut <= record.check_in) {
-      setError('وقت الانصراف يجب أن يكون بعد وقت الحضور')
+    if (!reason.trim() || (record.check_in && checkOut === record.check_in.slice(0, 5))) {
+      setError('أدخل سبب التسجيل ووقت انصراف مختلفًا عن وقت الحضور.')
       return
     }
     setError('')
     setSaving(true)
-    await onSave(record.id, checkOut)
+    await onSave(record.id, checkOut, reason.trim())
     setSaving(false)
   }
 
@@ -459,6 +464,11 @@ function CheckoutModal({ record, onClose, onSave }: {
               </div>
             )}
           </div>
+          <div className="modal-body">
+            <label>سبب تسجيل الانصراف<textarea className="input" required maxLength={1000}
+              value={reason} onChange={event=>setReason(event.target.value)} /></label>
+            <p>إذا سبق وقت الانصراف وقت الحضور، يُحتسب في اليوم التالي.</p>
+          </div>
           <div className="modal-footer">
             <button type="button" onClick={onClose} className="btn btn-ghost">إلغاء</button>
             <button type="submit" disabled={saving} className="btn btn-primary" style={{ background: '#1a56db' }}>
@@ -495,7 +505,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
     check_out: record?.check_out || '',
     hours_worked: record?.hours_worked || 8,
     overtime_hours: record?.overtime_hours || 0,
-    notes: record?.notes || '',
+    notes: '',
   })
   const [timeError, setTimeError] = useState('')
   const set = <K extends keyof typeof form,>(key: K, value: typeof form[K]) =>
@@ -507,7 +517,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
     e.preventDefault()
     // التحقق من منطق وقت الانصراف/الحضور
     if (form.check_in && form.check_out) {
-      if (form.check_out <= form.check_in) {
+      if (form.check_out === form.check_in) {
         setTimeError('وقت الانصراف يجب أن يكون بعد وقت الحضور')
         return
       }
@@ -516,6 +526,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
       setTimeError('لا يمكن تسجيل وقت الانصراف بدون وقت الحضور')
       return
     }
+    if (!form.notes.trim()) { setTimeError('سبب التسجيل أو التصحيح مطلوب.'); return }
     setTimeError('')
     setSaving(true)
     await onSave({
@@ -598,7 +609,7 @@ function AttendanceModal({ record, employees, onClose, onSave }: {
             )}
             <div>
               <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text2, #374151)', marginBottom: '6px' }}>ملاحظات</label>
-              <textarea value={form.notes} onChange={e => set('notes', e.target.value)} className="input" style={{ minHeight: '70px', resize: 'none' }} />
+              <textarea aria-label="سبب التسجيل أو التصحيح" required maxLength={1000} value={form.notes} onChange={e => set('notes', e.target.value)} className="input" style={{ minHeight: '70px', resize: 'none' }} />
             </div>
           </div>
           <div className="modal-footer">
@@ -626,7 +637,10 @@ export default function AttendancePage() {
   const [showImport, setShowImport] = useState(false)
   const [showCheckout, setShowCheckout] = useState(false)
   const [checkoutRecord, setCheckoutRecord] = useState<Attendance | null>(null)
-  const isAdmin = currentUser?.role === 'مدير عام'
+  const [history, setHistory] = useState<number | null>(null)
+  const isAdmin = currentUser?.is_tenant_owner || ['مدير عام','مدير الموارد البشرية'].includes(currentUser?.role ?? '')
+    || currentUser?.permissions?.some(p=>['hr','employees','attendance_edit'].includes(p))
+  const canSeeHistory = isAdmin || currentUser?.permissions?.includes('attendance_view')
 
   const tenantId = tenant?.id
   const load = useCallback(async (isCurrent: () => boolean = () => true) => {
@@ -662,23 +676,26 @@ export default function AttendancePage() {
 
   async function handleSave(data: AttendanceSubmission) {
     if (!tenant) return
-    const payload = { ...data, tenant_id: tenant.id, branch_id: activeBranch?.id }
-    if (data.id) await supabase.from('hr_attendance').update(payload).eq('id', data.id)
-    else await supabase.from('hr_attendance').insert(payload)
+    const { id, ...changes } = data
+    const payload = { ...changes, tenant_id: tenant.id, ...(id ? {} : {branch_id: activeBranch?.id}) }
+    const query = id ? supabase.from('hr_attendance').update(payload).eq('tenant_id',tenant.id).eq('id',id)
+      : supabase.from('hr_attendance').insert(payload)
+    const { error } = await query.select('id').single()
+    if (error) {
+      toast.error(error.code==='55000'?'الفترة مقفلة بعد اعتماد الرواتب. يلزم إجراء تسوية.'
+        : error.code==='23505'?'السجل موجود لهذا اليوم. افتحه لتصحيحه.':'تعذّر حفظ السجل. تحقق من الصلاحية والسبب.')
+      return
+    }
     await load()
     setShowModal(false); setEditRecord(null)
     toast.success('تم الحفظ ✅')
   }
 
-  async function handleDelete(id: number) {
-    if (!confirm('حذف هذا السجل؟')) return
-    await supabase.from('hr_attendance').delete().eq('id', id)
-    setRecords(r => r.filter(x => x.id !== id))
-    toast.success('تم الحذف')
-  }
-
-  async function handleCheckout(id: number, checkOut: string) {
-    await supabase.from('hr_attendance').update({ check_out: checkOut }).eq('id', id)
+  async function handleCheckout(id: number, checkOut: string, reason: string) {
+    if (!tenantId) return
+    const {error}=await supabase.from('hr_attendance').update({check_out:checkOut,notes:reason})
+      .eq('tenant_id',tenantId).eq('id',id).is('check_out',null).select('id').single()
+    if(error){toast.error(error.code==='55000'?'الفترة مقفلة بعد اعتماد الرواتب. يلزم إجراء تسوية.':'تعذّر تسجيل الانصراف. حدّث السجل وحاول مرة أخرى.');return}
     await load()
     setShowCheckout(false)
     setCheckoutRecord(null)
@@ -786,6 +803,7 @@ export default function AttendancePage() {
                   <td style={{ textAlign: 'center', color: r.overtime_hours ? '#e6820a' : 'var(--text3)', fontWeight: 600 }}>{r.overtime_hours || '—'}</td>
                   <td style={{ fontSize: '0.8rem', color: 'var(--text3)' }}>{r.notes || '—'}</td>
                   <td>
+                    {canSeeHistory&&<button className="btn btn-ghost btn-xs" onClick={()=>setHistory(r.id)}>الموقع والتدقيق</button>}
                     {isAdmin && (
                       <div style={{ display: 'flex', gap: '4px', justifyContent: 'flex-end' }}>
                         {r.status === 'حضور' && r.check_in && !r.check_out && (
@@ -800,7 +818,6 @@ export default function AttendancePage() {
                           </button>
                         )}
                         <button onClick={() => { setEditRecord(r); setShowModal(true) }} className="btn btn-ghost btn-xs"><Pencil style={{ width: '14px', height: '14px' }} /></button>
-                        <button onClick={() => handleDelete(r.id)} className="btn btn-ghost btn-xs" style={{ color: '#c81e1e' }}><Trash2 style={{ width: '14px', height: '14px' }} /></button>
                       </div>
                     )}
                   </td>
@@ -811,6 +828,8 @@ export default function AttendancePage() {
         </div>
       )}
 
+      {tenantId&&history!==null&&canSeeHistory&&
+        <AttendanceHistory key={history} tenant={tenantId} record={history} onClose={()=>setHistory(null)} />}
       {showModal && (
         <AttendanceModal record={editRecord} employees={hrEmployees}
           onClose={() => { setShowModal(false); setEditRecord(null) }}

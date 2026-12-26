@@ -1672,7 +1672,7 @@ export default function SafetyPage() {
                     <div class="section"><h3>📷 الصور والمرفقات (${v.attachments.length})</h3>
                     <div class="image-grid">${v.attachments.map(a=>`<img src="${a.data}" alt=""/>`).join('')}</div></div>` : ''}
                   <div class="footer">
-                    <span>وثيق — نظام إدارة مقاولي الكهرباء</span>
+                    <span>العضيد | نظام إدارة شركات المقاولات</span>
                     <span>طُبع في: ${new Date().toLocaleString('ar-SA')}</span>
                   </div>
                   <script>setTimeout(()=>window.print(),300)</script>

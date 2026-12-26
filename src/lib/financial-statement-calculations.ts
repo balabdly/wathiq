@@ -16,7 +16,7 @@ const sum = <T>(items: T[], value: (item: T) => number): number =>
 export function buildIncomeStatement<T extends FinancialAccount>(accounts: T[]) {
   const leaves = accounts.filter(a => !a.is_parent)
   const revenues = leaves.filter(a => a.account_type === 'إيرادات')
-  // The standard Wathiq chart stores project costs (51*) as مصروفات.
+  // The standard Aladeed chart stores project costs (51*) as مصروفات.
   const costAccounts = leaves.filter(a =>
     a.account_type === 'تكلفة' || (a.account_type === 'مصروفات' && a.code.startsWith('51')))
   const otherExpenses = leaves.filter(a =>

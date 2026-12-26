@@ -1,5 +1,5 @@
 /**
- * VAT reconciliation for Wathiq.
+ * VAT reconciliation for Aladeed.
  * This is an accounting preview only, not a ZATCA VAT return:
  * input VAT requires a valid tax invoice, eligibility checks and supporting
  * documentation; cash-basis adjustments, reverse charge, imports, zero-rated

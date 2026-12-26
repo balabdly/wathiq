@@ -69,7 +69,7 @@ export async function GET(request: Request) {
       details: { employees: exportPayload.stats.total_users },
     })
 
-    const filename = `wathiq-export-${tenant.name?.replace(/\s+/g, '-') || id}-${new Date().toISOString().slice(0, 10)}.json`
+    const filename = `aladeed-export-${tenant.name?.replace(/\s+/g, '-') || id}-${new Date().toISOString().slice(0, 10)}.json`
 
     return new NextResponse(JSON.stringify(exportPayload, null, 2), {
       status: 200,

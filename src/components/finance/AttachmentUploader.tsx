@@ -1,5 +1,5 @@
 // src/components/finance/AttachmentUploader.tsx
-// مكوّن رفع المرفقات — Pure CSS بنمط وثيق
+// مكوّن رفع المرفقات — Pure CSS بنمط العضيد
 // يقبل PDF وصور، يخزن base64، بحد أقصى 4MB للملف الواحد
 
 'use client'

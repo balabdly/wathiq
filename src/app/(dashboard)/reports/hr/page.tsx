@@ -67,7 +67,6 @@ type ReportRows = {
     name: string | undefined
     employee_number: string | null | undefined
     doc_type: string | null
-    doc_number: string | null
     expiry_date: string
     days_left: number
   }
@@ -76,10 +75,6 @@ type ReportId = keyof ReportRows
 type ReportResult = {
   [K in ReportId]: { id: K; rows: ReportRows[K][]; summary: Summary }
 }[ReportId]
-type ExpiringDocument = Pick<ReportRows['expiry'], 'doc_type' | 'doc_number' | 'expiry_date'> & {
-  employee: Pick<EmployeeRelation, 'name' | 'employee_number'> | null
-}
-
 const REPORTS: {
   id: ReportId; title: string; icon: string; color: string; bg: string; border: string; desc: string; filters: string[]
 }[] = [
@@ -361,78 +356,17 @@ function ReportsHR({ tenantId }: { tenantId?: string }) {
 
     // ── تقرير المنتهيات ──
     else if (selected === 'expiry') {
-      const days = Number(fExpiryDays)
-      const today = new Date()
-      const limitDate = new Date(today)
-      limitDate.setDate(limitDate.getDate() + days)
-      const todayStr = today.toISOString().split('T')[0]
-      const limitStr = limitDate.toISOString().split('T')[0]
-
-      // إقامات + جوازات
-      const { data: empData } = await supabase
-        .from('hr_employees')
-        .select('id, name, employee_number, nationality, iqama_number, iqama_expiry, passport_number, passport_expiry')
-        .eq('tenant_id', tenantId)
-        .eq('is_active', true)
-
-      // وثائق
-      const { data: docData } = await supabase
-        .from('hr_documents')
-        .select('*, employee:hr_employees!hr_documents_employee_id_fkey(name, employee_number)')
-        .eq('tenant_id', tenantId)
-        .not('expiry_date', 'is', null)
-        .lte('expiry_date', limitStr)
-        .gte('expiry_date', todayStr)
-        .order('expiry_date')
-        .overrideTypes<ExpiringDocument[], { merge: false }>()
-
-      const rows: ReportRows['expiry'][] = []
-
-      // معالجة الإقامات والجوازات
-      ;(empData || []).forEach(e => {
-        if (e.iqama_expiry) {
-          const daysLeft = Math.ceil((new Date(e.iqama_expiry).getTime() - today.getTime()) / 86400000)
-          if (daysLeft <= days) {
-            rows.push({
-              name: e.name,
-              employee_number: e.employee_number,
-              doc_type: 'إقامة',
-              doc_number: e.iqama_number,
-              expiry_date: e.iqama_expiry,
-              days_left: daysLeft,
-            })
-          }
-        }
-        if (e.passport_expiry && e.nationality !== 'سعودي') {
-          const daysLeft = Math.ceil((new Date(e.passport_expiry).getTime() - today.getTime()) / 86400000)
-          if (daysLeft <= days) {
-            rows.push({
-              name: e.name,
-              employee_number: e.employee_number,
-              doc_type: 'جواز سفر',
-              doc_number: e.passport_number,
-              expiry_date: e.passport_expiry,
-              days_left: daysLeft,
-            })
-          }
-        }
+      const { data, error } = await supabase.rpc('wathiq_hr_document_expiries', {
+        p_tenant: tenantId, p_window: Number(fExpiryDays),
       })
-
-      // وثائق HR
-      ;(docData || []).forEach(d => {
-        const daysLeft = Math.ceil((new Date(d.expiry_date).getTime() - today.getTime()) / 86400000)
-        rows.push({
-          name: d.employee?.name,
-          employee_number: d.employee?.employee_number,
-          doc_type: d.doc_type,
-          doc_number: d.doc_number,
-          expiry_date: d.expiry_date,
-          days_left: daysLeft,
-        })
-      })
-
-      // ترتيب حسب الأقرب للانتهاء
-      rows.sort((a, b) => a.days_left - b.days_left)
+      if (error) {
+        if (activeRequest === requestId.current) {
+          toast.error('تعذّر تحميل تقرير انتهاء الوثائق.')
+          setLoading(false)
+        }
+        return
+      }
+      const rows: ReportRows['expiry'][] = Array.isArray(data) ? data : []
 
       const expired  = rows.filter(r => r.days_left <= 0).length
       const critical = rows.filter(r => r.days_left > 0 && r.days_left <= 30).length
@@ -479,8 +413,8 @@ function ReportsHR({ tenantId }: { tenantId?: string }) {
       <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.employee?.name || '—')}</td><td>${escapeHtml(r.check_in || '—')}</td><td>${escapeHtml(r.check_out || '—')}</td><td>${escapeHtml(r.hours_worked || '—')}</td><td>${escapeHtml(r.status)}</td></tr>`).join('')}</tbody></table>`
     }
     if (reportResult?.id === 'expiry') {
-      return `<table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>نوع الوثيقة</th><th>رقم الوثيقة</th><th>تاريخ الانتهاء</th><th>الأيام المتبقية</th></tr></thead>
-      <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.name || '—')}</td><td>${escapeHtml(r.employee_number || '—')}</td><td>${escapeHtml(r.doc_type)}</td><td>${escapeHtml(r.doc_number || '—')}</td><td>${escapeHtml(r.expiry_date)}</td><td style="color:${r.days_left <= 0 ? '#c81e1e' : r.days_left <= 30 ? '#e6820a' : '#1a56db'};font-weight:700">${r.days_left <= 0 ? 'منتهية' : r.days_left + ' يوم'}</td></tr>`).join('')}</tbody></table>`
+      return `<table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>نوع الوثيقة</th><th>تاريخ الانتهاء</th><th>الأيام المتبقية</th></tr></thead>
+      <tbody>${reportResult.rows.map(r => `<tr><td>${escapeHtml(r.name || '—')}</td><td>${escapeHtml(r.employee_number || '—')}</td><td>${escapeHtml(r.doc_type)}</td><td>${escapeHtml(r.expiry_date)}</td><td style="color:${r.days_left <= 0 ? '#c81e1e' : r.days_left <= 30 ? '#e6820a' : '#1a56db'};font-weight:700">${r.days_left <= 0 ? 'منتهية' : r.days_left + ' يوم'}</td></tr>`).join('')}</tbody></table>`
     }
     return ''
   }
@@ -809,7 +743,7 @@ function ReportsHR({ tenantId }: { tenantId?: string }) {
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
                     <tr style={{ background: '#fef2f2' }}>
-                      {['الموظف', 'الرقم الوظيفي', 'نوع الوثيقة', 'رقم الوثيقة', 'تاريخ الانتهاء', 'الأيام المتبقية'].map(h => (
+                      {['الموظف', 'الرقم الوظيفي', 'نوع الوثيقة', 'تاريخ الانتهاء', 'الأيام المتبقية'].map(h => (
                         <th key={h} style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 600, color: '#c81e1e', borderBottom: '2px solid #fecaca', fontSize: '0.78rem' }}>{h}</th>
                       ))}
                     </tr>
@@ -825,7 +759,6 @@ function ReportsHR({ tenantId }: { tenantId?: string }) {
                           <td style={{ padding: '10px 14px' }}>
                             <span className={`badge ${r.doc_type === 'إقامة' ? 'badge-blue' : r.doc_type === 'جواز سفر' ? 'badge-amber' : 'badge-gray'}`} style={{ fontSize: '0.68rem' }}>{r.doc_type}</span>
                           </td>
-                          <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text3)' }}>{r.doc_number || '—'}</td>
                           <td style={{ padding: '10px 14px', color: 'var(--text3)' }}>{r.expiry_date}</td>
                           <td style={{ padding: '10px 14px' }}>
                             {isExpired

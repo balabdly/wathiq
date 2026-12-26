@@ -20,7 +20,10 @@ export default function ModuleLauncher() {
     const start = performance.getEntriesByName('wathiq:login-start', 'mark').at(-1)
     if (!hasApps || !start) return
     performance.measure('wathiq:login-to-launcher', { start: start.startTime })
+    const navigation = performance.getEntriesByName('wathiq:login-dashboard-navigation', 'mark').at(-1)
+    if (navigation) performance.measure('wathiq:login-dashboard-render', { start: navigation.startTime })
     performance.clearMarks('wathiq:login-start')
+    performance.clearMarks('wathiq:login-dashboard-navigation')
   }, [hasApps])
 
   if (!hasApps) return null
