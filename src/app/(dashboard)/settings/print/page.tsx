@@ -191,9 +191,9 @@ export default function PrintSettingsPage() {
   const tenant = useStore(state => state.tenant)
   const user = useStore(state => state.currentUser)
   const admin = user?.role === 'مدير عام' || user?.is_tenant_owner
-  return <><TenantPrintSettings key={tenant?.id} tenantId={tenant?.id} companyName={tenant?.name || 'اسم الشركة'} />
+  return <div id="letter-templates"><TenantPrintSettings key={tenant?.id} tenantId={tenant?.id} companyName={tenant?.name || 'اسم الشركة'} />
     {admin && tenant?.id && <LetterSealSettings key={tenant.id} tenant={tenant.id} />}
-  </>
+  </div>
 }
 
 function TenantPrintSettings({ tenantId, companyName }: { tenantId?: string; companyName: string }) {
@@ -242,7 +242,7 @@ function TenantPrintSettings({ tenantId, companyName }: { tenantId?: string; com
       <div>
         <h1 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1a1a2e', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Printer style={{ width: '20px', height: '20px', color: 'var(--primary)' }} />
-          إعدادات الطباعة
+          قوالب الطباعة والخطابات
         </h1>
         <p style={{ color: '#9ca3af', fontSize: '0.82rem', marginTop: '2px' }}>
           تخصيص مظهر الفواتير وعروض الأسعار والسندات عند الطباعة

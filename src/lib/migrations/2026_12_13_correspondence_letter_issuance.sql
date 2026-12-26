@@ -93,6 +93,17 @@ begin
   return jsonb_build_object('signer_id',cfg.signer_id,'signer_title',cfg.signer_title,
     'use_signature',cfg.use_signature,'use_stamp',cfg.use_stamp,
     'signature_exists',cfg.signature_png is not null,'stamp_exists',cfg.stamp_png is not null,
+    'numbering',(
+      select jsonb_agg(jsonb_build_object(
+        'kind', prefixes.kind, 'prefix', prefixes.prefix, 'year', current_year.year,
+        'last', counters.last_number, 'next', coalesce(counters.last_number,0)+1
+      ) order by prefixes.ordering)
+      from (values ('outgoing','OUT',1),('incoming','INC',2),('internal','MEM',3),('legal','DOC',4))
+        as prefixes(kind,prefix,ordering)
+      cross join (select extract(year from now() at time zone 'Asia/Riyadh')::integer as year) current_year
+      left join public.document_number_counters counters
+        on counters.tenant_id=p_tenant and counters.kind=prefixes.kind and counters.ref_year=current_year.year
+    ),
     'employees',coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'name',e.name) order by e.name)
       from public.employees e where e.tenant_id=p_tenant and e.is_active and
         (e.is_tenant_owner or e.role='مدير عام' or (e.permissions ? 'documents_edit' and e.permissions ? 'documents_approve'))),'[]'::jsonb));

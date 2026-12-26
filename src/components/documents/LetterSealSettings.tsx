@@ -3,8 +3,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '@/lib/supabase'
 
+const numberingLabels: Record<string, string> = {
+  outgoing: 'الصادر', incoming: 'الوارد', internal: 'المراسلات الداخلية', legal: 'الوثائق القانونية',
+}
+
+type Series = { kind: string; prefix: string; year: number; last: number | null; next: number }
+
+function numberReference(series: Series, number: number) {
+  return `${series.prefix}-${series.year}-${String(number).padStart(5, '0')}`
+}
+
 type SealSettings = {
   signer_id: number | null; signer_title: string | null; use_signature: boolean | null; use_stamp: boolean | null
+  numbering?: Series[]
   signature_exists: boolean; stamp_exists: boolean; employees: { id: number; name: string }[]
 }
 
@@ -93,5 +104,19 @@ export default function LetterSealSettings({ tenant }: { tenant: string }) {
         <p>الصور بصيغة PNG حتى ٢٥٠ كيلوبايت. يصدر الخطاب المختوم أو الموقّع من حساب المفوّض المحدد.</p>
         <button className="btn btn-primary" disabled={busy}>حفظ إعدادات الإصدار</button>
       </form>}
+    {Boolean(settings?.numbering?.length) && <div className="space-y-2">
+      <h3>ترقيم المراسلات</h3>
+      <p>الرقم التالي تقديري حتى تُسجّل الوثيقة أو يُصدر الخطاب.</p>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', textAlign: 'start' }}>
+          <thead><tr>{['النوع', 'آخر رقم مخصص', 'الرقم التالي'].map(label => <th key={label} scope="col" style={{ textAlign: 'start', padding: 8 }}>{label}</th>)}</tr></thead>
+          <tbody>{settings?.numbering?.map(series => <tr key={series.kind}>
+            <td style={{ padding: 8 }}>{numberingLabels[series.kind] ?? series.kind}</td>
+            <td style={{ padding: 8 }}>{series.last === null ? '—' : <bdi>{numberReference(series, series.last)}</bdi>}</td>
+            <td style={{ padding: 8 }}><bdi>{numberReference(series, series.next)}</bdi></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </div>}
   </section>
 }

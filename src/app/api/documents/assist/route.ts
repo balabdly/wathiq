@@ -11,15 +11,25 @@ const instructions = {
 export async function POST(request: Request) {
   const input: unknown = await request.json().catch(() => null)
   if (!input || typeof input !== 'object') return NextResponse.json({ error: 'بيانات الطلب غير صحيحة.' }, { status: 400 })
-  const { tenant, mode, text, restricted } = input as Record<string, unknown>
+  const { tenant, mode, text, restricted, recordId } = input as Record<string, unknown>
   if (typeof tenant !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(tenant)
     || typeof mode !== 'string' || !Object.hasOwn(instructions, mode)
-    || typeof text !== 'string' || !text.trim() || text.length > 8000 || typeof restricted !== 'boolean') {
+    || typeof text !== 'string' || !text.trim() || text.length > 8000 || typeof restricted !== 'boolean'
+    || (recordId !== undefined && (typeof recordId !== 'number' || !Number.isSafeInteger(recordId) || recordId <= 0))) {
     return NextResponse.json({ error: 'أدخل نقاطًا أو نصًا لا يتجاوز ٨٬٠٠٠ حرف.' }, { status: 400 })
   }
+  if (restricted) return NextResponse.json({ error: 'مساعد الكتابة متاح للمراسلات غير المقيدة.' }, { status: 403 })
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) return NextResponse.json({ error: 'مساعد الكتابة غير مفعّل على هذا الخادم.' }, { status: 503 })
   const db = await createServerSupabase()
+  if (recordId !== undefined) {
+    const { data: record, error: recordError } = await db.from('document_records')
+      .select('confidentiality,workflow_status')
+      .eq('tenant_id', tenant).eq('id', recordId).eq('kind', 'outgoing').eq('channel', 'letter').maybeSingle()
+    if (recordError || record?.confidentiality !== 'normal' || record.workflow_status !== 'draft') {
+      return NextResponse.json({ error: 'المساعدة متاحة للمسودات غير المقيدة.' }, { status: 403 })
+    }
+  }
   const { data, error } = await db.rpc('wathiq_consume_document_ai', { p_tenant: tenant, p_restricted: restricted })
   if (error) return NextResponse.json({ error: 'يلزم توفر صلاحية تحرير المراسلات.' }, { status: 403 })
   if (!data) return NextResponse.json({ error: 'وصلت للحد الساعي. جرّب لاحقًا.' }, { status: 429 })
