@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '@/lib/supabase'
 
 const numberingLabels: Record<string, string> = {
-  outgoing: 'الصادر', incoming: 'الوارد', internal: 'المراسلات الداخلية', legal: 'الوثائق القانونية',
+  outgoing: 'الخطابات الصادرة', invitation: 'الدعوات', incoming: 'الوارد', internal: 'المراسلات الداخلية', legal: 'الوثائق القانونية',
 }
 
 type Series = { kind: string; prefix: string; year: number; last: number | null; next: number }
@@ -92,7 +92,7 @@ export default function LetterSealSettings({ tenant }: { tenant: string }) {
       <form className="space-y-3" onSubmit={save}>
         <label className="block">المفوّض<select className="input" name="signer" defaultValue={settings.signer_id ?? ''}>
           <option value="">اختر المفوّض</option>
-          {settings.employees.map(employee => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+          {(settings.employees ?? []).map(employee => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
         </select></label>
         <label className="block">المسمى أسفل التوقيع<input className="input" name="title" defaultValue={settings.signer_title ?? ''} maxLength={150} /></label>
         <label className="block"><input type="checkbox" name="use_signature" defaultChecked={Boolean(settings.use_signature)} /> إضافة صورة التوقيع عند إصدار الخطاب</label>

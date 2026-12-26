@@ -437,7 +437,6 @@ export default function Sidebar() {
               <SubLink href="/settings/employees" label="المستخدمون والصلاحيات" icon={IC.employees} active={pathname.startsWith('/settings/employees')} />
               <SubLink href="/settings"           label="إعدادات النظام"         icon={IC.settings}  active={pathname === '/settings'} />
               <SubLink href="/settings/user"      label="إعدادات المستخدم"       icon={IC.userPref}  active={pathname.startsWith('/settings/user')} />
-              <SubLink href="/settings/print"     label="إعدادات الطباعة"        icon={IC.invoice}   active={pathname.startsWith('/settings/print')} />
             </NavSection>
           </>
         )}

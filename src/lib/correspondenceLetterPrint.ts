@@ -1,9 +1,11 @@
 import { escapeHtml } from './escape-html'
 
+type PrintStyle = { template?: string; primary_color?: string; header_text?: string; footer_text?: string; show_logo?: boolean }
+
 export type LetterStyle = {
   name?: string; logo?: string; cr?: string; phone?: string; address?: string
   signer?: string; signer_title?: string; signature?: string; stamp?: string
-  print?: { template?: string; doc_types?: Record<string, string>; primary_color?: string; header_text?: string; footer_text?: string; show_logo?: boolean }
+  print?: PrintStyle & { doc_types?: Record<string, string>; letter_override?: PrintStyle }
 }
 
 export type LetterContent = { body: string | null; style: LetterStyle | null; issued_at: string | null; reference: string | null }
@@ -11,8 +13,8 @@ export type LetterContent = { body: string | null; style: LetterStyle | null; is
 export function renderCorrespondenceLetter(letter: LetterContent, subject: string, recipient: string | null, date: string) {
   const e = escapeHtml
   const identity = letter.style ?? {}
-  const settings = identity.print
-  const template = settings?.doc_types?.letter ?? settings?.template
+  const settings = { ...identity.print, ...identity.print?.letter_override }
+  const template = identity.print?.letter_override?.template ?? settings.doc_types?.letter ?? settings.template
   const accent = /^#[a-f\d]{6}$/i.test(settings?.primary_color ?? '') ? settings?.primary_color : '#1a56db'
   const banner = template === 'modern' || template === 'branded'
   const logo = identity.logo && /^https:\/\//i.test(identity.logo) && settings?.show_logo !== false ? identity.logo : ''

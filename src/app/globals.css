@@ -1876,3 +1876,26 @@ a.wq-summary-card:focus-visible { outline: 2px solid var(--primary); outline-off
 @media (max-width: 760px) {
   .correspondence-editor-grid, .correspondence-filters { grid-template-columns: minmax(0, 1fr); }
 }
+
+.correspondence-toolbar,
+.correspondence-topic-list {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.correspondence-topic-list { justify-content: flex-start; }
+.correspondence-fields { display: grid; gap: 10px; padding: 14px; }
+.correspondence-fields > label { display: block; }
+.correspondence-fields > button { justify-self: start; }
+.correspondence-new { position: relative; }
+.correspondence-new > div {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  min-width: 170px;
+  padding: 6px;
+}

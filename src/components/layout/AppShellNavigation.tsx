@@ -148,7 +148,6 @@ const COMMON_TAB_ICONS: Record<string, LucideIcon> = {
   '/settings/employees': UsersRound,
   '/settings/permissions': ShieldCheck,
   '/settings/user': UserRound,
-  '/settings/print': FileText,
 }
 
 export function iconForAppTab(href: string, appId: string, fallback: LucideIcon): LucideIcon {

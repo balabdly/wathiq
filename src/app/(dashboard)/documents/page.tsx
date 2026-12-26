@@ -1,8 +1,9 @@
 import DocumentRegister from '@/components/documents/DocumentRegister'
 
-export default function DocumentsPage() {
-  return <div className="space-y-4" dir="rtl">
-    <div><h1>المراسلات والوثائق</h1><p>سجل الوثائق القانونية والصادر والوارد والمراسلات الداخلية</p></div>
-    <DocumentRegister />
-  </div>
+export default async function DocumentsPage({ searchParams }: {
+  searchParams: Promise<{ quotation?: string }>
+}) {
+  const { quotation } = await searchParams
+  const id = Number(quotation)
+  return <DocumentRegister view="outgoing" quotationId={Number.isSafeInteger(id) && id > 0 ? id : undefined} />
 }

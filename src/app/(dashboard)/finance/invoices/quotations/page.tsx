@@ -1,5 +1,6 @@
 // src/app/(dashboard)/finance/invoices/quotations/page.tsx
 'use client'
+import Link from 'next/link'
 import { escapeHtml } from '@/lib/escape-html'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -313,10 +314,11 @@ function TenantQuotations({ tenantId, clients, projects }: { tenantId?: string |
                   return (
                     <a href={`mailto:${cl?.email || ''}?subject=${subj}&body=${body}`} title={cl?.email ? `إرسال إلى ${cl.email}` : 'بريد العميل غير مسجل'}
                       style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '6px 14px', borderRadius: '8px', border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1a56db', fontWeight: 600, fontSize: '0.8rem', textDecoration: 'none' }}>
-                      ✉️ إرسال بالبريد
+                      فتح رسالة البريد
                     </a>
                   )
                 })()}
+                <Link className="btn btn-secondary btn-xs" href={`/documents?quotation=${viewDoc.doc.id}`}>توثيق إرسال العرض</Link>
                 <button onClick={() => setViewDoc(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', padding: '4px' }}><X style={{ width: '18px', height: '18px' }} /></button>
               </div>
             </div>
