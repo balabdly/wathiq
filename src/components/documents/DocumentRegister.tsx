@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import type { FormEvent } from 'react'
 import { useStore } from '@/hooks/useStore'
 import { supabase } from '@/lib/supabase'
@@ -27,6 +28,11 @@ const viewNames: Record<View, string> = {
   outgoing: 'الصادر', incoming: 'الوارد', topics: 'ملفات المواضيع',
   register: 'السجل الرسمي', project: 'مراسلات المشروع',
 }
+const outgoingTabs = { all: 'الكل', drafts: 'المسودات', issued: 'الصادرة' } as const
+type OutgoingTab = keyof typeof outgoingTabs
+const hijriDate = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC',
+})
 const riyadhDay = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const normalizeSearch = (value: string) => value.toLowerCase().replace(/[٠-٩۰-۹]/g,
   digit => String(digit.charCodeAt(0) - (digit.charCodeAt(0) >= 1776 ? 1776 : 1632))).replace(/[^\p{L}\p{N}]/gu,'')
@@ -54,6 +60,10 @@ export default function DocumentRegister({projectId,view = 'project',quotationId
 function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLink,canApprove,actorId}:{tenantId:string;projectId?:number;view:View;quotationId?:number;canEdit:boolean;restricted:boolean;canLink:boolean;canApprove:boolean;actorId:number}) {
   const tenant = useStore(state => state.tenant)
   const [previewStyle, setPreviewStyle] = useState<LetterStyle | null>(null)
+  const outgoing = view === 'outgoing'
+  const [outgoingTab, setOutgoingTab] = useState<OutgoingTab>('all')
+  const [pageNumber, setPageNumber] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
   const [status, setStatus] = useState<Status | 'all'>('all')
   const [topics, setTopics] = useState<Topic[]>([])
   const [contexts, setContexts] = useState<Context[]>([])
@@ -130,6 +140,9 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
     const days = daysUntil(dueDate(row))
     return (view !== 'register' || ['registered','numbered'].includes(row.workflow_status))
       && (view !== 'topics' || Boolean(topicFilter))
+      && (!outgoing || outgoingTab === 'all' || (outgoingTab === 'drafts'
+        ? row.workflow_status === 'draft'
+        : ['registered','numbered'].includes(row.workflow_status)))
       && (filter === 'all' || row.kind === filter)
       && (status === 'all' || row.workflow_status === status)
       && (!topicFilter || context?.topic_id === Number(topicFilter))
@@ -297,10 +310,58 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
   const newLetter = form.kind === 'outgoing' && form.channel === 'letter'
   const selected=rows.find(r=>r.id===Number(linkRecord))
   const options=projects.filter(p=>!links.some(l=>l.record_id===Number(linkRecord)&&l.project_id===p.id))
-  return <section dir="rtl" style={{display:'grid',gap:12}}>
-    <div className="correspondence-toolbar">
-      <h1>{viewNames[view]}</h1>
-      {canEdit && (projectId === undefined || canLink) && view !== 'topics' && (
+  function rowActions(r: RecordRow) {
+    return <>
+      {contextById.get(r.id)?.email_at && <button className="btn btn-ghost" type="button" onClick={()=>void showEmail(r)}>عرض البريد</button>}
+      {(contextById.get(r.id)?.reply_to || contexts.some(context=>context.reply_to===r.id)) &&
+        <button className="btn btn-ghost" type="button" onClick={()=>setThread(r.id)}>سلسلة المراسلات</button>}
+      {canEdit && r.kind==='incoming' && <button className="btn btn-ghost" type="button" onClick={()=>void openNew('outgoing','letter',r)}>رد بخطاب</button>}
+      {canEdit && r.kind==='outgoing' && r.workflow_status==='numbered' && r.channel==='letter' &&
+        <button className="btn btn-ghost" type="button" onClick={()=>void openNew('outgoing','letter',r,'email')}>توثيق الإرسال</button>}
+      {r.kind==='outgoing'&&r.channel==='letter'&&<button className="btn btn-ghost" type="button"
+        onClick={()=>void showLetter(r)}>فتح الخطاب</button>}
+      {canEdit && topics.length > 0 && r.kind !== 'legal' && <label>
+        <span className="sr-only">ملف موضوع مراسلة {r.subject}</span>
+        <select className="input" disabled={busy} value={contextById.get(r.id)?.topic_id ?? ''} onChange={e=>void changeTopic(r.id,e.target.value)}>
+          <option value="">بدون ملف موضوع</option>
+          {topics.filter(topic=>topic.confidentiality!=='restricted'||r.confidentiality==='restricted')
+            .map(topic=><option value={topic.id} key={topic.id}>{topic.title}</option>)}
+        </select>
+      </label>}
+      {canEdit&&r.kind==='outgoing'&&r.workflow_status==='draft'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'submitted')}>رفع للاعتماد</button>}
+      {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='submitted'&&r.created_by!==actorId&&<><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'approved')}>اعتماد</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'returned')}>إعادة</button></>}
+      {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='approved'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'numbered')}>إصدار وتخصيص رقم</button>}
+    </>
+  }
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
+  const page = Math.min(pageNumber, totalPages)
+  const pageStart = (page - 1) * pageSize
+  const pageEnd = Math.min(pageStart + pageSize, visible.length)
+  const openRecord = (row: RecordRow) => {
+    if (contextById.get(row.id)?.email_at) void showEmail(row)
+    else if (row.channel === 'letter') void showLetter(row)
+    else setAttachmentRecord(row.id)
+  }
+  const recordStatus = (row: RecordRow) => contextById.get(row.id)?.email_at || sentLetterIds.has(row.id)
+    ? 'إرسال موثّق' : states[row.workflow_status]
+
+  return <section dir="rtl" className={outgoing ? "outgoing-workspace" : undefined} style={{display:'grid',gap:12}}>
+    <div className={outgoing ? 'correspondence-toolbar outgoing-heading' : 'correspondence-toolbar'}>
+      <h1>{outgoing ? 'المراسلات الصادرة' : viewNames[view]}</h1>
+      {outgoing && <div className="outgoing-actions">
+        {canEdit && (open
+          ? <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>إغلاق النموذج</button>
+          : <>
+            <button type="button" className="btn btn-primary" onClick={() => void openNew('outgoing')}>＋ خطاب جديد</button>
+            <button type="button" className="btn btn-secondary" onClick={() => void openNew('outgoing','invitation')}>دعوة جديدة</button>
+            <details className="correspondence-new">
+              <summary className="btn btn-secondary">المزيد</summary>
+              <div className="card"><button type="button" className="btn btn-ghost" onClick={() => void openNew('outgoing','letter',undefined,'email')}>توثيق بريد مرسل</button></div>
+            </details>
+          </>)}
+        <Link className="btn btn-secondary" href="/documents/register">السجل الرسمي</Link>
+      </div>}
+      {!outgoing && canEdit && (projectId === undefined || canLink) && view !== 'topics' && (
         open ? <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>إغلاق النموذج</button>
           : <details className="correspondence-new">
             <summary className="btn btn-primary">{view === 'incoming' ? 'تسجيل وارد' : 'مراسلة جديدة'}</summary>
@@ -340,6 +401,7 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
       {!topics.length && <p>لا توجد ملفات مواضيع متاحة.</p>}
       {topicFilter && canEdit && !open && <button className="btn btn-secondary" type="button" onClick={()=>void openNew('outgoing')}>خطاب جديد في الموضوع</button>}
     </section>}
+    {!outgoing && <>
     <div className="correspondence-filters">
       <input className="input" aria-label="بحث" placeholder="ابحث بالرقم أو الموضوع أو الجهة" value={search} onChange={e=>setSearch(e.target.value)}/>
       {view !== 'incoming' && view !== 'outgoing' && <select className="input" aria-label="اتجاه المراسلة" value={filter} onChange={e=>{setFilter(e.target.value as Kind|'all');setStatus('all')}}><option value="all">كل الأنواع</option>{Object.entries(kinds).filter(([k])=>projectId===undefined||k!=='legal').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
@@ -367,6 +429,7 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
       <button type="button" className="btn btn-ghost" aria-pressed={dueFilter==='expired'} onClick={()=>setDueFilter('expired')}>تجاوز الموعد ({overdue})</button>
       <button type="button" className="btn btn-ghost" aria-pressed={dueFilter==='soon'} onClick={()=>setDueFilter('soon')}>خلال 30 يوماً ({upcoming})</button>
     </div>
+    </>}
     {open&&<form className="card" style={{padding:12,display:'grid',gap:8}} onSubmit={save}>
       <label>الاتجاه <select className="input" disabled={Boolean(form.replyTo || form.quotation) || view === 'incoming' || view === 'outgoing'} value={form.kind} onChange={e=>setForm({...form,kind:e.target.value as Kind})}>{Object.entries(kinds).filter(([k])=>projectId===undefined||k!=='legal').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       <label>الموضوع <input className="input" required maxLength={300} value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/></label>
@@ -402,30 +465,64 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
     </form>}
     {notice && <p role="status">{notice}</p>}
     {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
-    {loading?<p>جاري تحميل السجل…</p>:<div className="card" style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}><thead><tr>{['الرقم والتاريخ','الموضوع','النوع','الجهة والمرجع','موعد الرد','المشاريع','الحالة والإجراء'].map(h=><th key={h} style={{textAlign:'right',padding:8}}>{h}</th>)}</tr></thead><tbody>
+    {outgoing && <div className="outgoing-tabs" role="group" aria-label="حالة الصادر">
+      {Object.entries(outgoingTabs).map(([key, label]) => <button key={key} type="button" className="btn btn-ghost"
+        aria-pressed={outgoingTab === key} onClick={() => {setOutgoingTab(key as OutgoingTab);setPageNumber(1)}}>{label}</button>)}
+    </div>}
+    {outgoing ? <div className="card outgoing-list">
+      <div className="outgoing-search">
+        <input className="input" type="search" aria-label="بحث في الصادر" placeholder="ابحث بالرقم أو الموضوع أو الجهة"
+          value={search} onChange={e=>{setSearch(e.target.value);setPageNumber(1)}} />
+      </div>
+      {loading ? <p className="outgoing-empty" role="status">جارٍ تحميل الصادر…</p> :
+        !visible.length ? <p className="outgoing-empty">لا توجد مراسلات مطابقة.</p> :
+          <table className="outgoing-table">
+            <thead><tr>
+              <th scope="col">الرقم</th><th scope="col">الموضوع</th><th scope="col">التاريخ</th>
+              <th scope="col">الحالة</th><th scope="col"><span className="sr-only">الإجراءات</span></th>
+            </tr></thead>
+            <tbody>{visible.slice(pageStart,pageEnd).map(row => {
+              const context = contextById.get(row.id)
+              return <tr key={row.id}>
+                <td data-label="الرقم"><bdi>{row.internal_reference ?? context?.quotation_reference ?? '—'}</bdi></td>
+                <td data-label="الموضوع">
+                  <button className="outgoing-subject" type="button" onClick={()=>openRecord(row)}>{row.subject}</button>
+                  {row.counterparty && <small>إلى {row.counterparty}</small>}
+                </td>
+                <td data-label="التاريخ"><bdi>{hijriDate.format(new Date(row.record_date + 'T00:00:00Z'))}</bdi><small><bdi>{row.record_date}</bdi></small></td>
+                <td data-label="الحالة"><span className={`badge ${['registered','numbered'].includes(row.workflow_status)?'badge-green':'badge-gray'}`}>{recordStatus(row)}</span></td>
+                <td>
+                  <details className="outgoing-row-menu" name="outgoing-actions">
+                    <summary className="btn btn-ghost" aria-label={`إجراءات ${row.subject}`}>⋮</summary>
+                    <div className="card" onClick={event=>{
+                      if (event.target instanceof Element && event.target.closest('button')) event.currentTarget.parentElement?.removeAttribute('open')
+                    }}>
+                      <button className="btn btn-ghost" type="button" onClick={()=>setAttachmentRecord(row.id)}>المرفقات</button>
+                      {rowActions(row)}
+                    </div>
+                  </details>
+                </td>
+              </tr>
+            })}</tbody>
+          </table>}
+      {!loading && visible.length > 0 && <div className="outgoing-footer">
+        <span>عرض {pageStart + 1} إلى {pageEnd} من {visible.length}</span>
+        <div className="outgoing-actions">
+          {totalPages > 1 && <>
+            <button className="btn btn-secondary" type="button" disabled={page <= 1} onClick={()=>setPageNumber(page-1)}>السابق</button>
+            <button className="btn btn-secondary" type="button" disabled={page >= totalPages} onClick={()=>setPageNumber(page+1)}>التالي</button>
+          </>}
+          <label>لكل صفحة <select className="input" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPageNumber(1)}}>
+            {[10,25,50].map(size=><option key={size} value={size}>{size}</option>)}
+          </select></label>
+        </div>
+      </div>}
+    </div> : (loading ?<p>جاري تحميل السجل…</p>:<div className="card" style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}><thead><tr>{['الرقم والتاريخ','الموضوع','النوع','الجهة والمرجع','موعد الرد','المشاريع','الحالة والإجراء'].map(h=><th key={h} style={{textAlign:'right',padding:8}}>{h}</th>)}</tr></thead><tbody>
       {visible.map(r=><tr key={r.id} style={{borderTop:'1px solid var(--border)'}}><td style={{padding:8}}>{r.record_date}<br/>{r.internal_reference||contextById.get(r.id)?.quotation_reference||'—'}</td><td style={{padding:8}}>{r.subject}{r.confidentiality==='restricted'?' 🔒':''}<br/><button className="btn btn-ghost" type="button" onClick={()=>setAttachmentRecord(r.id)}>المرفقات</button></td><td style={{padding:8}}>{kinds[r.kind]}{r.channel?' / '+(contextById.get(r.id)?.correspondence_type==='invitation'?'دعوة':channels[r.channel]):''}</td><td style={{padding:8}}>{r.counterparty||'—'}<br/>{r.external_reference}</td><td style={{padding:8}}>{r.expires_on||r.reply_due_on||'—'}</td><td style={{padding:8}}>{links.filter(l=>l.record_id===r.id).map(l=><div key={l.project_id}>{projects.find(p=>p.id===l.project_id)?.name||'مشروع مرتبط'} {canEdit&&canLink&&<button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>void changeLink(r.id,l.project_id,false)}>فك الربط</button>}</div>)}</td><td style={{padding:8}}>{(contextById.get(r.id)?.email_at && r.kind === 'outgoing') || sentLetterIds.has(r.id) ? 'إرسال موثّق' : states[r.workflow_status]}
-      {contextById.get(r.id)?.email_at && <button className="btn btn-ghost" type="button" onClick={()=>void showEmail(r)}>عرض البريد</button>}
-      {(contextById.get(r.id)?.reply_to || contexts.some(context=>context.reply_to===r.id)) &&
-        <button className="btn btn-ghost" type="button" onClick={()=>setThread(r.id)}>سلسلة المراسلات</button>}
-      {canEdit && r.kind==='incoming' && <button className="btn btn-ghost" type="button" onClick={()=>void openNew('outgoing','letter',r)}>رد بخطاب</button>}
-      {canEdit && r.kind==='outgoing' && r.workflow_status==='numbered' && r.channel==='letter' &&
-        <button className="btn btn-ghost" type="button" onClick={()=>void openNew('outgoing','letter',r,'email')}>توثيق الإرسال</button>}
-      {r.kind==='outgoing'&&r.channel==='letter'&&<button className="btn btn-ghost" type="button"
-        onClick={()=>void showLetter(r)}>فتح الخطاب</button>}
-      {canEdit && topics.length > 0 && r.kind !== 'legal' && <label>
-        <span className="sr-only">ملف موضوع مراسلة {r.subject}</span>
-        <select className="input" disabled={busy} value={contextById.get(r.id)?.topic_id ?? ''} onChange={e=>void changeTopic(r.id,e.target.value)}>
-          <option value="">بدون ملف موضوع</option>
-          {topics.filter(topic=>topic.confidentiality!=='restricted'||r.confidentiality==='restricted')
-            .map(topic=><option value={topic.id} key={topic.id}>{topic.title}</option>)}
-        </select>
-      </label>}
-      {canEdit&&r.kind==='outgoing'&&r.workflow_status==='draft'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'submitted')}>رفع للاعتماد</button>}
-      {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='submitted'&&r.created_by!==actorId&&<><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'approved')}>اعتماد</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'returned')}>إعادة</button></>}
-      {canEdit&&canApprove&&r.kind==='outgoing'&&r.workflow_status==='approved'&&<button className="btn btn-ghost" type="button" disabled={busy} onClick={()=>void transition(r.id,'numbered')}>إصدار وتخصيص رقم</button>}
+      {rowActions(r)}
       </td></tr>)}
       {!visible.length&&<tr><td colSpan={7} style={{padding:16,textAlign:'center'}}>لا توجد سجلات مطابقة.</td></tr>}
-    </tbody></table></div>}
+    </tbody></table></div>)}
     {letter&&<div className="card space-y-3" style={{padding:16}}>
       <div style={{display:'flex',justifyContent:'space-between',gap:8}}><h3>{letter.row.subject}</h3>
         <button className="btn btn-ghost" onClick={()=>setLetter(null)}>إغلاق</button></div>
@@ -462,7 +559,7 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>{rows.find(r=>r.id===attachmentRecord)?.subject}</strong><button type="button" className="btn btn-ghost" onClick={()=>setAttachmentRecord(null)}>إغلاق</button></div>
       <DocumentAttachments key={attachmentRecord} tenantId={tenantId} recordId={attachmentRecord} canUpload={canEdit&&rows.some(r=>r.id===attachmentRecord&&['registered','draft'].includes(r.workflow_status))}/>
     </div>}
-    {projectId===undefined&&canEdit&&canLink&&<div className="card" style={{padding:12,display:'flex',gap:8,flexWrap:'wrap'}}>
+    {!outgoing&&projectId===undefined&&canEdit&&canLink&&<div className="card" style={{padding:12,display:'flex',gap:8,flexWrap:'wrap'}}>
       <select className="input" aria-label="المراسلة" value={linkRecord} onChange={e=>{setLinkRecord(e.target.value);setLinkProject('')}}><option value="">اختر مراسلة سابقة</option>{rows.filter(r=>r.kind!=='legal'&&(r.confidentiality!=='restricted'||restricted)).map(r=><option key={r.id} value={r.id}>{r.subject}</option>)}</select>
       <select className="input" aria-label="المشروع الإضافي" value={linkProject} onChange={e=>setLinkProject(e.target.value)}><option value="">اختر مشروعًا</option>{options.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
       <button type="button" className="btn btn-primary" disabled={busy||!selected||!linkProject} onClick={()=>void changeLink(Number(linkRecord),Number(linkProject),true)}>ربط بمشروع</button>
