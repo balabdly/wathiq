@@ -371,7 +371,7 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
                 <button type="button" className="btn btn-ghost" onClick={() => void openNew('outgoing','invitation')}>دعوة جديدة</button>
                 <button type="button" className="btn btn-ghost" onClick={() => void openNew('outgoing','letter',undefined,'email')}>توثيق بريد مرسل</button>
               </>}
-              {view !== 'outgoing' && view !== 'register' && <>
+              {view !== 'register' && <>
                 <button type="button" className="btn btn-ghost" onClick={() => void openNew('incoming')}>خطاب وارد</button>
                 <button type="button" className="btn btn-ghost" onClick={() => void openNew('incoming','letter',undefined,'email')}>حفظ بريد وارد</button>
               </>}
@@ -404,7 +404,7 @@ function Register({tenantId,projectId,view,quotationId,canEdit,restricted,canLin
     {!outgoing && <>
     <div className="correspondence-filters">
       <input className="input" aria-label="بحث" placeholder="ابحث بالرقم أو الموضوع أو الجهة" value={search} onChange={e=>setSearch(e.target.value)}/>
-      {view !== 'incoming' && view !== 'outgoing' && <select className="input" aria-label="اتجاه المراسلة" value={filter} onChange={e=>{setFilter(e.target.value as Kind|'all');setStatus('all')}}><option value="all">كل الأنواع</option>{Object.entries(kinds).filter(([k])=>projectId===undefined||k!=='legal').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
+      {view !== 'incoming' && <select className="input" aria-label="اتجاه المراسلة" value={filter} onChange={e=>{setFilter(e.target.value as Kind|'all');setStatus('all')}}><option value="all">كل الأنواع</option>{Object.entries(kinds).filter(([k])=>projectId===undefined||k!=='legal').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
       <select className="input" aria-label="حالة المراسلة" value={status} onChange={e=>setStatus(e.target.value as Status|'all')}><option value="all">كل الحالات</option>{Object.entries(states).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
       <select className="input" aria-label="نوع المستند" value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}>
         <option value="all">كل المستندات</option><option value="letter">خطابات</option>
